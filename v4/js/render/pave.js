@@ -1,0 +1,145 @@
+// Taxiway pavement and signs are painted here, while the game runs, instead of being baked: with eight headings, slanting
+// runways and exits at every angle there are far too many shapes for ready-made tiles. All pavement around a tile is one
+// distance field, so whatever meets joins with proper fillets. The result goes into an extra atlas page as indexed colour.
+import { N, G, ITEMS, DIR } from '../config.js';
+import { D8, AXIS, turn8, rwOrg, rwLat } from '../sim/geom.js';
+
+const M = 18, HW = 7.6, SH = 1.15, S2 = Math.SQRT1_2, W = 2048, TW = 98, TH = 50, OX = 49, OY = 1;      // metres per tile, half width, shoulder; tile slots are 98 x 50
+const BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => v / 16 - .47), hexf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+const ASPH = hexf('#6e6d6d'), SHO = hexf('#8f8a7b'), YEL = hexf('#e8b81e'), EDGE = hexf('#d2a52a'), DARK = hexf('#3a3a38'), WEAR = hexf('#3c3d40'), HOLD = hexf('#2b2c2e');
+const OK = new Set([G.GRASS, G.FIELD, G.APRON, G.RUNWAY, G.TAXI, G.STAND]);
+
+// ---- distance fields, metres, positive inside ----
+const seg = (p, x, y) => { const dx = p[3] - p[1], dy = p[4] - p[2], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((x - p[1]) * dx + (y - p[2]) * dy) / l)) : 0; return Math.hypot(x - p[1] - dx * t, y - p[2] - dy * t); };
+const arc = (p, x, y) => { const dx = x - p[1], dy = y - p[2]; let a = Math.atan2(dy, dx) - p[4]; if (a > Math.PI) a -= 2 * Math.PI; else if (a < -Math.PI) a += 2 * Math.PI; if (Math.abs(a) <= p[5]) return Math.abs(Math.hypot(dx, dy) - p[3]); const e = p[4] + (a > 0 ? p[5] : -p[5]); return Math.hypot(dx - Math.cos(e) * p[3], dy - Math.sin(e) * p[3]); };
+const box = (dx, dy, hx, hy) => { const a = Math.abs(dx) - hx, b = Math.abs(dy) - hy; return Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(Math.max(a, b), 0); };
+// p[0]: 0 strip, 1 bend, 2 filled block, 3 way into a runway, 4 turning bay
+function field(p, x, y) {
+  switch (p[0]) {
+    case 0: return p[5] - seg(p, x, y);
+    case 1: return HW - arc(p, x, y);
+    case 2: return p[4] - box(x - p[1], y - p[2], p[3], p[3]);
+    case 3: { // [3, ax, ay, bx, by, runway: ox, oy, ux, uy, len, fillet]
+      const a = seg(p, x, y) - HW, dx = x - p[5], dy = y - p[6], u = dx * p[7] + dy * p[8], v = dx * -p[8] + dy * p[7], b = box(u - p[9] / 2, v, p[9] / 2, 15), r = p[10]; if (v * ((p[1] - p[5]) * -p[8] + (p[2] - p[6]) * p[7]) < 0) return -b; return -(Math.max(r, Math.min(a, b)) - Math.hypot(Math.max(r - a, 0), Math.max(r - b, 0)));
+    }
+    case 4: { // [4, ox, oy, ux, uy] from the runway end inward
+      const dx = x - p[1], dy = y - p[2], u = dx * p[3] + dy * p[4], v = Math.abs(dx * -p[4] + dy * p[3]), q = Math.max(0, Math.min(1, (u - 38) / 26)), h = 20.5 - q * q * (3 - 2 * q) * 6; if (u > 66) return -9; const D = Math.min(h - v, u + .01); return u < 8 && v > h - 8 ? 8 - Math.hypot(u - 8, v - h + 8) : D;
+    }
+  } return -99;
+}
+
+export class Paver {
+  constructor(atlas) {
+    this.atlas = atlas; this.page = atlas.pages.length; this.H = 2048; this.data = new Uint8Array(W * this.H * 4); this.slots = new Map(); this.free = []; this.nt = 0; this.sx = 0; this.sy = 0; this.dirty = []; this.lut = new Int16Array(32768).fill(-1);
+    const lab = c => { const l = c.map(v => v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4)), a = Math.cbrt(l[0] * .4122214708 + l[1] * .5363325363 + l[2] * .0514459929), b = Math.cbrt(l[0] * .2119034982 + l[1] * .6806995451 + l[2] * .1073969566), d = Math.cbrt(l[0] * .0883024619 + l[1] * .2817188376 + l[2] * .6299787005); return [.2104542553 * a + .793617785 * b - .0040720468 * d, 1.6 * (1.9779984951 * a - 2.428592205 * b + .4505937099 * d), 1.6 * (.0259040371 * a + .7827717662 * b - .808675766 * d)]; };
+    this.lab = lab; this.pal = atlas.palette.map(c => lab(c.map(v => v / 255))); this.tex = asphalt(); this.stale = true;
+  }
+  index(r, g, b) {
+    const q = v => v <= 0 ? 0 : v >= 1 ? 31 : Math.round(v * 31), k = q(r) << 10 | q(g) << 5 | q(b); let i = this.lut[k]; if (i >= 0) return i;
+    const c = this.lab([q(r) / 31, q(g) / 31, q(b) / 31]); let bd = 1e9; for (let j = 0; j < this.pal.length; j++) { const p = this.pal[j], d = (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2 + (p[2] - c[2]) ** 2; if (d < bd) { bd = d; i = j; } } return (this.lut[k] = i + 2);
+  }
+  reset() { this.slots.clear(); this.nt = 0; this.sx = 0; this.sy = 0; this.data.fill(0); this.stale = true; this.dirty = []; for (const k in this.atlas.sprites) if (k.startsWith('pv_') || k.startsWith('sg_')) delete this.atlas.sprites[k]; }
+  // tiles fill the page from the top, signs from the bottom
+  place(w, h, tile) {
+    const top = Math.floor(this.nt / 20) * TH; if (tile) { if (top + TH > this.H - 300) return null; const n = this.nt++; return [(n % 20) * 100, top]; }
+    if (this.sx + w > W) { this.sx = 0; this.sy++; } if (this.sy > 5 || h > 50) return null; const r = [this.sx, this.H - (this.sy + 1) * 50]; this.sx += w + 1; return r;
+  }
+
+  // Everything paved with taxiway: returns what to draw, [[sprite, x, y, on a runway's strip]], plus lights and holding points.
+  build(st, gr) {
+    const P = new Map(), L = new Map(), out = [], T = (x, y) => x >= 0 && y >= 0 && x < N && y < N && st.ground[y * N + x] === G.TAXI, arms = new Map(), holds = [];
+    const add = (map, p, x0, y0, x1, y1) => { for (let y = Math.max(0, Math.floor(y0)); y <= Math.min(N - 1, y1); y++) for (let x = Math.max(0, Math.floor(x0)); x <= Math.min(N - 1, x1); x++) { const t = y * N + x, l = map.get(t); if (l) l.push(p); else map.set(t, [p]); } };
+    // p is in metres on the map; pad is how far around it reaches
+    const strip = (ax, ay, bx, by, line = true) => { const p = [0, ax * M, ay * M, bx * M, by * M, HW], e = .49, x0 = Math.min(ax, bx) - e, y0 = Math.min(ay, by) - e, x1 = Math.max(ax, bx) + e, y1 = Math.max(ay, by) + e; add(P, p, x0, y0, x1, y1); if (line) add(L, p, x0 + .4, y0 + .4, x1 - .4, y1 - .4); };
+    const bend = (cx, cy, a, b) => { // a to b through the middle of a tile, tangent half a tile out
+      const d = turn8(a, b), th = d * Math.PI / 4, R = .5 * Math.tan(th / 2), A = D8[a], B = D8[b], la = Math.hypot(...A), lb = Math.hypot(...B), ux = A[0] / la + B[0] / lb, uy = A[1] / la + B[1] / lb, ul = Math.hypot(ux, uy), k = .5 / Math.cos(th / 2) / ul, x = cx + ux * k, y = cy + uy * k, p = [1, x * M, y * M, R * M, Math.atan2(-uy, -ux), (Math.PI - th) / 2]; add(P, p, cx - 1.2, cy - 1.2, cx + 1.2, cy + 1.2); add(L, p, cx - .7, cy - .7, cx + .7, cy + .7);
+    };
+    for (const t of gr.taxis) { const a = [], x = t % N, y = (t / N) | 0; for (let d = 0; d < 8; d++) if (gr.links[t] >> d & 1) a.push(d); for (let r = 0; r < 4; r++) { const nx = x + DIR[r][0], ny = y + DIR[r][1], o = nx >= 0 && ny >= 0 && nx < N && ny < N && st.objects[st.occ[ny * N + nx]]; if (o && ITEMS[o.type] && ITEMS[o.type].cat === 'stands' && o.rot === r) { const m = (o.w - 1) / 2; if (o.x + m - DIR[r][0] * m === nx && o.y + m - DIR[r][1] * m === ny) a.push(r * 2); } } arms.set(t, a); }
+    for (const id in gr.conns) {
+      const rw = st.objects[id]; if (!rw) continue; const o = rwOrg(rw), A = AXIS[rw.axis], R = [o[0] * M, o[1] * M, A.u[0], A.u[1], rw.len * M]; let lo = false, hi = false;
+      for (const c of gr.conns[id]) {
+        const d = (c.dir + 4) & 7, x = c.t % N + .5, y = ((c.t / N) | 0) + .5, a = arms.get(c.t); if (!a) continue; if (!a.includes(d)) a.push(d); if (c.p < 4.6) lo = true; if (c.p > rw.len - 4.6) hi = true;
+        const far = c.end ? 1.9 : Math.abs((c.p < 0 ? 0 : 0)) + Math.hypot(o[0] + A.u[0] * c.p - x, o[1] + A.u[1] * c.p - y), l = Math.hypot(...D8[d]), ux = D8[d][0] / l, uy = D8[d][1] / l, s = l / 2, slant = (d ^ A.d) & 1;
+        const ax = x + ux * s, ay = y + uy * s, bx = x + ux * far, by = y + uy * far, p = [3, ax * M, ay * M, bx * M, by * M, ...R, slant ? 13 : 9]; add(P, p, Math.min(ax, bx) - 1.3, Math.min(ay, by) - 1.3, Math.max(ax, bx) + 1.3, Math.max(ay, by) + 1.3); add(L, [0, ax * M, ay * M, bx * M, by * M, HW], Math.min(ax, bx) - .1, Math.min(ay, by) - .1, Math.max(ax, bx) + .1, Math.max(ay, by) + .1);
+        if (!c.end && gr.conns[id].some(q => q.t === c.t && q !== c && !q.end)) { const l0 = rwLat(rw, x, y), px = x - A.v[0] * l0, py = y - A.v[1] * l0; add(P, [3, x * M, y * M, px * M, py * M, ...R, 9], Math.min(x, px) - 1.3, Math.min(y, py) - 1.3, Math.max(x, px) + 1.3, Math.max(y, py) + 1.3); } // two ways in from one tile: pave between them
+        holds.push([5, x * M, y * M, ux, uy]); add(L, holds[holds.length - 1], x - .75, y - .75, x + .75, y + .75);
+      }
+      for (const e of [0, 1]) if (!(e ? hi : lo)) { const q = e ? rw.len : 0, x = o[0] + A.u[0] * q, y = o[1] + A.u[1] * q, s = e ? -1 : 1, ux = A.u[0] * s, uy = A.u[1] * s, p = [4, x * M, y * M, ux, uy]; p.rw = rw; add(P, p, Math.min(x, x + ux * 3.7) - 1.2, Math.min(y, y + uy * 3.7) - 1.2, Math.max(x, x + ux * 3.7) + 1.2, Math.max(y, y + uy * 3.7) + 1.2); }
+    }
+    for (const [t, a] of arms) {
+      const x = t % N + .5, y = ((t / N) | 0) + .5, end = d => [x + D8[d][0] / 2, y + D8[d][1] / 2];
+      if (!a.length) { const p = [2, x * M, y * M, 4.6, 3]; add(P, p, x - .5, y - .5, x + .45, y + .45); add(L, [0, x * M - 3, y * M, x * M + 3, y * M, HW], x - .4, y - .4, x + .4, y + .4); continue; }
+      if (a.length === 1) { strip(x, y, ...end(a[0])); continue; }
+      const slant = new Set(); for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) { const d = turn8(a[i], a[j]); if (d === 4) strip(...end(a[i]), ...end(a[j])); else if (d) { bend(x, y, a[i], a[j]); if (a[i] & 1) slant.add(a[i]); if (a[j] & 1) slant.add(a[j]); } }
+      for (const d of slant) if (!a.includes((d + 4) & 7)) strip(x + D8[d][0] * S2 / 2, y + D8[d][1] * S2 / 2, ...end(d));   // a slanting arm is longer than the bend
+    }
+    for (const t of gr.taxis) { const x = t % N, y = (t / N) | 0; if (T(x + 1, y) && T(x, y + 1) && T(x + 1, y + 1)) add(P, [2, (x + 1) * M, (y + 1) * M, 9, HW], x, y, x + 1.9, y + 1.9); }
+    // one sprite for every tile that shows any of it
+    const paint = again => {
+      out.length = 0; for (const [t, ps] of P) {
+        const x = t % N, y = (t / N) | 0; if (!OK.has(st.ground[t])) continue; const near = ps.filter(p => { for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) if (field(p, (x + i / 4) * M, (y + j / 4) * M) > -4.4) return true; return false; }); if (!near.length) continue;
+        const rel = p => p[0] === 0 || p[0] === 3 ? [p[0], p[1] - x * M, p[2] - y * M, p[3] - x * M, p[4] - y * M, ...(p[0] ? [p[5] - x * M, p[6] - y * M, ...p.slice(7)] : [p[5]])] : [p[0], p[1] - x * M, p[2] - y * M, ...p.slice(3)], uniq = l => { const s = new Set(), r = []; for (const p of l) { const q = rel(p), k = q.map(v => Math.round(v * 20)).join(); if (!s.has(k)) { s.add(k); r.push([k, q]); } } return r.sort((a, b) => a[0] < b[0] ? -1 : 1); };
+        const a = uniq(near), b = uniq(L.get(t) || []), v = (x & 3) + (y & 3) * 4, key = v + '|' + a.map(q => q[0]).join(';') + '|' + b.map(q => q[0]).join(';'); let s = this.slots.get(key);
+        if (s === undefined) { s = this.tile(a.map(q => q[1]), b.map(q => q[1]), x & 3, y & 3); if (s === null) { if (again) { this.reset(); return paint(false); } continue; } this.slots.set(key, s); }
+        const bay = st.ground[t] === G.RUNWAY && near.find(p => p[0] === 4); if (s) out.push([s, x, y, bay ? bay.rw : null]);
+      } return true;
+    };
+    paint(true);
+    // edge lights sit on the rim of the pavement
+    const lights = []; for (const [t, a] of arms) { const x = t % N + .5, y = ((t / N) | 0) + .5, sl = a.some(d => d & 1), ps = P.get(t) || []; for (let d = 0; d < 8; d += 1) { if (!sl && d & 1) continue; const l = Math.hypot(...D8[d]), px = x + D8[d][0] / l * .47, py = y + D8[d][1] / l * .47; let D = -99; for (const p of ps) D = Math.max(D, field(p, px * M, py * M)); if (D > -1.6 && D < .3) lights.push([px, py]); } }
+    return { tiles: out, lights, holds: holds.map(h => [h[1] / M, h[2] / M, h[3], h[4]]) };
+  }
+
+  tile(prims, lines, vx, vy) {
+    const buf = new Uint8Array(TW * TH * 4); let any = false; const hold = lines.filter(p => p[0] === 5), ln = lines.filter(p => p[0] !== 5), T = this.tex, F = (x, y) => { let D = -99; for (const p of prims) { const d = field(p, x, y); if (d > D) D = d; } return D; }, Lq = (x, y) => { let D = 99; for (const p of ln) { const d = p[0] ? arc(p, x, y) : seg(p, x, y); if (d < D) D = d; } return D; };
+    const c = [0, 0, 0], mix = (q, k) => { c[0] += (q[0] - c[0]) * k; c[1] += (q[1] - c[1]) * k; c[2] += (q[2] - c[2]) * k; };
+    for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) {
+      const sx = i + .5 - OX, sy = j + .5 - OY, X = (sx / 48 + sy / 24) / 2, Y = (sy / 24 - sx / 48) / 2; if (X < -.012 || Y < -.012 || X > 1.012 || Y > 1.012) continue;
+      const mx = X * M, my = Y * M, D0 = F(mx, my); if (D0 < -2.2) continue; const l0 = Lq(mx, my), tx = T.at(X + vx, Y + vy);
+      let a = 0, r = 0, g = 0, b = 0; const fine = D0 < 1.9 || l0 < 1.1, n = fine ? 8 : 1;
+      for (let s = 0; s < n; s++) {
+        let x = mx, y = my, D = D0, l = l0; if (fine) { const ox = ((s & 1) - .5) * .5 / 48, oy = ((s >> 1) - 1.5) * .25 / 24; x += (ox + oy) / 2 * M; y += (oy - ox) / 2 * M; D = F(x, y); l = ln.length ? Lq(x, y) : 99; } if (D < -SH) continue; a++;
+        c[0] = ASPH[0] * tx; c[1] = ASPH[1] * tx; c[2] = ASPH[2] * tx; if (l < 1.7) mix(WEAR, .13); if (D < 0) { c[0] = SHO[0] * tx; c[1] = SHO[1] * tx; c[2] = SHO[2] * tx; }
+        const e = (D - .75) / .2; if (e * e < 6) mix(EDGE, .78 * Math.exp(-e * e)); const f = D / .13; if (f * f < 6) { const k = 1 - .4 * Math.exp(-f * f); c[0] *= k; c[1] *= k; c[2] *= k; }
+        if (l < .36) { mix(DARK, .55); if (l < .2) mix(YEL, 1); }
+        for (const h of hold) { const u = (x - h[1]) * h[3] + (y - h[2]) * h[4] - 2.6, w = (x - h[1]) * -h[4] + (y - h[2]) * h[3]; if (Math.abs(w) > 7.3 || u < -.3 || u > 3) continue; mix(HOLD, .92); const q = u < 1.3 ? (u >= 0 && u < .42) || (u >= .8 && u < 1.22) : ((u >= 1.6 && u < 2.02) || (u >= 2.4 && u < 2.82)) && ((w + 40) % 1.85) < 1.05; if (q) mix(YEL, .97); }
+        r += c[0]; g += c[1]; b += c[2];
+      }
+      if (a * 2 < n) continue; const k = 1 + BAY[(j & 3) * 4 + (i & 3)] * .05, o = (j * TW + i) * 4; buf[o] = this.index(r / a * k, g / a * k, b / a * k); buf[o + 3] = 255; any = true;
+    }
+    if (!any) return 0; const at = this.place(TW, TH, true); if (!at) return null; const name = 'pv_' + this.nt; this.blit(buf, TW, TH, at); this.atlas.sprites[name] = { page: this.page, x: at[0], y: at[1], w: TW, h: TH, ox: OX, oy: OY, d0: 0, d1: 0 }; return name;
+  }
+  blit(buf, w, h, at) { for (let j = 0; j < h; j++) this.data.set(buf.subarray(j * w * 4, (j + 1) * w * 4), ((at[1] + j) * W + at[0]) * 4); this.dirty.push([at[0], at[1], w, h, buf]); }
+  // hand fresh pixels to the graphics card
+  sync(R) {
+    const gl = R.gl; if (!R.tex[this.page] || this.stale || this.texOf !== gl || this.gen !== R.gen) { gl.activeTexture(gl.TEXTURE7); const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, this.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.data); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b); if (R.tex[this.page]) gl.deleteTexture(R.tex[this.page]); R.tex[this.page] = t; this.stale = false; this.texOf = gl; this.gen = R.gen; this.dirty = []; return; }
+    if (!this.dirty.length) return; gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, R.tex[this.page]); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); for (const [x, y, w, h, b] of this.dirty) gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b); this.dirty = [];
+  }
+
+  // A sign board as a small standing sprite. lean: 0 board along the y axis (climbs to the right), 1 along the x axis, 2 square on to the viewer.
+  sign(segs, lean) {
+    const key = 'sg_' + lean + segs.map(s => s.k + s.s + (s.a ?? '')).join('_'); if (this.slots.has(key)) return this.slots.get(key);
+    const px = []; for (const s of segs) { const [bg, fg] = SIGN[s.k], cols = []; const blank = () => cols.push(0); blank(); blank(); for (const ch of s.s) { const f = FONT[ch] || FONT['-']; for (let i = 4; i >= 0; i--) { let v = 0; for (let j = 0; j < 7; j++) if (f[j] >> i & 1) v |= 1 << j; if (ch === '1' && !v) continue; if (ch === '-' && (i === 4 || i === 0)) continue; cols.push(v); } blank(); } if (s.a !== undefined) { blank(); for (const v of arrow(s.a)) cols.push(v); blank(); } blank(); px.push({ bg, fg, cols }); }
+    const w0 = px.reduce((a, s) => a + s.cols.length, 0) + 2, bh = 11, rise = lean === 2 ? 0 : w0 >> 1, w = w0 + 2, h = bh + 3 + rise + 1, buf = new Uint8Array(w * h * 4), base = Math.floor(rise / 2);
+    const set = (x, y, c, e) => { if (x < 0 || y < 0 || x >= w || y >= h) return; const o = (y * w + x) * 4; buf[o] = this.index(...c); buf[o + 1] = 128; buf[o + 2] = e ? 32 + e : 0; buf[o + 3] = 255; }, top = i => lean === 0 ? rise - (i >> 1) : lean === 1 ? i >> 1 : 0; let i = 0;
+    const edge = [.30, .30, .29], put = (v, s) => { const y = top(i); set(i, y, edge, 0); for (let r = 0; r < 9; r++) { const on = r > 0 && r < 8 && v >> (r - 1) & 1, c = s ? on ? s.fg : s.bg : edge; set(i, y + 1 + r, c, s ? 20 : 0); } set(i, y + 10, edge.map(q => q * .7), 0); if (i === 3 || i === w0 - 4 || (w0 > 40 && i === w0 >> 1)) { set(i, y + 11, [.2, .2, .2], 0); set(i, y + 12, [.2, .2, .2], 0); set(i + 1, y + 12, [.13, .15, .1], 0); } i++; };
+    put(0, null); for (const s of px) for (const v of s.cols) put(v, s); put(0, null); const at = this.place(w, h, false); if (!at) { this.slots.set(key, ''); return ''; }
+    this.blit(buf, w, h, at); this.atlas.sprites[key] = { page: this.page, x: at[0], y: at[1], w, h, ox: w0 >> 1, oy: base + bh + 2, d0: .02, d1: .02 }; this.slots.set(key, key); return key;
+  }
+}
+const SIGN = { loc: [[.07, .07, .07], hexf('#ffd21f')], dir: [hexf('#f4c21c'), [.06, .06, .06]], rwy: [hexf('#b9211b'), [.98, .97, .94]] };
+// columns of a 7 x 7 arrow, 0 right, then clockwise
+function arrow(a) {
+  const g = Array.from({ length: 7 }, () => new Uint8Array(7)), P = a & 1 ? [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [5, 2], [5, 3], [5, 4], [2, 5], [3, 5], [4, 5]] : [[0, 3], [1, 3], [2, 3], [3, 3], [4, 3], [5, 3], [6, 3], [5, 2], [4, 1], [5, 4], [4, 5]]; for (let [x, y] of P) { for (let k = 0; k < a >> 1; k++) [x, y] = [6 - y, x]; g[x][y] = 1; } return g.map(c => c.reduce((v, on, y) => v | on << y, 0));
+}
+const FONT = { A: [14, 17, 17, 31, 17, 17, 17], B: [30, 17, 17, 30, 17, 17, 30], C: [14, 17, 16, 16, 16, 17, 14], D: [30, 17, 17, 17, 17, 17, 30], E: [31, 16, 16, 30, 16, 16, 31], F: [31, 16, 16, 30, 16, 16, 16], G: [14, 17, 16, 23, 17, 17, 15], H: [17, 17, 17, 31, 17, 17, 17], J: [7, 2, 2, 2, 2, 18, 12], K: [17, 18, 20, 24, 20, 18, 17], L: [16, 16, 16, 16, 16, 16, 31], M: [17, 27, 21, 21, 17, 17, 17], N: [17, 25, 25, 21, 19, 19, 17], P: [30, 17, 17, 30, 16, 16, 16], Q: [14, 17, 17, 17, 21, 18, 13], R: [30, 17, 17, 30, 20, 18, 17], S: [15, 16, 16, 14, 1, 1, 30], T: [31, 4, 4, 4, 4, 4, 4], U: [17, 17, 17, 17, 17, 17, 14], V: [17, 17, 17, 17, 17, 10, 4], W: [17, 17, 17, 21, 21, 27, 17], Y: [17, 17, 10, 4, 4, 4, 4], Z: [31, 1, 2, 4, 8, 16, 31], 0: [14, 17, 19, 21, 25, 17, 14], 1: [4, 12, 4, 4, 4, 4, 14], 2: [14, 17, 1, 6, 8, 16, 31], 3: [31, 1, 2, 6, 1, 17, 14], 4: [2, 6, 10, 18, 31, 2, 2], 5: [31, 16, 30, 1, 1, 17, 14], 6: [6, 8, 16, 30, 17, 17, 14], 7: [31, 1, 2, 4, 8, 8, 8], 8: [14, 17, 17, 14, 17, 17, 14], 9: [14, 17, 17, 15, 1, 2, 12], '-': [0, 0, 0, 14, 0, 0, 0] };
+
+// Four by four tiles of worn asphalt that repeats: two sizes of blotches, grain, cracks and a few patches.
+function asphalt() {
+  const n = 288, a = new Float32Array(n * n).fill(1); let sd = 12345; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  const noise = (cell, amp) => { const m = Math.round(n / cell), g = Float32Array.from({ length: m * m }, () => rnd() * 2 - 1), f = t => t * t * (3 - 2 * t); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = x / n * m, v = y / n * m, i = u | 0, j = v | 0, p = f(u - i), q = f(v - j), G = (a, b) => g[(b % m) * m + a % m]; a[y * n + x] += amp * ((G(i, j) * (1 - p) + G(i + 1, j) * p) * (1 - q) + (G(i, j + 1) * (1 - p) + G(i + 1, j + 1) * p) * q); } };
+  noise(20, .07); noise(8, .04); noise(2, .055); for (let i = 0; i < n * n; i++) a[i] = (a[i] + (rnd() - .5) * .06) * .93; const dot = (x, y, k) => { a[((y | 0) + n * 4) % n * n + ((x | 0) + n * 4) % n] *= k; };
+  for (let c = 0; c < 34; c++) { let x = rnd() * n, y = rnd() * n, h = rnd() * 6.28; for (let i = 0; i < 40; i++) { h += (rnd() - .5) * .9; x += Math.cos(h); y += Math.sin(h); dot(x, y, .80); } }
+  for (let c = 0; c < 9; c++) { const x = rnd() * n, y = rnd() * n, w = 10 + rnd() * 14, h = 7 + rnd() * 10, k = rnd() < .6 ? .88 : 1.09; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) dot(x + i, y + j, k); }
+  return { at: (x, y) => a[((Math.floor(y * 72) % n) + n) % n * n + ((Math.floor(x * 72) % n) + n) % n] };
+}

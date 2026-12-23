@@ -2,11 +2,12 @@
 <html lang="en-CA">
 <head>
 <meta charset="utf-8">
+<base href="v4/">
 <title>Short Final</title>
 <meta name="claude:search" content="An isometric airport and airline builder game in the style of early-1990s city sims, with pre-rendered pixel sprites. The player lays out runways, taxiways, stands and terminals, clears snow, signs airline contracts, watches aircraft land, taxi, turn around and depart, then founds an airline. Also known as an airport tycoon or airport management sim.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Short Final">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
@@ -17,7 +18,11 @@
 :root{color-scheme:light}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;overflow:hidden;background:#0b0c0e;color:#111;font:15px/1.45 B612,Verdana,Geneva,sans-serif;overscroll-behavior:none;-webkit-text-size-adjust:100%}
-#stage{position:fixed;left:0;top:0;width:100%;height:100%;transform-origin:0 0;overflow:hidden;--ia:0px;--ea:max(env(safe-area-inset-left,0px),var(--ia));--eb:max(env(safe-area-inset-right,0px),var(--ia));--sa-t:env(safe-area-inset-top,0px);--sa-r:var(--eb);--sa-b:env(safe-area-inset-bottom,0px);--sa-l:var(--ea)}
+/* Home Screen app on iOS 26: the page starts one status bar short. Ask for the missing strip back. */
+html.app{height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}
+html.app body{height:100%}
+html.app #stage{position:absolute}
+#stage{position:fixed;left:0;top:0;width:100%;height:100%;transform-origin:0 0;overflow:hidden;--ia:0px;--ea:max(env(safe-area-inset-left,0px),var(--ia));--eb:max(env(safe-area-inset-right,0px),var(--ia));--tb:0px;--sa-t:calc(env(safe-area-inset-top,0px) + var(--tb));--sa-r:var(--eb);--sa-b:env(safe-area-inset-bottom,0px);--sa-l:var(--ea)}
 #stage[data-rot="1"]{--sa-t:env(safe-area-inset-right,0px);--sa-r:env(safe-area-inset-bottom,0px);--sa-b:env(safe-area-inset-left,0px);--sa-l:env(safe-area-inset-top,0px)}
 #map{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;outline:0}
 #labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
