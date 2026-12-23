@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<title>Short Final</title>
+<meta name="claude:search" content="An isometric airport and airline builder game in the style of early-1990s city sims, with pre-rendered pixel sprites. The player lays out runways, taxiways, stands and terminals, clears snow, signs airline contracts, watches aircraft land, taxi, turn around and depart, then founds an airline. Also known as an airport tycoon or airport management sim.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Short Final">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b0c0e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="css/fonts.css">
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;background:#0b0c0e;color:#111;font:15px/1.45 B612,Verdana,Geneva,sans-serif;overscroll-behavior:none;-webkit-text-size-adjust:100%}
+#stage{position:fixed;left:0;top:0;width:100%;height:100%;transform-origin:0 0;overflow:hidden;--ia:0px;--ea:max(env(safe-area-inset-left,0px),var(--ia));--eb:max(env(safe-area-inset-right,0px),var(--ia));--sa-t:env(safe-area-inset-top,0px);--sa-r:var(--eb);--sa-b:env(safe-area-inset-bottom,0px);--sa-l:var(--ea)}
+#stage[data-rot="1"]{--sa-t:env(safe-area-inset-right,0px);--sa-r:env(safe-area-inset-bottom,0px);--sa-b:env(safe-area-inset-left,0px);--sa-l:env(safe-area-inset-top,0px)}
+#map{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;outline:0}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#labels div{position:absolute;left:0;top:0;display:none;will-change:transform;white-space:nowrap;font:700 13px/1 'B612 Mono',ui-monospace,monospace}
+#labels .pop{font:400 21px/1 'Jersey 15',B612,sans-serif;color:#c9ff9d;text-shadow:1px 1px 0 #0d2410,-1px 0 0 #0d2410,0 -1px 0 #0d2410}
+#labels .pop.bad{color:#ffb3a1;text-shadow:1px 1px 0 #3a0b06,-1px 0 0 #3a0b06,0 -1px 0 #3a0b06}
+#labels .code{color:#ffe36b;background:#22262bcc;padding:3px 5px}
+#labels .code.off{color:#fff;background:#b3261ecc}
+#labels .tag{color:#111;background:#ffe36b;padding:3px 5px;box-shadow:1px 1px 0 #0008}
+#ui{position:absolute;inset:0;pointer-events:none}
+#load{position:absolute;inset:0;display:grid;place-items:center;padding:24px;background:#2b4459;color:#f4f1e8;z-index:9}
+#load>div{width:min(360px,100%);background:#c3c0b8;color:#111;border:2px solid;border-color:#fff #55534e #55534e #fff;padding:3px}
+#load h1{margin:0;background:#173a6b;color:#fff;font:400 27px/1.1 'Jersey 15',B612,sans-serif;padding:7px 10px}
+#load p{margin:12px 10px}
+#track{margin:0 10px 12px;height:20px;border:2px solid;border-color:#55534e #fff #fff #55534e;background:#fff;padding:2px}
+#bar{height:100%;width:0;background:repeating-linear-gradient(90deg,#173a6b 0 9px,#fff 9px 11px)}
+</style>
+<link rel="stylesheet" href="css/ui.css">
+</head>
+<body>
+<div id="stage">
+<canvas id="map" aria-label="Airport map" tabindex="-1"></canvas>
+<div id="labels" aria-hidden="true"></div>
+<div id="ui"></div>
+<div id="load" role="status"><div><h1>Short Final</h1><p id="loadmsg">Painting the aircraft and sweeping the runway.</p><div id="track"><div id="bar"></div></div></div></div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

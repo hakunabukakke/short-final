@@ -1,0 +1,7 @@
+/* B612, B612 Mono and Playfair Display, all under the SIL Open Font Licence, served with the game. */
+@font-face{font-family:'B612';font-weight:400;font-display:swap;src:url(../fonts/b612-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'B612';font-weight:700;font-display:swap;src:url(../fonts/b612-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'B612 Mono';font-weight:400;font-display:swap;src:url(../fonts/b612-mono-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'B612 Mono';font-weight:700;font-display:swap;src:url(../fonts/b612-mono-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Playfair Display';font-weight:700;font-display:swap;src:url(../fonts/playfair-display-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Playfair Display';font-weight:900;font-display:swap;src:url(../fonts/playfair-display-latin-900-normal.woff2) format('woff2')}

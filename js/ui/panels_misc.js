@@ -1,0 +1,70 @@
+// Settings, how to play, the panel menu and the inspect window.
+import { h, set, cls, show, keyed, btn, askBtn, slider, toggle, bar } from './dom.js';
+import { icon } from './icons.js';
+import { view } from '../view.js';
+import { kv } from './panels_ops.js';
+
+export function menu(body, ui) {
+  const grid = h('div', { class: 'mgrid' }); body.append(grid); const B = {};
+  for (const id of ui.panelIds) { const s = ui.panels[id], c = h('span', { class: 'cnt', hidden: true }); B[id] = c; grid.append(h('button', { type: 'button', class: 'mbtn', onclick: () => ui.open(id) }, icon(s.icon), h('span', { text: s.short || s.title }), c)); }
+  return () => { const n = (ui.game.state.offers || []).length; show(B.contracts, n); set(B.contracts, n); const a = (ui.game.state.advice || []).length; show(B.goals, a); set(B.goals, a); };
+}
+const HOW = [
+  ['Move around', 'Drag to pan, pinch or scroll to zoom. Tap anything to inspect it. Tap an aircraft, then Follow, to ride along.'],
+  ['Build', 'Pick a category, pick an item, then tap or drag on the map. By touch, nothing is paid for until you press Build. With a mouse, a click or a finished drag builds at once. Undo refunds the last job in full for one minute.'],
+  ['Make it work', 'A stand needs a taxiway to a runway. A terminal needs a road to the highway. Put a stand nose-in against a terminal and it becomes a gate.'],
+  ['Get paid', 'Accept contracts. Airlines pay for each turn, passengers spend money in the terminal, and you can sell fuel at a markup.'],
+  ['Weather', 'Aircraft land into wind. Low cloud and fog need an instrument landing system. Night flights need runway lights.'],
+  ['Seasons and snow', 'Each season lasts six days. Summer brings thunderstorms, autumn brings fog, winter brings snow. Snow builds up on the runways and braking gets worse until the runway closes. Send a plough from the Weather panel or the warning on the map. Winter operations gives you your own crews, free, and can do it for you. Without it a contractor comes, for a fee.'],
+  ['Rare aircraft', 'Classics and oddities visit now and then. Meet the conditions under Specials in your airline and the owners will sell. Passengers pay extra to ride in them.'],
+  ['Private visitors', 'Light aircraft stop by if there is a light stand free. A private terminal turns every light and standard stand within eight tiles into a private ramp. Private aircraft head there first, pay a handling fee and two and a half times the parking.'],
+  ['Keyboard', '1 to 6 categories, X demolish, R rotate, Z undo, Esc cancel, Space pause, F flights, C contracts, M finance.'],
+];
+export function help(body) { for (const [t, d] of HOW) if (view.mode === 'desk' || t !== 'Keyboard') body.append(h('h3', { class: 'sec', text: t }), h('p', { text: d })); }
+
+export const cleanIcao = i => { i.value = i.value.replace(/[^a-z]/gi, '').toUpperCase().slice(0, 4); };
+export function nameFields(st, a = {}) {
+  const name = h('input', { type: 'text', maxlength: 26, value: a.name || '', placeholder: st.name || 'Foothills Municipal', autocomplete: 'off', spellcheck: 'false' });
+  const icao = h('input', { type: 'text', maxlength: 4, class: 'code', value: a.icao || '', placeholder: st.icao || 'CZFM', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', oninput: e => cleanIcao(e.target) });
+  return { name, icao, el: [h('label', { class: 'field' }, h('span', { text: 'Airport name' }), name), h('label', { class: 'field' }, h('span', { text: 'ICAO code' }), icao, h('small', { text: 'Four letters. Canadian ones start with C.' }))],
+    get: () => ({ name: name.value.trim() || name.placeholder, icao: icao.value.length === 4 ? icao.value : icao.placeholder }), ok: () => !icao.value || icao.value.length === 4 };
+}
+export function settings(body, ui) {
+  const S = ui.settings, st = ui.game.state;
+  const vol = slider({ label: 'Sound', min: 0, max: 1, step: .05, value: S.volume, fmt: v => v ? Math.round(v * 100) + '%' : 'Off', input: v => ui.audio && ui.audio.setVolume(v), change: v => { ui.setSetting('volume', v); ui.sound('cash'); } });
+  const music = slider({ label: 'Music', min: 0, max: 1, step: .05, value: S.music == null ? .5 : S.music, fmt: v => v ? Math.round(v * 100) + '%' : 'Off', input: v => ui.audio && ui.audio.setMusic && ui.audio.setMusic(v), change: v => ui.setSetting('music', v) });
+  const tg = (k, l, n) => toggle(l, S[k], v => ui.setSetting(k, v), n);
+  const saved = h('p', { class: 'mut', 'aria-live': 'polite' });
+  const f = nameFields(st, { name: st.name, icao: st.icao });
+  const ren = btn('Rename airport', () => { if (!f.ok()) return ui.toast('ICAO codes have four letters', 'bad'); const v = f.get(); if (ui.act('renameAirport', v.name, v.icao).ok) ui.toast('Signs repainted', 'good'); });
+  const n = nameFields({ name: 'Foothills Municipal', icao: 'CZFM' });
+  const box = h('div', { class: 'newgame', hidden: true }, h('p', { class: 'warnline', text: 'This replaces your current airport and its save. It cannot be undone.' }), h('div', { class: 'pair' }, n.el),
+    h('div', { class: 'row' }, btn('Start over', () => { if (!n.ok()) return ui.toast('ICAO codes have four letters', 'bad'); ui.wins.closeAll(); ui.ctx.newGame(n.get()); }, { cls: 'danger' }), btn('Keep playing', () => { box.hidden = true; ng.hidden = false; })));
+  const ng = btn('New game', () => { ng.hidden = true; box.hidden = false; box.scrollIntoView({ block: 'nearest' }); });
+  body.append(vol, music, tg('pauseAlerts', 'Pause when something goes wrong'), tg('labels', 'Names on the map', 'Stand codes and flight numbers.'), tg('news', 'The Windsock, every midnight', 'Off keeps the news to one line.'), tg('tips', 'Coaching tips'), tg('landscape', 'Landscape on phones', 'Turns the game on its side when the phone is upright.'),
+    h('div', { class: 'row' }, btn('Save now', async () => { try { const r = await ui.ctx.saveNow(); set(saved, r === false ? 'Could not save. Storage may be full or blocked.' : 'Saved.'); } catch (_) { set(saved, 'Could not save. Storage may be full or blocked.'); } }), btn('How to play', () => ui.open('help')), h('claude-share')), saved,
+    h('h3', { class: 'sec', text: 'Airport' }), h('div', { class: 'pair' }, f.el), h('div', { class: 'row' }, ren), h('h3', { class: 'sec', text: 'Start again' }), ng, box);
+}
+
+// ---- inspect
+const PH = { inbound: 'Inbound', hold: 'Holding', approach: 'On approach', flare: 'Landing', rollout: 'Rolling out', taxi_in: 'Taxiing to stand', parking: 'Parking', turnaround: 'On stand', pushback: 'Pushing back', taxi_out: 'Taxiing for departure', lineup: 'Lined up', takeoff: 'Taking off', climb: 'Climbing out', goaround: 'Going around', stored: 'Stored' };
+export const phaseName = p => PH[p] || p;
+export function inspect(ui, info) {
+  return body => {
+    const dl = h('dl', { class: 'kv' }), hold = h('p', { class: 'warnline', hidden: true }), svc = h('div', { class: 'meters svc', hidden: true }), acts = h('div', { class: 'row wrap' });
+    body.append(hold); if (info.kind === 'aircraft') body.append(acts, svc, dl); else body.append(svc, dl, acts);
+    const B = {}; for (const [k, n] of [['deboard', 'Deboard'], ['unload', 'Bags off'], ['fuel', 'Fuel'], ['clean', 'Cleaning'], ['load', 'Bags on'], ['board', 'Boarding']]) { const b = bar('svcb'), v = h('span', { class: 'num' }); B[k] = [b, v]; svc.append(h('span', { text: n }), b, v); }
+    if (info.kind === 'aircraft') acts.append(btn('Follow', () => ui.follow(info.id), { cls: 'primary', icon: 'follow' }));
+    const extra = h('div', { class: 'row wrap' }); acts.append(extra);
+    return () => {
+      const cur = ui.reinspect(info); if (!cur) return ui.wins.close('inspect');
+      info = cur; const w = ui.wins.get('inspect'); if (w) ui.wins.title(w, cur.title || 'Inspect');
+      kv(dl, (cur.lines || []).filter(l => l && l[1] !== '' && l[1] != null && !(info.kind === 'aircraft' && /^(Note|Passengers off|Bags off|Fuel|Cleaning|Boarding|Bags on)$/.test(l[0]))));
+      const a = cur.kind === 'aircraft' && (ui.game.state.aircraft || []).find(a => a.id === cur.id);
+      show(hold, a && a.hold); if (a && a.hold) set(hold, a.hold);
+      const on = !!(a && a.phase === 'turnaround' && a.svc); show(svc, on);
+      if (on) for (const k in B) { const v = a.svc[k] || 0; B[k][0].set(v); cls(B[k][0], 'done', v >= 1); set(B[k][1], v >= 1 ? 'Done' : v > 0 ? Math.round(v * 100) + '%' : ''); }
+      keyed(extra, (cur.actions || []).filter(x => x.id !== 'follow' || info.kind !== 'aircraft'), x => x.id + x.label, x => x.id === 'demolish' && info.kind === 'object' ? askBtn(x.label, ui.demolishQuestion(info), 'Demolish it', () => ui.inspectAction(info, x), { cls: 'danger' }) : btn(x.label, () => { ui.inspectAction(info, x); }, { cls: /demol|sell|cancel/.test(x.id) ? 'danger' : '' }));
+    };
+  };
+}
