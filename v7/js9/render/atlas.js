@@ -1,0 +1,62 @@
+// Loads the indexed-colour sprite pages. Each texel is data, not colour:
+//   R = palette index (0 empty, 1 shadow), G = depth inside the sprite, B = livery shade or night glow.
+export class Atlas {
+  constructor() { this.sprites = {}; this.meta = {}; this.pages = []; this.images = []; this.palette = []; }
+
+  async load(base, onProgress) {
+    const js = await (await fetch(base + 'sprites.json')).json();
+    this.palette = js.palette; this.meta = js.meta; this.pages = js.pages;
+    for (const k in js.sprites) {
+      const s = js.sprites[k];
+      this.sprites[k] = { page: s[0], x: s[1], y: s[2], w: s[3], h: s[4], ox: s[5], oy: s[6], d0: s[7], d1: s[8] };
+    }
+    const now = js.pages.filter(p => !p[4]), got = js.pages.map(() => 0), total = now.reduce((a, p) => a + (p[3] || 3e6), 0);
+    const get = async (p, i) => {
+      const r = await fetch(base + p[0]); let blob;
+      if (r.body && r.body.getReader) {
+        const rd = r.body.getReader(), parts = [];
+        for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got[i] += value.length; !p[4] && onProgress && onProgress(got.reduce((a, b) => a + b, 0) / total); }
+        blob = new Blob(parts, { type: 'image/png' });
+      } else blob = await r.blob();
+      try { return await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); }
+      catch (e) {
+        const im = new Image(), u = URL.createObjectURL(blob);
+        await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = u; });
+        URL.revokeObjectURL(u); return im;
+      }
+    };
+    await Promise.all(js.pages.map(async (p, i) => { if (!p[4]) this.images[i] = await get(p, i); }));
+    // The big aircraft come along once the game is on screen; three tries before giving up on them.
+    this.rest = async onPage => { for (let i = 0; i < js.pages.length; i++) if (js.pages[i][4]) for (let k = 0; k < 3; k++) try { this.images[i] = await get(js.pages[i], i); onPage(i); break; } catch (e) { await new Promise(r => setTimeout(r, 1500 * (k + 1))); } };
+  }
+
+  // Decode one sprite to a normal 2D canvas, for the interface.
+  toCanvas(name, c1 = '#c8322b', c2 = '#f4f1e8') {
+    const s = this.sprites[name]; if (!s || !this.images[s.page]) return null;
+    const c = document.createElement('canvas'); c.width = s.w; c.height = s.h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(this.images[s.page], s.x, s.y, s.w, s.h, 0, 0, s.w, s.h);
+    const im = g.getImageData(0, 0, s.w, s.h), d = im.data, L = [hexLin(c1), hexLin(c2)];
+    for (let i = 0; i < d.length; i += 4) {
+      const idx = d[i], b = d[i + 2];
+      if (idx < 2) { d[i + 3] = 0; continue; }
+      if (b >= 64) {
+        const l = L[b >= 160 ? 1 : 0], sh = Math.pow(((b - 64) % 96) / 95, 2.2) * 1.4;
+        for (let k = 0; k < 3; k++) d[i + k] = 255 * Math.pow(Math.min(1, l[k] * Math.min(sh, 1) + Math.max(sh - 1, 0) * 0.8), 1 / 2.2);
+      } else { const p = this.palette[idx - 2] || [0, 0, 0]; d[i] = p[0]; d[i + 1] = p[1]; d[i + 2] = p[2]; }
+    }
+    g.putImageData(im, 0, 0); return c;
+  }
+
+  // Sprite fitted into a w x h canvas with crisp pixels.
+  icon(name, w, h, c1, c2, dpr = 2) {
+    const src = this.toCanvas(name, c1, c2); if (!src) return null;
+    const c = document.createElement('canvas'); c.width = w * dpr; c.height = h * dpr; c.style.width = w + 'px'; c.style.height = h + 'px';
+    const g = c.getContext('2d'); let k = Math.min(c.width / src.width, c.height / src.height);
+    if (k >= 1) { k = Math.floor(k); g.imageSmoothingEnabled = false; } else g.imageSmoothingQuality = 'high';
+    const W = src.width * k, H = src.height * k; g.drawImage(src, Math.round((c.width - W) / 2), Math.round((c.height - H) / 2), W, H);
+    return c;
+  }
+}
+export const hexLin = h => [1, 3, 5].map(i => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, 2.2));
+export const hexU8 = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
