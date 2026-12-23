@@ -1,0 +1,73 @@
+// Shapes on the grid: the eight headings, runways in four directions, and which tiles a thing stands on.
+export const D8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];     // E SE S SW W NW N NE, 45 degrees apart, clockwise on the map
+export const ang8 = d => { const a = (d & 7) * Math.PI / 4; return a > Math.PI + 1e-9 ? a - 2 * Math.PI : a; };
+export const turn8 = (a, b) => { const d = (b - a) & 7; return d > 4 ? 8 - d : d; };         // 0..4 steps of 45 degrees between two headings
+export const dir8 = (dx, dy) => Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) & 7;
+
+// Runway axes: 0 along +x (09/27), 1 along +y (18/36), 2 along +x+y (13/31), 3 along +x-y (04/22).
+// p = distance along the runway from its low end in tiles, lat = offset from the centreline.
+const q = Math.SQRT1_2;
+export const AXIS = [
+  { u: [1, 0], v: [0, 1], d: 0, hdg: 90, names: ['09', '27'], alt: ['08', '26'] },
+  { u: [0, 1], v: [1, 0], d: 2, hdg: 180, names: ['18', '36'], alt: ['17', '35'] },
+  { u: [q, q], v: [-q, q], d: 1, hdg: 135, names: ['13', '31'], alt: ['12', '30'] },
+  { u: [q, -q], v: [q, q], d: 7, hdg: 45, names: ['04', '22'], alt: ['03', '21'] },
+];
+export const rwOrg = rw => rw.axis === 0 ? [rw.x, rw.y + 1.5] : rw.axis === 1 ? [rw.x + 1.5, rw.y] : rw.axis === 2 ? [rw.x + 1, rw.y + 1] : [rw.x + 1, rw.y + rw.h - 1];
+export const rwPoint = (rw, p, lat = 0) => { const A = AXIS[rw.axis], o = rwOrg(rw); return [o[0] + A.u[0] * p + A.v[0] * lat, o[1] + A.u[1] * p + A.v[1] * lat]; };
+export const rwAlong = (rw, x, y) => { const A = AXIS[rw.axis], o = rwOrg(rw); return (x - o[0]) * A.u[0] + (y - o[1]) * A.u[1]; };
+export const rwLat = (rw, x, y) => { const A = AXIS[rw.axis], o = rwOrg(rw); return (x - o[0]) * A.v[0] + (y - o[1]) * A.v[1]; };
+export const rwDir = (rw, act = rw.active) => (AXIS[rw.axis].d + (act ? 4 : 0)) & 7;         // heading (0..7) of landing and takeoff
+export const rwAng = (rw, act = rw.active) => ang8(rwDir(rw, act));
+export const rwHdg = (rw, act = rw.active) => (AXIS[rw.axis].hdg + (act ? 180 : 0)) % 360 || 360;
+
+// Tiles of a diagonal strip of n steps whose bounding box has its corner at x, y. Five tiles across, corner to corner.
+export function diagTiles(axis, x, y, n) {
+  const out = [], s2 = axis === 2, y0 = s2 ? y + 1 : y + n;
+  for (let s = -1; s < n; s++) {
+    const a = x + 1 + s, b = s2 ? y0 + s : y0 - s;
+    if (s >= 0) out.push([a, b], s2 ? [a + 1, b - 1] : [a + 1, b + 1], s2 ? [a - 1, b + 1] : [a - 1, b - 1]);
+    out.push([a + 1, b], s2 ? [a, b + 1] : [a, b - 1]);
+  }
+  return out;
+}
+export function tilesOf(o) {
+  if (o.type === 'runway' && o.axis > 1) return diagTiles(o.axis, o.x, o.y, o.n);
+  if (o.rot > 3) return ownD(o);
+  const out = []; for (let b = o.y; b < o.y + o.h; b++) for (let a = o.x; a < o.x + o.w; a++) out.push([a, b]); return out;
+}
+
+// ---- buildings turned 45 degrees -----------------------------------------------------------------
+// rot 0..3 face E S W N, rot 4..7 face SE SW NW NE. Turned buildings live on the lines a = x + y and b = y - x, one unit apart
+// (0.707 of a tile). A line runs through the middle of tiles, so an edge can cut a tile in half: each tile counts as four quarters,
+// bit (da > 0) + 2 * (db > 0). An object owns the tiles whose middle lies in [da, da + dA) x [db, db + dB).
+export const UNIT = Math.SQRT1_2;
+export const SIZED = { stand_s: [2, 2], stand_m: [4, 4], stand_l: [8, 8], cargo_m: [4, 4], cargo_l: [8, 8], term_s: [4, 4], term_m: [7, 4], term_l: [10, 7], concourse: [4, 3] };   // depth along the way it faces, width
+export const isDiag = o => o.rot > 3;
+export const face8 = rot => rot > 3 ? (rot - 4) * 2 + 1 : rot * 2;
+export const ROT_STEPS = { 4: [0, 4, 1, 5, 2, 6, 3, 7], 2: [0, 4, 1, 5] };
+export const sizeD = (type, rot) => { const s = SIZED[type]; return rot & 1 ? [s[1], s[0]] : s; };                     // extent along a and b
+export function boxD(type, rot, da, db) {
+  const [dA, dB] = sizeD(type, rot), o = { type, rot, da, db, dA, dB }, t = ownD(o); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of t) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } return Object.assign(o, { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 });
+}
+function ownD(o) { const out = []; for (let a = o.da; a < o.da + o.dA; a++) for (let b = o.db; b < o.db + o.dB; b++) if (!((a - 1 - b) & 1)) out.push([(a - 1 - b) / 2, (a - 1 + b) / 2]); return out; }
+// every tile it touches: [x, y, mask of quarters]
+export function quartersD(o) {
+  const out = []; for (let a = o.da; a <= o.da + o.dA; a++) for (let b = o.db; b <= o.db + o.dB; b++) if (!((a - 1 - b) & 1)) { let m = 0; for (let q = 0; q < 4; q++) { const lo = q & 1 ? a : a - 1, l2 = q & 2 ? b : b - 1; if (lo >= o.da && lo + 1 <= o.da + o.dA && l2 >= o.db && l2 + 1 <= o.db + o.dB) m |= 1 << q; } if (m) out.push([(a - 1 - b) / 2, (a - 1 + b) / 2, m]); } return out;
+}
+export const insideD = (o, x, y, e = 0) => { const a = x + y, b = y - x; return a > o.da - e && a < o.da + o.dA + e && b > o.db - e && b < o.db + o.dB + e; };
+export const centreOf = o => isDiag(o) ? [(o.da + o.dA / 2 - o.db - o.dB / 2) / 2, (o.da + o.dA / 2 + o.db + o.dB / 2) / 2] : [o.x + o.w / 2, o.y + o.h / 2];
+// middle, unit vector it faces, depth and width in tiles
+export function frameOf(o) { const [cx, cy] = centreOf(o), f = D8[face8(o.rot || 0)], l = Math.hypot(f[0], f[1]), dg = isDiag(o), odd = (o.rot || 0) & 1; return { cx, cy, ux: f[0] / l, uy: f[1] / l, n: dg ? (odd ? o.dB : o.dA) * UNIT : odd ? o.h : o.w, w: dg ? (odd ? o.dA : o.dB) * UNIT : odd ? o.w : o.h, step: dg ? UNIT : .5 }; }
+export const cornersOf = o => isDiag(o) ? [[o.da, o.db], [o.da + o.dA, o.db], [o.da + o.dA, o.db + o.dB], [o.da, o.db + o.dB]].map(([a, b]) => [(a - b) / 2, (a + b) / 2]) : [[o.x, o.y], [o.x + o.w, o.y], [o.x + o.w, o.y + o.h], [o.x, o.y + o.h]];
+// tiles along the outside of its edges. rot: only the side it faces when it is turned that way; -1 all round
+export function ringD(o, rot) {
+  const out = [], put = (a, b) => { if (!((a - 1 - b) & 1)) out.push([(a - 1 - b) / 2, (a - 1 + b) / 2]); }, all = rot < 0, k = rot & 3, a1 = o.da + o.dA, b1 = o.db + o.dB;
+  if (all || k === 0) for (let b = o.db; b <= b1; b++) put(a1 + 1, b); if (all || k === 2) for (let b = o.db; b <= b1; b++) put(o.da - 1, b); if (all || k === 1) for (let a = o.da; a <= a1; a++) put(a, b1 + 1); if (all || k === 3) for (let a = o.da; a <= a1; a++) put(a, o.db - 1); return out;
+}
+// do two turned buildings share a stretch of wall?
+export function sharesWall(p, q) { const ov = (a, A, b, B) => Math.min(a + A, b + B) - Math.max(a, b), u = ov(p.da, p.dA, q.da, q.dA), v = ov(p.db, p.dB, q.db, q.dB); return u === 0 && v > 0 || v === 0 && u > 0; }
+// offset corner points of a line of tiles to one side: o tiles to the right of the way it runs
+export function sideways(pts, o, first = true) {
+  const n = pts.length; return pts.map((b, i) => { const d = (p, q) => { const x = q[0] - p[0], y = q[1] - p[1], l = Math.hypot(x, y) || 1; return [-y / l, x / l]; }, m = i > 0 ? d(pts[i - 1], b) : null, k = i < n - 1 ? d(b, pts[i + 1]) : null; if (!m && !k) return [b[0], b[1]]; if (!m || !k) { const v = m || k; return [b[0] + v[0] * o, b[1] + v[1] * o]; } const c = 1 + m[0] * k[0] + m[1] * k[1]; if (c < .35) return [b[0] + (m[0] + k[0]) * o, b[1] + (m[1] + k[1]) * o]; return [b[0] + (m[0] + k[0]) / c * o, b[1] + (m[1] + k[1]) / c * o]; });
+}

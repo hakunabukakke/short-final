@@ -2,7 +2,7 @@
 <html lang="en-CA">
 <head>
 <meta charset="utf-8">
-<base href="v4/">
+<base href="v5/">
 <title>Short Final</title>
 <meta name="claude:search" content="An isometric airport and airline builder game in the style of early-1990s city sims, with pre-rendered pixel sprites. The player lays out runways, taxiways, stands and terminals, clears snow, signs airline contracts, watches aircraft land, taxi, turn around and depart, then founds an airline. Also known as an airport tycoon or airport management sim.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -29,9 +29,10 @@ html.app #stage{position:absolute}
 #labels div{position:absolute;left:0;top:0;display:none;will-change:transform;white-space:nowrap;font:700 13px/1 'B612 Mono',ui-monospace,monospace}
 #labels .pop{font:400 21px/1 'Jersey 15',B612,sans-serif;color:#c9ff9d;text-shadow:1px 1px 0 #0d2410,-1px 0 0 #0d2410,0 -1px 0 #0d2410}
 #labels .pop.bad{color:#ffb3a1;text-shadow:1px 1px 0 #3a0b06,-1px 0 0 #3a0b06,0 -1px 0 #3a0b06}
-#labels .code{color:#ffe36b;background:#22262bcc;padding:3px 5px}
+#labels .code{font-size:11px;color:#ffe36b;background:#22262bb8;padding:2px 4px;border-radius:2px}
 #labels .code.off{color:#fff;background:#b3261ecc}
-#labels .tag{color:#111;background:#ffe36b;padding:3px 5px;box-shadow:1px 1px 0 #0008}
+#labels .tag{font:700 9.5px/11px 'B612 Mono',ui-monospace,monospace;letter-spacing:.02em;white-space:pre;color:#e9edf1;background:#10151bc4;padding:2px 5px 2px 4px;border-left:3px solid #c9ccd2;border-radius:0 3px 3px 0}
+#labels .tag.on{background:#10151bf0;color:#fff;box-shadow:0 0 0 1px #ffd84a}
 #ui{position:absolute;inset:0;pointer-events:none}
 #load{position:absolute;inset:0;display:grid;place-items:center;padding:24px;background:#2b4459;color:#f4f1e8;z-index:9}
 #load>div{width:min(360px,100%);background:#c3c0b8;color:#111;border:2px solid;border-color:#fff #55534e #55534e #fff;padding:3px}

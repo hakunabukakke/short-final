@@ -1,0 +1,330 @@
+import { N, BORDER, PARCEL, G, ITEMS, AIRCRAFT, AIRLINES, DIR, SEASON_DAYS } from '../config.js';
+import { Atlas, hexU8 } from './atlas.js';
+import * as SH from './shaders.js';
+import { view } from '../view.js';
+import { Paver } from './pave.js';
+import { graphOf, standEntry } from '../sim/graph.js';
+import { rwPoint, rwOrg, AXIS, isDiag, centreOf, frameOf } from '../sim/geom.js';
+
+const STR = 44, GSTR = 32, D3 = 0.61237, TAU = Math.PI * 2;
+export const SUN = [-0.42, 0.62, 0.86];
+const SUNX = SUN[0] / SUN[2], SUNY = SUN[1] / SUN[2];
+const STEP = 0.35;                                   // terrain step height in tiles
+const hash = (x, y) => { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return (h ^ (h >>> 16)) >>> 0; };
+const PROPS = { c208: 'S', be20: 'S', b350: 'Q', pc12: 'Q', dhc6: 'S', c172: 'T', l1049: 'C', sgt: 'G', dc3: 'D', dh8d: 'M', b377: 'L' };
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+class Batch {                                         // growable instance buffer
+  constructor(gl, stride, cap, usage) { this.gl = gl; this.st = stride; this.usage = usage; this.cap = cap; this.n = 0; this.alloc(); this.vao = gl.createVertexArray(); this.buf = gl.createBuffer(); this.dirty = true; this.size = 0; }
+  alloc() { const b = new ArrayBuffer(this.cap * this.st); if (this.ab) new Uint8Array(b).set(new Uint8Array(this.ab)); this.ab = b; this.f = new Float32Array(b); this.u16 = new Uint16Array(b); this.i16 = new Int16Array(b); this.u8 = new Uint8Array(b); }
+  reset() { this.n = 0; this.dirty = true; }
+  slot() { if (this.n >= this.cap) { this.cap *= 2; this.alloc(); } this.dirty = true; return this.n++; }
+  upload() {
+    const gl = this.gl; gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); if (!this.dirty) return; this.dirty = false;
+    const bytes = this.n * this.st; if (bytes > this.size) { this.size = this.cap * this.st; gl.bufferData(gl.ARRAY_BUFFER, this.size, this.usage); }
+    if (bytes) gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.u8, 0, bytes);
+  }
+}
+
+export class Renderer {
+  constructor(canvas) {
+    this.cv = canvas; this.atlas = new Atlas();
+    const gl = this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+    if (!gl) throw new Error('WebGL2 is not available');
+    this.cam = { x: 0, y: 48 * 24 * 2, s: 1 };           // art px centre and device px per art px
+    this.view = { w: 1, h: 1, dpr: 1 }; this.dprCap = 3; this.q = 1; this.touch = matchMedia('(pointer: coarse)').matches; this.fbo = null; this.fw = this.fh = 0;
+    this.rev = -1; this.overlay = { tiles: [], grid: false, ghost: null, sel: null, lines: [] }; this.parts = []; this.time = 0; this.shake = 0; this.flash = 0; this.wx = [];
+    this.minS = 0.3; this.maxS = 6; this.ok = false;
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.ok = false; });
+    canvas.addEventListener('webglcontextrestored', () => { this.setup(); this.rev = -1; });
+  }
+  async load(base, cb) { await this.atlas.load(base, cb); this.paver = new Paver(this.atlas); this.setup(); this.rest = this.atlas.rest(i => { if (this.gl.isContextLost()) return; this.tex[i] = this.upload(this.atlas.images[i]); }); }
+  ready(type) { const s = this.atlas.sprites[type + '@0']; return !s || !!this.tex[s.page]; }
+  upload(im) {
+    const gl = this.gl, t = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, im);
+    for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b); return t;
+  }
+
+  prog(vs, fs) {
+    const gl = this.gl, p = gl.createProgram();
+    for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(o) + '\n' + s.split('\n').slice(0, 4).join('\n')); gl.attachShader(p, o); }
+    gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p));
+    const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name.replace('[0]', '')] = gl.getUniformLocation(p, a.name); }
+    return { p, u };
+  }
+  setup() {
+    const gl = this.gl; this.fbo = null; this.fw = 0;
+    this.P = { g0: this.prog(SH.SPRITE_VS, SH.spriteFS(false, true)), g1: this.prog(SH.SPRITE_VS, SH.spriteFS(true, true)), s0: this.prog(SH.SPRITE_VS, SH.spriteFS(false, false)), s1: this.prog(SH.SPRITE_VS, SH.spriteFS(true, false)), sh: this.prog(SH.SPRITE_VS, SH.SHADOWSPR_FS()), shm: this.prog(SH.SHMESH_VS, SH.SHMESH_FS), poly: this.prog(SH.POLY_VS, SH.POLY_FS), glow: this.prog(SH.GLOW_VS, SH.GLOW_FS), sky: this.prog(SH.FULL_VS, SH.SKY_FS), blit: this.prog(SH.FULL_VS, SH.BLIT_FS) };
+    this.tex = this.atlas.pages.map((_, i) => this.atlas.images[i] ? this.upload(this.atlas.images[i]) : null);
+    this.gen = (this.gen || 0) + 1; this.paver.sync(this); const err = gl.getError(); if (err) console.warn('texture upload', err);
+    const pal = new Uint8Array(256 * 4).fill(255); this.atlas.palette.forEach((c, i) => { pal.set(c, (i + 2) * 4); });
+    this.palTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.palTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, pal); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    // tiling value noise: R low (clouds), G mid, B fine
+    const M = 128, nz = new Uint8Array(M * M * 4), oct = (cells, seed) => { const g = []; for (let i = 0; i < cells * cells; i++) g.push((hash(i + seed * 977, seed) % 1000) / 1000); return (x, y) => { const fx = x / M * cells, fy = y / M * cells, ix = Math.floor(fx), iy = Math.floor(fy); let a = fx - ix, b = fy - iy; a = a * a * (3 - 2 * a); b = b * b * (3 - 2 * b); const q = (i, j) => g[((iy + j) % cells) * cells + (ix + i) % cells]; return (q(0, 0) * (1 - a) + q(1, 0) * a) * (1 - b) + (q(0, 1) * (1 - a) + q(1, 1) * a) * b; }; };
+    const A = oct(6, 1), B = oct(13, 2), C = oct(29, 3), E = oct(64, 4);
+    for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) { const i = (y * M + x) * 4; nz[i] = 255 * (A(x, y) * 0.6 + B(x, y) * 0.28 + C(x, y) * 0.12); nz[i + 1] = 255 * (B(x, y) * 0.55 + C(x, y) * 0.45); nz[i + 2] = 255 * (C(x, y) * 0.4 + E(x, y) * 0.6); nz[i + 3] = 255; }
+    this.noise = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.noise); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, M, M, 0, gl.RGBA, gl.UNSIGNED_BYTE, nz); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    this.ground = this.spriteBatch(16384, gl.STATIC_DRAW); this.gshadow = this.spriteBatch(4096, gl.STATIC_DRAW); this.stat = this.spriteBatch(8192, gl.STATIC_DRAW); this.dyn = this.spriteBatch(512, gl.DYNAMIC_DRAW); this.dshadow = this.spriteBatch(256, gl.DYNAMIC_DRAW); this.ghostB = this.spriteBatch(64, gl.DYNAMIC_DRAW); this.ghostG = this.spriteBatch(64, gl.DYNAMIC_DRAW);
+    this.glowS = this.glowBatch(4096, gl.STATIC_DRAW); this.glowD = this.glowBatch(1024, gl.DYNAMIC_DRAW); this.partB = this.glowBatch(1024, gl.DYNAMIC_DRAW);
+    this.poly = this.polyBuf(); this.gridB = this.polyBuf();
+    this.shm = {}; for (const t in AIRCRAFT) { const m = this.atlas.meta[t]; if (!m || !m.proxy) continue; const v = gl.createVertexArray(), b = gl.createBuffer(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m.proxy), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); this.shm[t] = { v, n: m.proxy.length / 3 }; }
+    gl.bindVertexArray(null); this.emptyVAO = gl.createVertexArray(); this.ok = true; this.rev = -1;
+  }
+  spriteBatch(cap, usage) {
+    const gl = this.gl, b = new Batch(gl, STR, cap, usage); gl.bindVertexArray(b.vao); gl.bindBuffer(gl.ARRAY_BUFFER, b.buf);
+    const at = (i, n, t, norm, off) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, t, norm, STR, off); gl.vertexAttribDivisor(i, 1); };
+    at(0, 3, gl.FLOAT, false, 0); at(1, 2, gl.FLOAT, false, 12); at(2, 4, gl.UNSIGNED_SHORT, false, 20); at(3, 2, gl.SHORT, false, 28); at(4, 4, gl.UNSIGNED_BYTE, true, 32); at(5, 4, gl.UNSIGNED_BYTE, true, 36); at(6, 4, gl.UNSIGNED_BYTE, false, 40); gl.bindVertexArray(null); return b;
+  }
+  glowBatch(cap, usage) {
+    const gl = this.gl, b = new Batch(gl, GSTR, cap, usage); gl.bindVertexArray(b.vao); gl.bindBuffer(gl.ARRAY_BUFFER, b.buf);
+    const at = (i, n, t, norm, off) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, t, norm, GSTR, off); gl.vertexAttribDivisor(i, 1); };
+    at(0, 3, gl.FLOAT, false, 0); at(1, 4, gl.FLOAT, false, 12); at(2, 4, gl.UNSIGNED_BYTE, true, 28); gl.bindVertexArray(null); return b;
+  }
+  polyBuf() { const gl = this.gl, o = { vao: gl.createVertexArray(), buf: gl.createBuffer(), a: new Float32Array(7 * 6 * 256), n: 0 }; gl.bindVertexArray(o.vao); gl.bindBuffer(gl.ARRAY_BUFFER, o.buf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12); gl.bindVertexArray(null); return o; }
+  pv(o, x, y, z, c) { if ((o.n + 1) * 7 > o.a.length) { const a = new Float32Array(o.a.length * 2); a.set(o.a); o.a = a; } const i = o.n++ * 7; o.a[i] = x; o.a[i + 1] = y; o.a[i + 2] = z; o.a[i + 3] = c[0]; o.a[i + 4] = c[1]; o.a[i + 5] = c[2]; o.a[i + 6] = c[3]; }
+  quad(o, x0, y0, x1, y1, c) { this.pv(o, x0, y0, 0, c); this.pv(o, x1, y0, 0, c); this.pv(o, x1, y1, 0, c); this.pv(o, x0, y0, 0, c); this.pv(o, x1, y1, 0, c); this.pv(o, x0, y1, 0, c); }
+
+  // ---- sprite instances. mode: ground 1=paved 2=no snow; object 3=plant. tint: ground 1=not owned; object 1 ok ghost, 2 bad ghost, 3 highlighted
+  put(b, name, x, y, z, c1, c2, mode = 0, tint = 0, dz = 0) {
+    const s = this.atlas.sprites[name]; if (!s) { if (name && !this.miss) this.miss = {}; if (name && !this.miss[name]) { this.miss[name] = 1; } return false; }
+    if (!this.tex[s.page]) return false; const i = b.slot(), o = i * 11, h = i * 22, c = i * 44, f = b.f, u = b.u16;
+    f[o] = (x - y) * 48; f[o + 1] = (x + y) * 24 - z * 58.79; f[o + 2] = (x + y) * D3 + z * 0.5 + dz; f[o + 3] = s.d0; f[o + 4] = s.d1;
+    u[h + 10] = s.x; u[h + 11] = s.y; u[h + 12] = s.w; u[h + 13] = s.h; b.i16[h + 14] = s.ox; b.i16[h + 15] = s.oy;
+    const v = b.u8; if (c1) { v[c + 32] = c1[0]; v[c + 33] = c1[1]; v[c + 34] = c1[2]; } else v[c + 32] = v[c + 33] = v[c + 34] = 200; v[c + 35] = 255;
+    if (c2) { v[c + 36] = c2[0]; v[c + 37] = c2[1]; v[c + 38] = c2[2]; } else v[c + 36] = v[c + 37] = v[c + 38] = 120; v[c + 39] = 255;
+    v[c + 40] = s.page; v[c + 41] = mode; v[c + 42] = tint; v[c + 43] = 0; return true;
+  }
+  glow(b, x, y, z, r, col, a, kind = 0, ry = 0, bias = 0.25) {
+    const i = b.slot(), o = i * 8, f = b.f, v = b.u8, c = i * 32 + 28; f[o] = x; f[o + 1] = y; f[o + 2] = z; f[o + 3] = r; f[o + 4] = ry || r; f[o + 5] = bias; f[o + 6] = kind; v[c] = col[0]; v[c + 1] = col[1]; v[c + 2] = col[2]; v[c + 3] = clamp(a, 0, 1) * 255;
+  }
+  col(h) { this._cc = this._cc || {}; return this._cc[h] || (this._cc[h] = hexU8(h || '#888888')); }
+
+  // ---- static world, rebuilt only when the map changes
+  toStand(st, x, y, d) { // does this taxiway tile lead onto a stand that way?
+    const nx = x + DIR[d][0], ny = y + DIR[d][1]; if (nx < 0 || ny < 0 || nx >= N || ny >= N) return false; const o = st.objects[st.occ[ny * N + nx]]; if (!o || !ITEMS[o.type] || ITEMS[o.type].cat !== 'stands') return false; return o.rot === d && standEntry(o) === y * N + x;
+  }
+  isRwy(st, x, y) { const o = st.objects[st.occ[y * N + x]]; return !!o && o.type === 'runway'; }
+  rebuild(st, game) {
+    const gr = graphOf(game), pr = this.paver.roads(st, gr), turned = t => { const o = st.objects[st.occ[t]]; return !!o && isDiag(o); };
+    const g = this.ground, S = this.stat, sh = this.gshadow, L = this.glowS; g.reset(); S.reset(); sh.reset(); L.reset(); this.taxiLit = [];
+    const H = (x, y) => st.height[y * (N + 1) + x], own = (x, y) => { const px = Math.floor((x - BORDER) / PARCEL), py = Math.floor((y - BORDER) / PARCEL); return px >= 0 && py >= 0 && px < 5 && py < 5 && st.owned[py * 5 + px]; };
+    const road = (x, y) => { if (x < 0 || y < 0 || x >= N || y >= N) return false; const t = st.ground[y * N + x]; return t === G.ROAD || t === G.HIGHWAY; };
+    const roadTo = (x, y, d) => { const nx = x + DIR[d][0], ny = y + DIR[d][1]; if (road(nx, ny)) return true; return false; };
+    const over = [];
+    for (let q = 0; q < N * 2 - 1; q++) for (let x = Math.max(0, q - N + 1); x <= Math.min(q, N - 1); x++) {
+      const y = q - x, i = y * N + x, t = st.ground[i], a = H(x, y), b = H(x + 1, y), c = H(x + 1, y + 1), d = H(x, y + 1), lo = Math.min(a, b, c, d), z = lo * STEP, h = hash(x, y), un = own(x, y) ? 0 : 1;
+      if (a !== lo || b !== lo || c !== lo || d !== lo) { this.put(g, 'slope_' + (a > lo ? 1 : 0) + (b > lo ? 1 : 0) + (c > lo ? 1 : 0) + (d > lo ? 1 : 0), x, y, z, null, null, 0, un); }
+      else if (t === G.WATER) { let m = 0; for (let k = 0; k < 4; k++) { const nx = x + DIR[k][0], ny = y + DIR[k][1]; if (nx >= 0 && ny >= 0 && nx < N && ny < N && st.ground[ny * N + nx] !== G.WATER) m |= 1 << k; } this.put(g, 'g_water_' + h % 4, x, y, z, null, null, 2, un); if (m) over.push(['g_shore_' + m, x, y, un, 0]); }
+      else if (t === G.FIELD) this.put(g, 'g_field_' + hash(Math.floor(x / 6), Math.floor(y / 5)) % 6, x, y, z, null, null, 0, un);
+      else if (t === G.HIGHWAY) this.put(g, y > 0 && st.ground[i - N] === G.ROAD ? 'g_hwy_j' : 'g_hwy_0', x, y, z, null, null, 1, 0);
+      else if (t === G.APRON) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0);
+      else if ((t === G.BUILDING || t === G.STAND) && turned(i)) { let ap = 0; for (let k = 0; k < 4; k++) if (st.ground[(y + DIR[k][1]) * N + x + DIR[k][0]] === G.APRON) ap++; if (ap) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0); else this.put(g, 'g_grass_' + h % 8, x, y, 0, null, null, 0, 0); }
+      else if (t === G.BUILDING) this.put(g, 'g_base', x, y, 0, null, null, 1, 0);
+      else if (t !== G.STAND) {
+        let base = 'g_grass_' + h % 8, md = 0;
+        if (t === G.TAXI) for (let k = 0; k < 4; k++) { const nx = x + DIR[k][0], ny = y + DIR[k][1], n = st.ground[ny * N + nx]; if (n === G.APRON || n === G.STAND && !turned(ny * N + nx) && !this.toStand(st, x, y, k)) { base = 'g_apron_' + h % 4; md = 1; break; } }
+        this.put(g, base, x, y, z, null, null, md, un);
+        if (t === G.ROAD && !pr.only.has(i)) { let m = 0; for (let k = 0; k < 4; k++) if (gr.roads[i] >> k * 2 & 1 || roadTo(x, y, k) && st.ground[(y + DIR[k][1]) * N + x + DIR[k][0]] === G.HIGHWAY) m |= 1 << k; over.push(['g_road_' + m, x, y, un, 1]); }
+      }
+      const s = st.scen[i]; if (s) { const zz = (a + b + c + d) / 4 * STEP, pl = s <= 12 || s >= 43; this.put(S, 's_' + s, x, y, zz, null, null, pl ? 3 : 4, 0); if (zz === 0) this.put(sh, 's_' + s + '~s', x, y, 0); }
+    }
+    for (const id in st.objects) if (isDiag(st.objects[id])) this.turnedGround(st.objects[id], g, true);
+    for (const [n, x, y] of pr.tiles) this.put(g, n, x, y, 0, null, null, 1, 0);
+    for (const [n, x, y, un, m] of over) this.put(g, n, x, y, 0, null, null, m, un);
+    this.rwL = []; for (const id in st.objects) if (st.objects[id].type === 'runway' && this.rwL.length < 12) this.rwL.push(+id);
+    const pv = this.paver.build(st, gr); for (const [n, x, y, rw] of pv.tiles) this.put(g, n, x, y, 0, null, null, rw ? this.rwMode(rw) : 1, 0);
+    const all = (x, y, f) => f(x, y) && f(x - 1, y) && f(x, y - 1) && f(x - 1, y - 1), isR = (x, y) => st.ground[y * N + x] === G.ROAD;
+    for (let y = 1; y < N; y++) for (let x = 1; x < N; x++) { if (all(x, y, isR)) this.put(g, 'g_road_fill', x - .5, y - .5, 0, null, null, 1, 0); }
+    for (let x = 0; x < N; x++) { this.put(g, 'edge_y_' + hash(x, 7) % 3, x, N - 1, 0, null, null, 2, 0); this.put(g, 'edge_x_' + hash(x, 9) % 3, N - 1, x, 0, null, null, 2, 0); }
+    for (const id in st.objects) this.addObject(st, st.objects[id]);
+    for (const [x, y] of pv.lights) this.glow(L, x, y, 0.03, 5, [70, 120, 255], .85);
+    for (const [x, y, u, v] of pv.holds) for (const k of [-.45, .45]) this.glow(L, x + u * .22 - v * k, y + v * .22 + u * k, .05, 6, [255, 190, 60], .9);
+    for (const q of game._signs || []) { const n = this.paver.sign(q.seg, q.d & 1 ? 2 : q.d & 2 ? 1 : 0); if (n) this.put(S, n, q.x, q.y, 0, null, null, 0, 0); }
+    for (const id in st.objects) { const o = st.objects[id]; if (o.type === 'runway') this.rwyLights(o, L); }
+    this.paver.sync(this); this.rev = st.mapRev; this.owned = null; this.gridRev = -1;
+  }
+  addObject(st, o, g = this.ground, S = this.stat, sh = this.gshadow, tint = 0) {
+    if (o.type === 'runway') return this.addRunway(o, g);
+    if (isDiag(o)) { const I = ITEMS[o.type]; if (!I) return; if (I.cat === 'stands') { if (g) this.turnedGround(o, g); return; } const [x, y] = centreOf(o), n = o.type + '_r' + o.rot; this.put(S, n, x, y, 0, null, null, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', x, y, 0); return; }
+    const it = ITEMS[o.type]; if (!it) return; const r = it.rots === 1 ? 0 : it.rots === 2 ? o.rot % 2 : o.rot;
+    if (it.cat === 'stands') { this.put(g, 'g_' + o.type + '_r' + o.rot, o.x, o.y, 0, null, null, 1, 0); return; }
+    if (g) for (let j = 0; j < o.h; j++) for (let i = 0; i < o.w; i++) this.put(g, o.type === 'park' || o.type === 'guardian' ? 'g_grass_' + (i + j) % 8 : 'g_base', o.x + i, o.y + j, 0, null, null, 1, 0);
+    this.put(S, o.type + '_r' + r, o.x, o.y, 0, null, null, tint ? 0 : 4, tint); if (sh) this.put(sh, o.type + '_r' + r + '~s', o.x, o.y, 0);
+  }
+  // the ground under something turned 45 degrees: a stand's own paint, or paving that reaches out to the road in front of a terminal
+  turnedGround(o, g, under) {
+    const I = ITEMS[o.type], stand = I.cat === 'stands'; if (stand && !under) { const F = frameOf(o); this.put(g, 'g_' + o.type + '_r' + o.rot, F.cx - F.ux * F.n / 2, F.cy - F.uy * F.n / 2, 0, null, null, 1, 0); return; }
+    const k = (o.rot + (stand ? 2 : 0)) & 3, e = I.terminal || stand ? 1 : 0; // one step further out: the pavement before the doors, or the concrete behind the tails
+    for (let a = o.da - (k === 2 ? e : 0); a < o.da + o.dA + (k === 0 ? e : 0); a++) for (let b = o.db - (k === 3 ? e : 0); b < o.db + o.dB + (k === 1 ? e : 0); b++) this.put(g, 'g_turn_' + hash(a, b) % 3, (a - b - .5) / 2, (a + b + .5) / 2, 0, null, null, 1, 0);
+  }
+  rwMode(o) { const i = this.rwL ? this.rwL.indexOf(o.id) : -1; return i < 0 ? 1 : 8 + i; }
+  addRunway(o, g) {
+    const md = this.rwMode(o), L = o.len, nm = o.names || AXIS[o.axis].names, sfx = [nm[0].slice(2), nm[1].slice(2)];
+    if (o.axis > 1) { // on the diagonal: bare pavement step by step, then the paint at its true distance from each end
+      const S2 = Math.SQRT2, b = `g_rwd_${o.axis}_`, m = `g_rwo_${o.axis}_`; for (let k = 0; k < o.n; k++) { const p = k * S2, c = p + S2 / 2, e = Math.min(c, L - c), [x, y] = rwPoint(o, p); this.put(g, b + (e < 2.4 ? 'e' : e < 8.3 ? 't' : 'd' + k % 3), x, y, 0, null, null, md, 0); }
+      for (const e of [0, 1]) { const q = e ? '_hi' : '_lo', at = (k, n) => { const [x, y] = rwPoint(o, e ? L - k - 1 : k); this.put(g, m + n + q, x, y, 0, null, null, md, 0); }; at(0, 'thr'); at(1, 'num'); if (sfx[e]) at(2, 'l' + sfx[e]); at(6, 'aim'); if (L >= 16) { at(4, 'tdz'); at(7, 'tdz'); } }
+      return;
+    }
+    const n = L, p = `g_rwy_${o.axis}_`, base = o.axis ? ['n18', 'n36'] : ['n09', 'n27'];
+    for (let k = 0; k < n; k++) {
+      let t = 'c' + k % 2, e = n - 1 - k;
+      if (k === 0) t = 'thr_lo'; else if (e === 0) t = 'thr_hi'; else if (k === 1) t = base[0]; else if (e === 1) t = base[1]; else if (k === 2 && sfx[0]) t = 'l' + sfx[0] + '_lo'; else if (e === 2 && sfx[1]) t = 'l' + sfx[1] + '_hi'; else if (n >= 16 && (k === 4 || k === 7)) t = 'tdz_lo'; else if (n >= 16 && (e === 4 || e === 7)) t = 'tdz_hi'; else if (k === 6) t = 'aim_lo'; else if (e === 6) t = 'aim_hi';
+      if (o.axis) this.put(g, p + t, o.x, o.y + k, 0, null, null, md, 0); else this.put(g, p + t, o.x + k, o.y, 0, null, null, md, 0);
+    }
+  }
+  rwyLights(o, L) {
+    const S = this.stat, n = o.len, at = (a, c) => rwPoint(o, a, c - 1.5);
+    if (o.ils) for (const e of [0, 1]) { const [x, y] = at(e ? n + .4 : -1.4, 0); this.put(S, 'ils_loc_' + o.axis, x, y, 0); }
+    if (!o.lights) return; const W = [255, 236, 190], R = [255, 60, 40], GN = [60, 255, 130];
+    for (let k = 1; k < n; k++) for (const c of [0.6, 2.4]) { const [x, y] = at(k, c); this.glow(L, x, y, .03, 8, W, 1); }
+    for (let c = .74; c < 2.3; c += .25) { let [x, y] = at(.08, c); this.glow(L, x, y, .03, 6, GN, 1); [x, y] = at(n - .08, c); this.glow(L, x, y, .03, 6, R, 1); }
+    for (let k = 0; k < 4; k++) for (const e of [0, 1]) for (const c of k === 2 ? [.9, 1.2, 1.5, 1.8, 2.1] : [1.35, 1.5, 1.65]) { const [x, y] = at(e ? n + .9 + k * .8 : -.9 - k * .8, c); this.glow(L, x, y, .05, 5, W, .9); }
+    for (const e of [0, 1]) {   // PAPI on the pilot's left: two white outboard, two red next to the runway
+      const far = (e === 1) === (o.axis !== 1), [x, y] = at(e ? n - 7 : 6, far ? 2.36 : -.36), nm = 'papi_' + o.axis + (far ? 'm' : ''); this.put(S, nm, x, y, 0); this.put(this.gshadow, nm + '~s', x, y, 0);
+      for (let i = 0; i < 4; i++) { const d = .144 + i * .239, [a, b] = at(e ? n - 6.5 : 6.5, far ? 2.36 + d : .64 - d); this.glow(L, a, b, .06, 5, i < 2 ? R : W, 1); }
+    }
+  }
+
+  // ---- camera helpers
+  resize() {
+    const r = { width: view.W || 1, height: view.H || 1 }, dpr = Math.min(window.devicePixelRatio || 1, this.dprCap), w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
+    if (w !== this.view.w || h !== this.view.h || dpr !== this.view.dpr) { const k = dpr / this.view.dpr; if (this.view.w > 1) this.cam.s = clamp(this.cam.s * k, this.minS, this.maxS); this.view = { w, h, dpr }; this.cv.width = w; this.cv.height = h; }
+    this.minS = clamp(0.24 * dpr, 0.24, 0.5); this.maxS = 2.4 * dpr;
+  }
+  toArt(cx, cy) { const v = this.view; return [this.cam.x + (cx * v.dpr - v.w / 2) / this.cam.s, this.cam.y + (cy * v.dpr - v.h / 2) / this.cam.s]; }
+  toWorld(cx, cy) { const [a, b] = this.toArt(cx, cy); return [(a / 48 + b / 24) / 2, (b / 24 - a / 48) / 2]; }
+  toScreen(x, y, z = 0) { const v = this.view; return [(((x - y) * 48 - this.cam.x) * this.cam.s + v.w / 2) / v.dpr, (((x + y) * 24 - z * 58.79 - this.cam.y) * this.cam.s + v.h / 2) / v.dpr]; }
+  // the front-most building whose picture covers this screen point: a tower is tapped by its shaft, not only by its footings
+  pick(st, cx, cy) {
+    const [a, b] = this.toArt(cx, cy); let best = null, bd = -1;
+    for (const id in st.objects) {
+      const o = st.objects[id], s = this.atlas.sprites[o.type + '_r' + (o.rot || 0)], [ex, ey] = isDiag(o) ? centreOf(o) : [o.x, o.y], [mx, my] = centreOf(o), fr = 2 * (mx + my); if (!s || !this.atlas.images[s.page] || fr <= bd) continue;
+      const px = Math.floor(a - (ex - ey) * 48 + s.ox), py = Math.floor(b - (ex + ey) * 24 + s.oy); if (px < 0 || py < 0 || px >= s.w || py >= s.h) continue;
+      if (!this.pk) { const c = document.createElement('canvas'); c.width = c.height = 1; this.pk = c.getContext('2d', { willReadFrequently: true }); }
+      this.pk.clearRect(0, 0, 1, 1); this.pk.drawImage(this.atlas.images[s.page], s.x + px, s.y + py, 1, 1, 0, 0, 1, 1); if (this.pk.getImageData(0, 0, 1, 1).data[0] < 2) continue; best = o; bd = fr;
+    }
+    return best;
+  }
+  centre(x, y) { this.cam.x = (x - y) * 48; this.cam.y = (x + y) * 24; }
+  zoomAt(cx, cy, k) { const [a, b] = this.toArt(cx, cy), s = clamp(this.cam.s * k, this.minS, this.maxS), v = this.view; this.cam.s = s; this.cam.x = a - (cx * v.dpr - v.w / 2) / s; this.cam.y = b - (cy * v.dpr - v.h / 2) / s; this.bound(); }
+  bound() { const c = this.cam, u = clamp((c.x / 48 + c.y / 24) / 2, 2, N - 2), w = clamp((c.y / 24 - c.x / 48) / 2, 2, N - 2); c.x = (u - w) * 48; c.y = (u + w) * 24; }
+
+  target(w, h) {
+    const gl = this.gl; if (this.fbo && this.fw === w && this.fh === h) return; if (this.fbo) { gl.deleteFramebuffer(this.fbo); gl.deleteTexture(this.fcol); gl.deleteRenderbuffer(this.fdep); }
+    this.fcol = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, this.fcol); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
+    this.fdep = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, this.fdep); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, w, h);
+    this.fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.fcol, 0); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, this.fdep); this.fw = w; this.fh = h;
+  }
+  // how far the year has turned: each season fades into the next over its last day and a half
+  season(st) {
+    const w = this.sea || (this.sea = new Float32Array(4)), D = SEASON_DAYS, y = st.time / 1440 / D, i = Math.floor(y) % 4, f = y - Math.floor(y), k = clamp((f - (1 - 1.5 / D)) / (1.5 / D), 0, 1), e = k * k * (3 - 2 * k); w.fill(0); w[i] = 1 - e; w[(i + 1) % 4] += e;
+  }
+  // colour of the light for the time of day and weather
+  light(st) {
+    const h = (st.time / 60) % 24, K = [[0, .30, .35, .56, 1], [4.6, .31, .36, .56, 1], [5.8, .62, .56, .66, .75], [6.8, 1.02, .88, .74, .15], [8.5, 1.03, 1, .95, 0], [16.5, 1.03, 1, .95, 0], [18.6, 1.06, .86, .66, .12], [19.7, .78, .56, .56, .65], [20.8, .40, .41, .60, 1], [22, .31, .36, .57, 1], [24, .30, .35, .56, 1]];
+    let i = 0; while (K[i + 1][0] < h) i++; const a = K[i], b = K[i + 1], t = (h - a[0]) / (b[0] - a[0]), m = k => a[k] + (b[k] - a[k]) * t; let r = [m(1), m(2), m(3)], n = m(4);
+    const w = st.weather.kind, g = { overcast: .82, rain: .70, snow: .84, fog: .86, storm: .55 }[w]; this.gl_ = this.gl_ === undefined ? (g || 1) : this.gl_ + ((g || 1) - this.gl_) * .02;
+    if (this.gl_ < 1) { const l = (r[0] + r[1] + r[2]) / 3, k = (1 - this.gl_) * 1.6; r = r.map((v, j) => (v + (l * [.96, 1, 1.06][j] - v) * clamp(k * 1.6, 0, 1)) * this.gl_); n = Math.max(n, (1 - this.gl_) * 1.3); }
+    this.amb = r; this.night = clamp(n, 0, 1); return r;
+  }
+
+  frame(game, dt) {
+    if (!this.ok || !game) return; const gl = this.gl, st = game.state; this.time += dt; this.resize();
+    this.orders = game.x.orders; if (st.mapRev !== this.rev || this.revOf !== game) { this.rebuild(st, game); this.revOf = game; }
+    const amb = this.light(st), s = this.cam.s, v = this.view, budget = (this.touch ? 2.1e6 : 5.5e6) * this.q, r = s >= 1 ? 1 : Math.min(1, Math.sqrt(budget / (v.w * v.h))), K = s >= 1 ? 1 : s * r, direct = K === s, sc = s / K, up = K >= 1;
+    // K = scene pixels per art pixel. The scene is drawn small and enlarged with crisp edges whenever that is cheaper.
+    this.target((x => x + (x & 1))(direct ? v.w : Math.ceil(v.w / sc) + 3), (x => x + (x & 1))(direct ? v.h : Math.ceil(v.h / sc) + 3)); const W = this.fw, Hh = this.fh; this.K = K;
+    const cx = direct ? this.cam.x : Math.floor(this.cam.x * K) / K, cy = direct ? this.cam.y : Math.floor(this.cam.y * K) / K; this.vis = [this.cam.x - W / K / 2 - 200, this.cam.y - Hh / K / 2 - 200, this.cam.x + W / K / 2 + 200, this.cam.y + Hh / K / 2 + 260];
+    this.dynamic(st, dt);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.viewport(0, 0, W, Hh); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.STENCIL_TEST); gl.depthMask(true); gl.stencilMask(255); gl.clearDepth(1); gl.clearStencil(0); gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    const common = p => { gl.useProgram(p.p); p.u.uCam && gl.uniform2f(p.u.uCam, cx, cy); p.u.uView && gl.uniform2f(p.u.uView, W, Hh); p.u.uK && gl.uniform1f(p.u.uK, K); p.u.uTime && gl.uniform1f(p.u.uTime, this.time); };
+    // backdrop
+    const l = (amb[0] + amb[1] + amb[2]) / 3; common(this.P.sky); gl.uniform3f(this.P.sky.u.uTop, .40 * amb[0], .56 * amb[1], .70 * amb[2]); gl.uniform3f(this.P.sky.u.uBot, .17 * amb[0], .27 * amb[1], .38 * amb[2]); gl.bindVertexArray(this.emptyVAO); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const texs = p => { for (let i = 0; i < 5; i++) { const n = i < 4 ? i : 6; gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, (i < 4 ? this.tex[i] : this.tex[this.paver.page]) || this.tex[0]); gl.uniform1i(p.u['uTex' + i], n); } if (p.u.uPal) { gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.palTex); gl.uniform1i(p.u.uPal, 4); } if (p.u.uNoise) { gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.noise); gl.uniform1i(p.u.uNoise, 5); } };
+    const wx = st.weather, cloudAmt = { clear: .25, cloud: 1, overcast: 0, rain: 0, snow: 0, fog: 0, storm: 0 }[wx.kind] * (1 - this.night); const wr = (wx.windDir || 270) * Math.PI / 180; this.cl = this.cl || [0, 0]; const sp = (wx.windKt || 5) * dt * 1.6; const wxd = -Math.sin(wr), wyd = Math.cos(wr); this.cl[0] -= (wxd - wyd) * sp; this.cl[1] -= (wxd + wyd) * sp;
+    this.wet = (this.wet || 0) + (((wx.kind === 'rain' || wx.kind === 'storm') ? 1 : 0) - (this.wet || 0)) * Math.min(1, dt * .15);
+    this.season(st); if (!this.rwS) this.rwS = new Float32Array(48); for (let i = 0; i < this.rwL.length; i++) { const r = st.objects[this.rwL[i]], o = i * 4, b = r ? rwOrg(r)[0] * AXIS[r.axis].u[0] + rwOrg(r)[1] * AXIS[r.axis].u[1] : 0; this.rwS[o] = r ? Math.min(1.9, r.snow || 0) + r.axis * 2 : 0; this.rwS[o + 1] = r && r.clr ? b + r.clr[0] - .4 : 9e3; this.rwS[o + 2] = r && r.clr ? b + r.clr[1] + .4 : -9e3; }
+    const lit = p => { common(p); texs(p); gl.uniform3f(p.u.uAmb, amb[0], amb[1], amb[2]); gl.uniform1f(p.u.uNight, this.night); p.u.uSnow && gl.uniform1f(p.u.uSnow, wx.snowDepth || 0); p.u.uSea && gl.uniform4fv(p.u.uSea, this.sea); p.u.uRw && gl.uniform4fv(p.u.uRw, this.rwS); p.u.uWet && gl.uniform1f(p.u.uWet, this.wet); gl.uniform2f(p.u.uCloud, this.cl[0], this.cl[1]); gl.uniform1f(p.u.uCloudAmt, cloudAmt); };
+    const draw = b => { if (!b.n) return; b.upload(); gl.bindVertexArray(b.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, b.n); };
+    lit(up ? this.P.g0 : this.P.g1); draw(this.ground); draw(this.ghostG);
+    // land tint, grid, placement tiles
+    this.polys(st); common(this.P.poly); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    const dp = (o, mode) => { if (!o.n) return; gl.bindVertexArray(o.vao); gl.bindBuffer(gl.ARRAY_BUFFER, o.buf); if (o.dirty !== false) { gl.bufferData(gl.ARRAY_BUFFER, o.a.subarray(0, o.n * 7), gl.DYNAMIC_DRAW); o.dirty = false; } gl.drawArrays(mode, 0, o.n); };
+    if (this.overlay.grid) dp(this.gridB, gl.LINES); dp(this.poly, gl.TRIANGLES);
+    // shadows, one layer deep thanks to the stencil
+    const dark = clamp(.40 * (1 - this.night * .55) * (wx.kind === 'clear' || wx.kind === 'cloud' ? 1 : .45), .1, .42); gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR); gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+    common(this.P.sh); texs(this.P.sh); gl.uniform1f(this.P.sh.u.uDark, dark); draw(this.gshadow); draw(this.dshadow);
+    const M = this.P.shm; common(M); gl.uniform1f(M.u.uDark, dark); gl.uniform2f(M.u.uSun, SUNX, SUNY);
+    for (const a of st.aircraft) { if (a.visible === false || a.x === undefined || a.z > 14) continue; const m = this.shm[a.type]; if (!m || !this.ready(a.type) || a.x < -2 || a.y < -2 || a.x - SUNX * a.z > N + 2 || a.y > N + 2) continue; gl.uniform4f(M.u.uAt, a.x, a.y, a.z, 0); gl.uniform2f(M.u.uHd, Math.cos(a.hdg), Math.sin(a.hdg)); gl.uniform2f(M.u.uPt, Math.cos(this.att(a)), Math.sin(this.att(a))); gl.bindVertexArray(m.v); gl.drawArrays(gl.TRIANGLES, 0, m.n); }
+    gl.disable(gl.STENCIL_TEST); gl.disable(gl.BLEND);
+    // solid things with real per-pixel depth
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); lit(up ? this.P.s0 : this.P.s1); draw(this.stat); draw(this.dyn); draw(this.ghostB);
+    // lights and particles
+    gl.depthMask(false); gl.enable(gl.BLEND); common(this.P.glow); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); draw(this.partB); gl.blendFunc(gl.ONE, gl.ONE); if (this.night > .08) { this.glowS.k = 1; draw(this.glowS); } draw(this.glowD); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+    // to the screen
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, v.w, v.h); const B = this.P.blit; gl.useProgram(B.p); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, this.fcol); gl.uniform1i(B.u.uScene, 7); gl.uniform2f(B.u.uSize, W, Hh); gl.uniform2f(B.u.uDev, v.w, v.h); gl.uniform1f(B.u.uS, direct ? 1 : sc); gl.uniform2f(B.u.uFrac, (this.cam.x - cx) * K, -(this.cam.y - cy) * K); this.flash = Math.max(0, this.flash - dt * 3); gl.uniform1f(B.u.uFlash, this.flash);
+    const fg = { fog: .78, storm: .12, rain: .13, snow: .20, overcast: 0 }[wx.kind] || 0; this.fog = this.fog === undefined ? fg : this.fog + (fg - this.fog) * Math.min(1, dt * .25); this.bolt = this.bolt || [0, 0, 0, 0]; this.bolt[3] = Math.max(0, this.bolt[3] - dt * 2.6); const fl = clamp((amb[0] + amb[1] + amb[2]) / 3 * .82, .2, .86);
+    gl.uniform1f(B.u.uFog, this.fog); gl.uniform3f(B.u.uFogC, fl * .97, fl, fl * 1.03); gl.uniform1f(B.u.uTime, this.time % 1000); gl.uniform1f(B.u.uPx, 1 / s); gl.uniform2f(B.u.uOrg, this.cam.x, this.cam.y); gl.uniform4f(B.u.uBolt, this.bolt[0] * v.w, this.bolt[1] * v.h, this.bolt[2], this.bolt[3] * (this.bolt[3] > .55 && this.bolt[3] < .7 ? .2 : 1)); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.noise); gl.uniform1i(B.u.uNoise, 5); gl.bindVertexArray(this.emptyVAO); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null);
+  }
+
+  polys(st) {
+    const o = this.poly, O = this.overlay; o.n = 0; o.dirty = true;
+    if (O.land) for (let p = 0; p < 25; p++) { const px = p % 5, py = p / 5 | 0, x = BORDER + px * PARCEL, y = BORDER + py * PARCEL; if (st.owned[p]) this.quad(o, x + .1, y + .1, x + PARCEL - .1, y + PARCEL - .1, [.3, .9, .5, .10]); else this.quad(o, x + .1, y + .1, x + PARCEL - .1, y + PARCEL - .1, O.land === p + 1 ? [1, .85, .2, .42] : [1, .95, .7, .14]); }
+    // edge of the land you own
+    const own = (px, py) => px >= 0 && py >= 0 && px < 5 && py < 5 && st.owned[py * 5 + px], c = [.98, .93, .62, .55], t = .045;
+    for (let py = 0; py < 5; py++) for (let px = 0; px < 5; px++) if (own(px, py)) { const x = BORDER + px * PARCEL, y = BORDER + py * PARCEL; for (let k = 0; k < PARCEL; k++) { if (!own(px - 1, py)) this.quad(o, x - t, y + k + .1, x + t, y + k + .6, c); if (!own(px + 1, py)) this.quad(o, x + PARCEL - t, y + k + .1, x + PARCEL + t, y + k + .6, c); if (!own(px, py - 1)) this.quad(o, x + k + .1, y - t, x + k + .6, y + t, c); if (!own(px, py + 1)) this.quad(o, x + k + .1, y + PARCEL - t, x + k + .6, y + PARCEL + t, c); } }
+    for (const q of O.tiles) this.quad(o, q.x + .03, q.y + .03, q.x + .97, q.y + .97, q.c || (q.ok ? [.35, 1, .5, .42] : [1, .22, .16, .55]));
+    if (this.orders && this.orders.length) { const k = .26 + .12 * Math.sin(this.time * 3); for (const w of this.orders) for (const t of w.tiles) { const x = t % N, y = (t / N) | 0; this.quad(o, x + .03, y + .03, x + .97, y + .97, [1, .62, .1, k]); } }
+    for (const q of O.shapes || []) { const p = q.p, c = q.ok ? [.35, 1, .5, .42] : [1, .22, .16, .5]; for (const k of [0, 1, 2, 0, 2, 3]) this.pv(o, p[k][0], p[k][1], 0, c); }
+    for (const l of O.lines) { const dx = l[2] - l[0], dy = l[3] - l[1], n = Math.hypot(dx, dy) || 1, nx = -dy / n * .07, ny = dx / n * .07, cc = l[4]; this.pv(o, l[0] + nx, l[1] + ny, 0, cc); this.pv(o, l[2] + nx, l[3] + ny, 0, cc); this.pv(o, l[2] - nx, l[3] - ny, 0, cc); this.pv(o, l[0] + nx, l[1] + ny, 0, cc); this.pv(o, l[2] - nx, l[3] - ny, 0, cc); this.pv(o, l[0] - nx, l[1] - ny, 0, cc); }
+    if (O.sel) { const { x, y, r } = O.sel, k = 28, w = .09, ph = this.time * .6; for (let i = 0; i < k; i += 2) { const a = i / k * TAU + ph, b = (i + 1) / k * TAU + ph, p = (q, e) => [x + Math.cos(q) * (r + e), y + Math.sin(q) * (r + e)], A = p(a, 0), B = p(b, 0), C = p(b, w), D = p(a, w), cc = [1, .95, .5, .95]; for (const z of [A, B, C, A, C, D]) this.pv(o, z[0], z[1], 0, cc); } }
+    if (O.grid && this.gridRev !== st.mapRev) { const g = this.gridB; g.n = 0; g.dirty = true; this.gridRev = st.mapRev; const cc = [1, 1, 1, .13]; for (let py = 0; py < 5; py++) for (let px = 0; px < 5; px++) if (own(px, py)) { const x = BORDER + px * PARCEL, y = BORDER + py * PARCEL; for (let k = 0; k <= PARCEL; k++) { this.pv(g, x + k, y, 0, cc); this.pv(g, x + k, y + PARCEL, 0, cc); this.pv(g, x, y + k, 0, cc); this.pv(g, x + PARCEL, y + k, 0, cc); } } }
+  }
+
+  seen(x, y, z) { const a = (x - y) * 48, b = (x + y) * 24 - z * 58.79, v = this.vis; return a > v[0] && a < v[2] && b > v[1] && b < v[3]; }
+  att(a) { return a.type === 'dc3' && (a.z > .02 || (a.pitch || 0) > .026) ? (a.pitch || 0) - .192 : a.pitch || 0; }   // the DC-3 is modelled sitting on its tailwheel
+  acSprite(a) {
+    const h = ((Math.round(a.hdg / TAU * 32) % 32) + 32) % 32; const ty = a.type === 'b744' && AIRLINES[a.airline] && AIRLINES[a.airline].cargo ? 'b744f' : a.type; const hh = ((Math.round(a.hdg / TAU * 64) % 64) + 64) % 64; let n = ty + '@' + (hh >> 1) + (hh & 1 ? 'h' : ''); if (!this.atlas.sprites[n]) n = ty + '@' + h; const p = (a.pitch || 0) * 57.3, air = a.z > .02 || p > 1.5;
+    if (air) { let q = ((Math.round(h / 8) * 8) % 32), up = (a.gear ?? 1) < .5; if (Math.abs(((h - q + 48) % 32) - 16) <= 2 || true) { const f = up ? (p > 8 ? 'p13u' : 'p3u') : p > 10.5 ? 'p13' : p > 5.5 ? 'p8' : 'p3'; const m = ty + '@' + q + f; if (Math.abs(((h - q + 48) % 32) - 16) <= 1 && this.atlas.sprites[m]) n = m; } }
+    return n;
+  }
+  dynamic(st, dt) {
+    const D = this.dyn, Sh = this.dshadow, GL = this.glowD, t = this.time, nt = this.night; D.reset(); Sh.reset(); GL.reset(); this.partB.reset(); this.ghostB.reset(); this.ghostG.reset();
+    for (const a of st.aircraft) {
+      if (a.visible === false || a.x === undefined || !this.seen(a.x, a.y, a.z)) continue; const c1 = this.col(a.c1), c2 = this.col(a.c2), hl = this.overlay.selId === a.id ? 0 : 0; const nm = this.acSprite(a); this.put(D, nm, a.x, a.y, a.z, c1, c2, 0, hl);
+      const m = this.atlas.meta[a.type]; if (!m) continue; const A = m.anchors, ch = Math.cos(a.hdg), sh = Math.sin(a.hdg), pt = this.att(a), cp = Math.cos(pt), sp = Math.sin(pt), w = q => { const X = (q[0] * cp - q[2] * sp) / 18, Y = q[1] / 18, Z = (q[0] * sp + q[2] * cp) / 18; return [a.x + X * ch - Y * sh, a.y + X * sh + Y * ch, a.z + Z]; };
+      const pr = PROPS[a.type]; if (pr) { const h = ((Math.round(a.hdg / TAU * 32) % 32) + 32) % 32; for (let i = 0; i < 4; i++) { const q = A['prop' + i]; if (!q) break; const [x, y, z] = w(q); this.put(D, `prop${pr}@${h}f${(a.props ?? 1) > .15 ? Math.floor(t * 24 + i) % 3 : 3}`, x, y, z, null, null, 0, 0, .02); } }
+      const li = a.lights || {}, b = (t + a.id * .37) % 1.2;
+      if (li.beacon && b < .12) for (const q of [A.beacon_t, A.beacon_b]) if (q) { const p = w(q); this.glow(GL, p[0], p[1], p[2], 13, [255, 40, 30], .95, 0, 0, .3); }
+      if (li.nav && nt > .15) { for (const [q, c] of [[A.nav_l, [255, 50, 40]], [A.nav_r, [60, 255, 110]], [A.tail, [255, 250, 235]]]) if (q) { const p = w(q); this.glow(GL, p[0], p[1], p[2], 6, c, .9 * nt, 0, 0, .3); } }
+      if (li.strobe && ((t + a.id * .61) % 1.35) < .06) for (const q of [A.nav_l, A.nav_r]) if (q) { const p = w(q); this.glow(GL, p[0], p[1], p[2], 16, [255, 255, 255], .9, 0, 0, .4); }
+      if (li.landing) { for (const q of [A.land_l, A.land_r]) if (q) { const p = w(q); this.glow(GL, p[0], p[1], p[2], 10 + nt * 8, [255, 246, 214], .55 + .4 * nt, 0, 0, .3); } if (nt > .2 && a.z < 2) { const d = 1.6 + a.z * 2.2; this.glow(GL, a.x + ch * d, a.y + sh * d, 0.02, 70, [255, 238, 190], .62 * nt * (1 - a.z / 2), 2, 35, -.4); } }
+    }
+    const CAR = this.CAR || (this.CAR = ['#c23b32', '#e8e6df', '#2f5f9e', '#3a3d42', '#9aa1a8', '#d9a62e', '#3f7a52', '#7a3f2c'].map(hexU8));
+    for (const v of st.vehicles) { if (!this.seen(v.x, v.y, 0)) continue; const h = ((Math.round(v.hdg / TAU * 16) % 16) + 16) % 16, n = 'v_' + v.kind + '@' + h; this.put(D, n, v.x, v.y, 0, CAR[(v.c || 0) & 7], null); this.put(Sh, n + '~s', v.x, v.y, 0); if (nt > .3) { const x = v.x + Math.cos(v.hdg) * .42, y = v.y + Math.sin(v.hdg) * .42; this.glow(GL, x, y, .03, 15, [255, 236, 190], .34 * nt, 2, 8, -.1); } if (v.busy && v.kind !== 'car' && v.kind !== 'taxi' && v.kind !== 'van' && (t * 2 + v.id * .3) % 1 < .25) this.glow(GL, v.x, v.y, .22, 6, [255, 170, 40], .9, 0, 0, .3); }
+    for (const id in st.objects) {
+      const o = st.objects[id];
+      if (o.type === 'runway') { const p = rwPoint(o, o.len / 2 + .5, -1.6); const wd = st.weather.windDir, to = ((wd + 180 - 90) % 360 + 360) % 360, wob = Math.sin(t * 2.2) * 4 + Math.sin(t * 3.7) * 3; this.put(D, 'windsock@' + ((Math.round((to + wob) / 22.5) % 16) + 16) % 16, p[0], p[1], 0); continue; }
+      const it = ITEMS[o.type]; if (!it) continue;
+      if (o.gate && (o.size === 'M' || o.size === 'L') && o.kind === 'pax') { const f = Math.round(clamp(o.bridge || 0, 0, 1) * 3), n = `bridge_${o.size.toLowerCase()}_r${o.rot}_${f}`, [bx, by] = isDiag(o) ? centreOf(o) : [o.x, o.y]; this.put(D, n, bx, by, 0); this.put(Sh, n + '~s', bx, by, 0); }
+      if ((o.type === 'tower' || o.type === 'tower_l') && t % 2 < .25) this.glow(GL, o.x + o.w / 2, o.y + o.h / 2, o.type === 'tower' ? 1.95 : 3.5, 10, [255, 50, 40], .9 * (.35 + .65 * nt), 0, 0, 2);
+    }
+    if (this.overlay.doomed) for (const id of this.overlay.doomed) { const o = st.objects[id], it = o && ITEMS[o.type]; if (it && it.tool === 'place' && it.cat !== 'stands') this.addObject(st, o, null, this.ghostB, null, 2); }
+    const gh = this.overlay.ghost; if (gh) { const it = ITEMS[gh.type], tn = gh.ok ? 1 : 2; if (it && it.cat === 'stands' && isDiag(gh)) this.turnedGround(gh, this.ghostG); else if (it && it.cat === 'stands') this.put(this.ghostG, 'g_' + gh.type + '_r' + gh.rot, gh.x, gh.y, 0, null, null, 1, 0); else if (it && it.tool === 'place') this.addObject(st, gh, null, this.ghostB, null, tn); }
+    this.particles(st, dt);
+  }
+
+  // ---- small effects: tyre smoke, exhaust, rain, snow
+  emit(o) { if (this.parts.length < 500) this.parts.push(o); }
+  puff(x, y, z, n, col = [215, 215, 215]) { for (let i = 0; i < n; i++) this.emit({ x: x + (Math.random() - .5) * .2, y: y + (Math.random() - .5) * .2, z: z + .03, vx: (Math.random() - .5) * .5, vy: (Math.random() - .5) * .5, vz: .15 + Math.random() * .25, l: .5 + Math.random() * .7, t: 0, r: 2 + Math.random() * 2, g: 5, c: col, a: .5 }); }
+  debris(x, y, w, h) { for (let i = 0; i < 10 + w * h * 3; i++) this.emit({ x: x + Math.random() * w, y: y + Math.random() * h, z: .05, vx: (Math.random() - .5) * .8, vy: (Math.random() - .5) * .8, vz: .3 + Math.random() * .6, l: .5 + Math.random() * .6, t: 0, r: 1.5 + Math.random() * 3, g: 4, c: [168 + Math.random() * 40, 148 + Math.random() * 30, 116], a: .7 }); }
+  particles(st, dt) {
+    const P = this.parts, B = this.partB, L = this.amb; let j = 0;
+    for (let i = 0; i < P.length; i++) { const p = P[i]; p.t += dt; if (p.t >= p.l) continue; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.vz *= 1 - dt; const k = p.t / p.l; this.glow(B, p.x, p.y, p.z, p.r + p.g * k, [p.c[0] * Math.min(1, L[0]), p.c[1] * Math.min(1, L[1]), p.c[2] * Math.min(1, L[2])], p.a * (1 - k), 1, 0, .4); P[j++] = p; } P.length = j;
+    for (const a of st.aircraft) if (a.visible !== false && a.phase === 'takeoff' && Math.random() < dt * 24 && this.seen(a.x, a.y, a.z)) { const q = AIRCRAFT[a.type], b = q.len / 36 * .8; this.emit({ x: a.x - Math.cos(a.hdg) * b, y: a.y - Math.sin(a.hdg) * b, z: a.z + .12, vx: -Math.cos(a.hdg) * 1.2, vy: -Math.sin(a.hdg) * 1.2, vz: .06, l: .7, t: 0, r: 2, g: 7, c: q.engines === 'jet' ? [196, 196, 200] : [180, 176, 168], a: .16 }); }
+    const w = st.weather.kind; if (w === 'rain' || w === 'snow' || w === 'storm') { const v = this.vis, n = w === 'snow' ? 380 : w === 'storm' ? 640 : 420, sn = w === 'snow', T = this.time, W = v[2] - v[0], H = v[3] - v[1], c = sn ? [245, 248, 255] : [170, 190, 215]; for (let i = 0; i < n; i++) { const r = hash(i, 17), sp = sn ? .10 + (r % 7) * .012 : 1.1 + (r % 5) * .08, ph = (T * sp + (r % 997) / 997) % 1, a = v[0] + ((r >>> 8) % 1009) / 1009 * W + (sn ? Math.sin(T + i) * 14 + ph * (st.weather.windKt || 6) * 5 : -ph * (w === 'storm' ? 130 : 60)), b = v[1] + ph * H, x = (a / 48 + b / 24) / 2, y = (b / 24 - a / 48) / 2; this.glow(B, x, y, 0, sn ? 1 : .6, c, sn ? .9 : .5, 1, sn ? 1 : 7, 60); } }
+    if (w === 'storm' && Math.random() < dt * .09) { this.flash = .5; if (Math.random() < .6) this.bolt = [.08 + Math.random() * .84, .1 + Math.random() * .5, Math.random(), 1]; this.onThunder && this.onThunder(); }
+    if (this.sea && this.sea[2] > .3 && w !== 'rain' && w !== 'storm') { const v = this.vis, T = this.time, W = v[2] - v[0], H = v[3] - v[1]; for (let i = 0; i < 16 * this.sea[2]; i++) { const r = hash(i, 29), ph = (T * (.05 + (r % 7) * .006) + (r % 991) / 991) % 1, a = v[0] + (((r >>> 7) % 1013) / 1013 + ph * .25) % 1 * W, b = v[1] + ph * H + Math.sin(T * 1.7 + i) * 10; this.glow(B, (a / 48 + b / 24) / 2, (b / 24 - a / 48) / 2, 0, 1.1, i % 3 ? [222, 164, 48] : [196, 92, 38], .85, 1, 1.1, 60); } }
+  }
+}
