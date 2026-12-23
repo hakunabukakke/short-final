@@ -10,7 +10,7 @@ const KEY = 'shortfinal.save.v1', SKEY = 'shortfinal.settings.v1', VKEY = 'short
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
 
 const app = {
-  touch: matchMedia('(pointer: coarse)').matches, game: null, follow: 0, fling: null, settings: { volume: .5, news: true, pauseAlerts: false, labels: true, landscape: true },
+  touch: matchMedia('(pointer: coarse)').matches, game: null, follow: 0, fling: null, settings: { volume: .5, news: true, pauseAlerts: false, labels: true, sideways: false },
   unfollow() { if (this.follow) { this.follow = 0; this.renderer.overlay.sel = this.renderer.overlay.selId = null; } },
   act(name, ...a) { const g = this.game; if (typeof g[name] !== 'function') return { ok: false, reason: 'Not available' }; let r; try { r = g[name](...a); } catch (e) { console.error(name, e); r = { ok: false, reason: 'That did not work' }; } if (r && r.ok === false && r.reason) { r.reason = r.reason.replace('Opens at level', 'Opens at class'); this.audio.play('error'); } this.dirty = true; return r; },
   middle() { return this.renderer.toWorld(view.W / 2, view.H * (view.mode === 'phone' ? .42 : .5)); },
@@ -28,7 +28,7 @@ window.__app = app;
 async function boot() {
   const bar = $('bar'), msg = $('loadmsg'), cv = $('map');
   try { Object.assign(app.settings, JSON.parse(store.get(SKEY) || '{}')); } catch (e) {}
-  mount($('stage'), app.settings.landscape !== false);
+  mount($('stage'), app.settings.sideways === true);
   try { app.renderer = new Renderer(cv); } catch (e) { msg.textContent = 'This game needs WebGL 2, which this browser does not offer. Try a current version of Safari, Chrome, Edge or Firefox.'; return; }
   try { await app.renderer.load('assets/', p => { bar.style.width = Math.min(100, p * 100).toFixed(0) + '%'; }); }
   catch (e) { console.error(e); msg.textContent = 'The artwork did not finish loading. Check your connection and reload the page.'; return; }
@@ -41,7 +41,7 @@ async function boot() {
   app.game = game; app.fresh = fresh; app.tool = new ToolState(app); if (hot && hot.snapshot) hot.snapshot(() => ({ save: app.fresh ? null : app.game.save() }));
   app.ui = new UI($('ui'), {
     game: () => app.game, act: (n, ...a) => app.act(n, ...a), tool: app.tool, focus: (x, y, id) => app.focus(x, y, id), audio: app.audio, saveNow: () => app.save(true), settings: app.settings, firstRun: fresh,
-    setSetting(k, v) { app.settings[k] = v; store.set(SKEY, JSON.stringify(app.settings)); if (k === 'volume') app.audio.setVolume(v); if (k === 'music') app.audio.setMusic(v); if (k === 'landscape') setForce(v !== false); },
+    setSetting(k, v) { app.settings[k] = v; store.set(SKEY, JSON.stringify(app.settings)); if (k === 'volume') app.audio.setVolume(v); if (k === 'music') app.audio.setMusic(v); if (k === 'sideways') setForce(v === true); },
     newGame(o) { app.start(new Game({ seed: (Math.random() * 1e9) | 0, name: (o && o.name) || 'Short Final', icao: (o && o.icao) || 'CYSF', starter: true })); app.fresh = false; app.save(); },
     started() { app.fresh = false; app.save(); },
     aircraftIcon: (type, w, h, c1, c2) => { const L = Object.values(AIRLINES).find(a => a.types.includes(type)) || SPECIAL_OPERATORS[type] || {}; return app.renderer.atlas.icon(type + '@2', w, h, c1 || L.c1, c2 || L.c2); },

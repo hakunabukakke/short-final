@@ -25,7 +25,7 @@ const HINT = {
 };
 const WX = { rain: 'Rain moving in', snow: 'Snow moving in', fog: 'Fog rolling in', storm: 'Thunderstorm over the field. Departures hold until it passes.' };
 const SEASON_NOTE = { spring: 'Spring. Mud, showers and the odd late snowfall.', summer: 'Summer. Long evenings, afternoon thunderstorms.', autumn: 'Autumn. Fog in the mornings, first snow at the end.', winter: 'Winter. Snow on the runways. Keep a plough handy.' };
-const DEFAULTS = { volume: .5, music: .5, pauseAlerts: false, labels: true, news: true, landscape: true, tips: true, tipsSeen: [], welcomed: false };
+const DEFAULTS = { volume: .5, music: .5, pauseAlerts: false, labels: true, news: true, sideways: false, tips: true, tipsSeen: [], welcomed: false };
 const CATLABEL = { airfield: 'Airfield', stands: 'Stands', terminal: 'Terminal', services: 'Services', landside: 'Landside', decor: 'Scenery' };
 
 export class UI {

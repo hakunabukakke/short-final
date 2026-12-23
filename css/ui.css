@@ -322,3 +322,6 @@
 .win > .tabs { flex: none; padding: 8px 14px 0; } .win.tabbed .wbody { padding-top: 0; }
 [data-layout=phone] .win > .tabs { padding: 8px calc(14px + var(--sr)) 0 calc(14px + var(--sl)); }
 [data-layout=land] .win > .tabs { padding: 0; z-index: 3; } [data-layout=land] .win.tabbed .wbody { padding-top: 8px; }
+
+/* the phone's own clock and battery are white: give them something dark to sit on */
+[data-layout=phone] .top { background-image: linear-gradient(#15171a var(--st), transparent 0); }

@@ -1,7 +1,7 @@
-// One place that knows how the page sits on the screen. On a phone held upright the whole stage is turned a quarter, so the
-// game is always landscape: turn the phone to the left. Everything else works in stage pixels, never in window pixels.
-const cbs = new Set(), S = { rot: false, W: 0, H: 0, mode: 'desk', force: true, el: null };
-export const view = S;                                     // mode: 'land' (phone landscape), 'phone' (upright, when the player turns the rule off), 'desk'
+// One place that knows how the page sits on the screen. The game follows the phone, upright or on its side. With 'Always landscape'
+// on, a phone held upright gets the whole stage turned a quarter: turn the phone to the left. Everything else works in stage pixels, never in window pixels.
+const cbs = new Set(), S = { rot: false, W: 0, H: 0, mode: 'desk', force: false, el: null };
+export const view = S;                                     // mode: 'land' (phone landscape), 'phone' (upright), 'desk'
 export const pt = e => S.rot ? [e.clientY, innerWidth - e.clientX] : [e.clientX, e.clientY];
 export function rect(el) { const r = el.getBoundingClientRect(); return S.rot ? { left: r.top, top: innerWidth - r.right, width: r.height, height: r.width, right: r.bottom, bottom: innerWidth - r.left } : r; }
 export const onView = f => { cbs.add(f); return () => cbs.delete(f); };
