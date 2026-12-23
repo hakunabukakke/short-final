@@ -3,7 +3,8 @@ import { fboRamp, roleOf } from './aircraft.js';
 import { insideD } from './geom.js';
 import { N, BORDER, PARCEL, G, ITEMS, AIRCRAFT, RWY_UPGRADES, rwyFt } from '../config.js';
 import { clock, LEN, money, opName, idx, inMap } from './util.js';
-import { destName } from './flights.js';
+import { destName, WHEELS, offGate } from './flights.js';
+import { vApp, FAR } from './arrive.js';
 import { parcelPrice, ownedAt, moveCost } from './build.js';
 import { taxiName } from './signs.js';
 import { regionOf } from '../regions.js';
@@ -11,7 +12,7 @@ import { regionOf } from '../regions.js';
 const PH = { inbound: 'Inbound', hold: 'Holding', approach: 'On final approach', flare: 'Landing', rollout: 'Landing roll', taxi_in: 'Taxiing in', parking: 'Turning onto stand', turnaround: 'On stand', pushback: 'Pushing back', taxi_out: 'Taxiing out', lineup: 'Lining up', takeoff: 'Taking off', climb: 'Climbing out', goaround: 'Going around', stored: 'Parked' };
 const SV = { deboard: 'Passengers off', unload: 'Bags off', fuel: 'Fuel', clean: 'Cleaning', board: 'Boarding', load: 'Bags on' };
 export function inspectAircraft(g, ac) {
-  const st = g.state, T = AIRCRAFT[ac.type], s = st.objects[ac.stand], rw = st.objects[ac.runway], L = [['Aircraft', T.name], ['Registration', ac.reg], ['Operator', opName(g, ac)], ['Status', ac.halt !== undefined && ac.speed < .1 ? 'Stopped on the runway' : ac.towed ? 'Under tow' : PH[ac.phase] || ac.phase]];
+  const st = g.state, T = AIRCRAFT[ac.type], s = st.objects[ac.stand], rw = st.objects[ac.runway], L = [['Aircraft', T.name], ['Registration', ac.reg], ['Operator', opName(g, ac)], ['Status', ac.halt !== undefined && ac.speed < .1 ? 'Stopped on the runway' : ac.towed ? 'Under tow' : ac.phase === 'approach' && ac.u < -FAR ? 'Cleared for the approach' : ac.phase === 'inbound' && ac.readyT <= g.x.sim ? 'On the downwind, spacing' : PH[ac.phase] || ac.phase]];
   if (ac.who) L.push(['Aboard', ac.who]); if (ac.hold) L.push(['Note', ac.hold]); if (s) L.push(['Stand', s.code + (s.gate ? ' (gate)' : '')]); if (rw && ac.phase !== 'turnaround' && ac.phase !== 'stored') L.push(['Runway', rw.names[rw.active]]); L.push(['From', destName(ac.from)], ['To', destName(ac.to)]);
   if (T.freighter) L.push(['Freight', Math.round(ac.phase === 'taxi_out' || ac.phase === 'pushback' ? ac.outCargo : ac.cargo) + ' t']); else L.push(['On board', ac.paxOn + ' of ' + T.pax]);
   if (ac.phase === 'turnaround' && ac.svc) { for (const k in SV) if (ac.svc[k] > 0 && ac.svc[k] < 1) L.push([SV[k], Math.round(ac.svc[k] * 100) + '%']); L.push(['On stand', Math.max(0, Math.round(st.time - ac.parkT)) + ' min'], ['Leaves', clock(ac.etd)]); } if (ac.delay > 15) L.push(['Late by', ac.delay + ' min']);
@@ -35,9 +36,13 @@ export function board(g) {
   const st = g.state, t = st.time, A = [], D = [], code = a => { const s = st.objects[a.stand]; return s ? s.code : ''; };
   for (const a of st.aircraft) {
     const p = a.phase; if (p === 'climb') { D.push({ time: a.std, flight: a.flight, place: destName(a.to), stand: '', status: 'Departed', late: a.delay, id: a.id }); continue; } if (p === 'stored') continue;
-    const arr = p === 'inbound' || p === 'hold' || p === 'approach' || p === 'flare' || p === 'rollout' || p === 'taxi_in' || p === 'parking' || p === 'goaround'; if (arr || (p === 'turnaround' && t - a.parkT < 25)) A.push({ time: a.sta, flight: arr ? a.flight : a.flight, place: destName(a.from), stand: code(a), status: arr ? (a.emerg ? 'Priority' : p === 'inbound' ? (t > a.sta ? 'Delayed' : 'On time') : p === 'hold' ? 'Holding' : p === 'goaround' ? 'Go-around' : p === 'approach' || p === 'flare' ? 'Landing' : 'Landed') : 'Arrived', late: a.delay, hold: a.hold, id: a.id });
-    if (!arr) { const late = Math.max(0, Math.round(a.etd - a.std)); D.push({ time: a.std, flight: p === 'turnaround' ? a.outF : a.flight, place: a.kind === 'own' && !a.go ? '' : destName(a.to), stand: code(a), status: p === 'pushback' ? 'Pushback' : p === 'taxi_out' || p === 'lineup' ? 'Taxiing' : p === 'takeoff' ? 'Departed' : a.svc.board > 0 && a.svc.board < 1 ? 'Boarding' : a.isReady ? 'Final call' : late > 10 ? 'Delayed' : 'On time', late, hold: a.hold, id: a.id }); }
+    const arr = p === 'inbound' || p === 'hold' || p === 'approach' || p === 'flare' || p === 'rollout' || p === 'taxi_in' || p === 'parking' || p === 'goaround';
+    if (arr || (p === 'turnaround' && t - a.parkT < 25)) { // what is on the board is the touchdown, and what is expected of it now
+      const due = a.due ?? a.sta, air = p === 'approach' || p === 'flare', est = a.landT || (air ? t + Math.max(0, 5.2 - a.u) / vApp(a.type) * 2 : p === 'inbound' && a.readyT > g.x.sim ? t + (a.readyT - g.x.sim) * 2 + WHEELS : t + WHEELS + (p === 'inbound' ? 0 : 6)), late = Math.max(0, Math.round(est - due));
+      A.push({ time: due, flight: a.flight, place: destName(a.from), stand: code(a), status: !arr ? 'Arrived' : a.emerg ? 'Priority' : p === 'inbound' ? (late > 6 ? 'Exp ' + clock(est) : 'On time') : p === 'hold' ? 'Holding' : p === 'goaround' ? 'Go-around' : air ? (a.u < -FAR ? 'Approach' : 'Landing') : 'Landed', late: late > 6 ? late : 0, hold: a.hold, id: a.id });
+    }
+    if (!arr) { const out = p !== 'turnaround', late = Math.max(0, Math.round((out ? a.offT || a.etd : Math.max(a.etd, t)) - a.std)); D.push({ time: a.std, flight: out ? a.flight : a.outF, place: a.kind === 'own' && !a.go ? '' : destName(a.to), stand: code(a), status: p === 'pushback' ? 'Pushback' : p === 'taxi_out' || p === 'lineup' ? 'Taxiing' : p === 'takeoff' ? 'Departed' : a.svc.board > 0 && a.svc.board < 1 ? 'Boarding' : late > 10 ? 'Exp ' + clock(a.std + late) : a.isReady ? 'Final call' : 'On time', late: late > 10 ? late : 0, hold: a.hold, id: a.id }); }
   }
-  for (const c of st.contracts) for (let i = 0; i < c.due.length; i++) { const T = AIRCRAFT[c.type], s = c.due[i], n = c.num + i * 2; if (s < t + 720) { A.push({ time: s, flight: c.airline + n, place: destName(c.dest), stand: '', status: 'Scheduled', late: 0 }); D.push({ time: s + Math.round(T.turn * 1.25 + 20), flight: c.airline + (n + 1), place: destName(c.dest), stand: '', status: 'Scheduled', late: 0 }); } }
+  for (const c of st.contracts) for (let i = 0; i < c.due.length; i++) { const s = c.due[i], n = c.num + i * 2; if (s < t + 720) { A.push({ time: s, flight: c.airline + n, place: destName(c.dest), stand: '', status: 'Scheduled', late: 0 }); D.push({ time: offGate(g, s, c.type), flight: c.airline + (n + 1), place: destName(c.dest), stand: '', status: 'Scheduled', late: 0 }); } }
   const by = (a, b) => a.time - b.time; A.sort(by); D.sort(by); return { arrivals: A.slice(0, 16), departures: D.slice(0, 16) };
 }

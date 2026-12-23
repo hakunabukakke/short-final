@@ -12,13 +12,16 @@ export function fit() {
   S.pw = w; const rot = S.force && coarse && small && h > w * 1.05, W = rot ? h : w, H = rot ? w : h, mode = small && coarse || Math.min(W, H) < 480 ? (W > H ? 'land' : 'phone') : W < 900 ? 'phone' : 'desk';
   const same = rot === S.rot && W === S.W && H === S.H && mode === S.mode; S.rot = rot; S.W = W; S.H = H; S.mode = mode;
   const st = S.el; if (st) { st.style.width = W + 'px'; st.style.height = H + 'px'; st.style.transform = rot ? `translateX(${w}px) rotate(90deg)` : ''; st.dataset.layout = mode; st.dataset.rot = rot ? '1' : '0'; }
-  if (st) { // a phone on its side with the page out to both edges: keep the controls clear of the camera even if the frame reports no inset
-    const long = Math.max(screen.width, screen.height), short = Math.min(screen.width, screen.height), iph = /iPhone/.test(navigator.userAgent); st.style.setProperty('--ia', iph && w > h && w >= long - 2 && long / short > 2 ? '59px' : '0px');
+  if (st) { // A phone on its side reports the same margin left and right, but the camera sits in the middle of one side only. So: little room on the clear side, just
+    // enough beside the camera (it ends 51 px in), and a top bar that runs nearly from corner to corner, well above it.
+    const long = Math.max(screen.width, screen.height), short = Math.min(screen.width, screen.height), iph = /iPhone/.test(navigator.userAgent) && long / short > 2, wide = iph && (rot || w > h && w >= long - 2), o = typeof window.orientation === 'number' ? window.orientation : null, set = (k, v) => v === null ? st.style.removeProperty(k) : st.style.setProperty(k, v);
+    const left = wide && (rot || o !== -90 && o !== 270), right = wide && !rot && o !== 90; S.cam = left && right ? 'both' : left ? 'left' : right ? 'right' : '';
+    set('--ia', wide ? '59px' : '0px'); set('--sa-l', wide ? (left ? '55px' : '12px') : null); set('--sa-r', wide ? (right ? '55px' : '12px') : null); set('--gr', wide && right ? '55px' : '0px'); set('--wp', wide ? (right ? '0px' : '10px') : null); set('--bp', wide ? '30px' : null); st.dataset.cam = S.cam;
   }
   if (st) st.style.setProperty('--tb', APP && h > w && inset() > 40 ? '22px' : '0px'); // iOS 26 blurs a little way below the status bar: keep the cash and the clock out of it
   if (!same) for (const f of cbs) f(S);
 }
-export function mount(el, force) { S.el = el; S.force = force; fit(); addEventListener('resize', fit); addEventListener('orientationchange', () => { setTimeout(fit, 120); setTimeout(fit, 600); }); if (APP) for (const t of [60, 400, 1500]) setTimeout(fit, t); for (const e of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(e, () => setTimeout(fit, 60)); }
+export function mount(el, force) { S.el = el; S.force = force; fit(); addEventListener('resize', fit); addEventListener('orientationchange', () => { fit(); setTimeout(fit, 120); setTimeout(fit, 600); }); if (APP) for (const t of [60, 400, 1500]) setTimeout(fit, t); for (const e of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(e, () => setTimeout(fit, 60)); }
 // Ask the browser for the whole screen where it can give it; quietly nothing where it cannot, as on most iPhones.
 export function screenFill(on) {
   try { const d = document, e = d.documentElement, cur = d.fullscreenElement || d.webkitFullscreenElement; if (on === !!cur) return; const f = on ? e.requestFullscreen || e.webkitRequestFullscreen : d.exitFullscreen || d.webkitExitFullscreen, p = f && f.call(on ? e : d); if (p && p.catch) p.catch(() => {}); } catch (_) { /* not here */ }

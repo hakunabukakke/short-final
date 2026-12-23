@@ -12,7 +12,9 @@ import { CITY, regionOf } from '../regions.js';
 export const flightName = ac => ac.flight;
 // An inbound flight shows up this long before its slot. Airlines learn how long the taxi in takes at your field and plan for it.
 export const flyIn = (g, type) => clamp((g.x.inMin[AIRCRAFT[type].stand] || 36) * 1.05 + 9, 42, 100);
-export const LEAD = 58;
+// A slot in the timetable is the minute the wheels touch. WHEELS: minutes from the turn on to base to the touchdown. The stand is reached as long after that as
+// the taxi in usually takes here, and the departure follows a turnaround later.
+export const LEAD = 58, WHEELS = 15; export const inGate = (g, due, type) => due + flyIn(g, type) - WHEELS, offGate = (g, due, type) => Math.round((inGate(g, due, type) + AIRCRAFT[type].turn * 1.1 + 32) / 5) * 5;
 export const baseFee = t => { const T = AIRCRAFT[t]; return T.pax < 12 ? 750 + T.fuel * 260 : 1500 + T.pax * 32 + T.cargo * (T.freighter ? 230 : 90); };
 const PHON = { A: 'ALFA', B: 'BRAVO', C: 'CHARLIE', D: 'DELTA', E: 'ECHO', F: 'FOXTROT', G: 'GOLF', H: 'HOTEL', I: 'INDIA', J: 'JULIETT', K: 'KILO', L: 'LIMA', M: 'MIKE', N: 'NOVEMBER', O: 'OSCAR', P: 'PAPA', Q: 'QUEBEC', R: 'ROMEO', S: 'SIERRA', T: 'TANGO', U: 'UNIFORM', V: 'VICTOR', W: 'WHISKEY', X: 'XRAY', Y: 'YANKEE', Z: 'ZULU' };
 const AL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', lt = (g, n) => { let s = ''; for (let i = 0; i < n; i++) s += AL[Math.floor(rnd(g) * 26)]; return s; };
@@ -22,12 +24,13 @@ export function makeReg(g, code) {
 const svc0 = () => ({ deboard: 0, unload: 0, fuel: 0, clean: 0, board: 0, load: 0 });
 
 export function newAircraft(g, o) {
+  if (o.due !== undefined) { o.sta = inGate(g, o.due, o.type); if (o.std === undefined) o.std = offGate(g, o.due, o.type); }
   const T = AIRCRAFT[o.type], x = g.x, ac = {
     id: ++x.aid, type: o.type, airline: o.airline, c1: o.c1, c2: o.c2, reg: o.reg, flight: o.flight, callsign: o.callsign, x: -40, y: -40, z: 0, hdg: 0, pitch: 0, bank: 0, phase: 'inbound', speed: 0, gear: 1, props: 1,
     stand: 0, runway: 0, from: o.from, to: o.to, pax: o.pax || 0, paxOn: o.pax || 0, cargo: o.cargo || 0, eta: Math.round(o.sta), etd: Math.round(o.std), delay: 0, hold: null, svc: svc0(), lights: { beacon: true, nav: true, strobe: true, landing: true }, visible: false,
     sta: o.sta, std: o.std, cid: o.cid || 0, pid: o.pid || 0, ga: 0, freight: !!T.freighter || !!o.freight, outF: o.outF || o.flight, outPax: o.outPax || 0, outCargo: o.outCargo || 0, readyT: x.sim + Math.max(0, (o.sta - g.state.time - flyIn(g, o.type)) / 2), kind: o.kind || 'contract', emerg: false, stuck: 0, gas: 0, ord: 0, t: 0, cg: 0, cr: 0, zg: 0, zr: 0, dep: false,
   };
-  g.state.aircraft.push(ac); g._ac.set(ac.id, ac); return ac;
+  ac.due = o.due ?? Math.round(g.state.time + (ac.readyT - x.sim) * 2 + WHEELS); g.state.aircraft.push(ac); g._ac.set(ac.id, ac); return ac;
 }
 
 // ---- capacity and offers -----------------------------------------------------------------------
@@ -104,9 +107,9 @@ export const nextLight = t => { const d = Math.floor(t / 1440) * 1440 + 400; ret
 // ---- schedule ----------------------------------------------------------------------------------
 export function scheduleTick(g) { // every game minute
   const st = g.state, t = st.time;
-  for (const c of st.contracts.slice()) for (let i = 0; i < c.due.length; i++) if (t >= c.due[i] - flyIn(g, c.type) - 6) {
+  for (const c of st.contracts.slice()) for (let i = 0; i < c.due.length; i++) if (t >= c.due[i] - 72) {
     const sta = c.due[i]; c.due[i] += 1440; if (unlit(g, c.type) && darkAt(sta)) { c.cancelled++; c.happy = Math.max(0, c.happy - 3); st.stats.today.cancelled++; g.log('bad', c.airline + (c.num + i * 2) + ' is cancelled: it lands after dark and the runway has no lights.'); continue; } const A = AIRLINES[c.airline], T = AIRCRAFT[c.type], lf = clamp(rr(g, .66, .95) - (st.fees.pax - 1) * .08, .4, .98), lo = clamp(rr(g, .66, .95) - (st.fees.pax - 1) * .08, .4, .98), num = c.num + i * 2;
-    const ac = newAircraft(g, { type: c.type, airline: c.airline, c1: A.c1, c2: A.c2, reg: chance(g, .4) ? makeReg(g, c.airline) : c.reg, flight: c.airline + num, outF: c.airline + (num + 1), callsign: A.call + ' ' + num, from: c.dest, to: c.dest, cid: c.id, sta, std: sta + Math.round(T.turn * 1.1 + 32), freight: !!T.freighter,
+    const ac = newAircraft(g, { type: c.type, airline: c.airline, c1: A.c1, c2: A.c2, reg: chance(g, .4) ? makeReg(g, c.airline) : c.reg, flight: c.airline + num, outF: c.airline + (num + 1), callsign: A.call + ' ' + num, from: c.dest, to: c.dest, cid: c.id, due: sta, freight: !!T.freighter,
       pax: c.cargo ? 0 : Math.round(T.pax * lf), outPax: c.cargo ? 0 : Math.round(T.pax * lo), cargo: +(T.cargo * (T.freighter ? rr(g, .6, .95) : c.cargo ? rr(g, .7, 1) : rr(g, .15, .6))).toFixed(1), outCargo: +(T.cargo * (T.freighter ? rr(g, .5, .95) : c.cargo ? rr(g, .5, 1) : rr(g, .1, .55))).toFixed(1) });
     maybeEmergency(g, ac);
   }

@@ -1,10 +1,11 @@
 // The terminal area: the country around the airport from above, with everybody flying in, holding and climbing away.
 // It only watches the simulation. Positions follow from where a flight stands in its approach, so nothing here can hold anything up.
 import { AIRCRAFT, G } from './config.js';
-import { regionOf, CITY, bearing } from './regions.js';
-import { rwPoint, rwDir, D8 } from './sim/geom.js';
+import { TILE, FAR, fixAt, postOf, kmOf, along, frame, enRoute, expects, holding, HOLDL, turnIn, wayOut, outKm, FT } from './sim/arrive.js';
+import { regionOf } from './regions.js';
+import { rwPoint } from './sim/geom.js';
 import { view, pt } from './view.js';
-const SPAN = 300, HALF = SPAN / 2, TILE = .36, FAR = 46, TD = 3, clamp = (v, a, b) => v < a ? a : v > b ? b : v, TAU = Math.PI * 2;
+const SPAN = 300, HALF = SPAN / 2, TD = 5.2, clamp = (v, a, b) => v < a ? a : v > b ? b : v, TAU = Math.PI * 2;
 export const ICAO = { dc3: 'DC3', a321: 'A21N', conc: 'CONC', l1049: 'CONI', sgt: 'SGUP', comet: 'COMT', glf6: 'GLF6', bcs3: 'BCS3', e175: 'E75L' };
 
 // ---- the land -----------------------------------------------------------------------------------
@@ -38,13 +39,13 @@ export function survey(q, seed) {
   return { sea, lake, hill, rivers: R };
 }
 // Paints the land n pixels square, a few rows at a time. season: spring summer autumn winter
-export function paintLand(q, n, season, done, now, seed = 11) {
+export function paintLand(q, n, season, done, now, seed = 11, calm = () => false) {
   const P = LAND[q.land], px = SPAN / n, V = survey(q, seed), m = Math.min(n, 380), mk = SPAN / m, W = m + 2, H = new Float32Array(W * W), Z = new Float32Array(W * W);
   for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const x = (i - .5) * mk - HALF, y = (j - .5) * mk - HALF; H[j * W + i] = V.hill(x, y); Z[j * W + i] = clamp(Math.max(V.sea(x, y), V.lake(x, y) * 1.6), -20, 40); }
   const at = (F, x, y) => { const u = clamp((x + HALF) / mk + .5, 0, m), v = clamp((y + HALF) / mk + .5, 0, m), i = u | 0, j = v | 0, a = u - i, b = v - j, o = j * W + i; return (F[o] * (1 - a) + F[o + 1] * a) * (1 - b) + (F[o + W] * (1 - a) + F[o + W + 1] * a) * b; };
   const C = sheet(n), cg = C.getContext('2d'), I = cg.createImageData(n, n), D = I.data, win = season === 'winter' ? q.clim.snow : 0, aut = season === 'autumn' ? 1 : 0, spr = season === 'spring' ? 1 : 0, S = seed % 991, rock = q.land === 'desert' ? .5 : .72, cap = q.land === 'desert' ? 9 : (q.clim.t < -2 || q.land === 'prairie' ? 1.02 : 1.12) - win * .6 - spr * .14 - aut * .06; let row = 0;
   const step = () => {
-    for (const end = now ? n : Math.min(n, row + Math.max(8, 26000 / n | 0)); row < end; row++) for (let i = 0; i < n; i++) {
+    for (const end = now ? n : Math.min(n, row + calm() ? 2 : Math.max(8, 26000 / n | 0)); row < end; row++) for (let i = 0; i < n; i++) {
       const x = (i + .5) * px - HALF, y = (row + .5) * px - HALF, z = at(Z, x, y) + (fbm(x / 1.6, y / 1.6, 57, 3) - .5) * 2.2, h = at(H, x, y), sl = clamp((at(H, x - .7, y - .7) - at(H, x + .7, y + .7)) * -3.2, -.5, .5), nn = fbm(x / 8 + S, y / 8, 11, 4), fine = hs(i, row, 5); let c, li = 1;
       const wet = z > 0 || q.land === 'swamp' && fbm(x / 3 + S, y / 3, 71, 3) > .73;
       if (wet) { const dp = clamp(z / 13 + (nn - .5) * .3, 0, 1); c = mix(q.clim.t > 12 ? [92, 152, 166] : [84, 126, 146], [34, 70, 104], dp); if (z < .7 && z > 0) c = mix(c, [186, 196, 178], .35); if (win > .6 && z < 14 && at(Z, x, y) < 14 && !q.coast.length) c = mix(c, [206, 216, 224], .5 * win); }
@@ -60,36 +61,24 @@ export function paintLand(q, n, season, done, now, seed = 11) {
       }
       const o = (row * n + i) * 4; D[o] = clamp(c[0] * li, 0, 255); D[o + 1] = clamp(c[1] * li, 0, 255); D[o + 2] = clamp(c[2] * li, 0, 255); D[o + 3] = 255;
     }
-    if (row < n) return setTimeout(step, 0);
+    if (row < n) return setTimeout(step, calm() ? 12 : 0);
     cg.putImageData(I, 0, 0); const K = n / SPAN; cg.lineCap = cg.lineJoin = 'round'; for (const [w0, col] of [[.95, q.land === 'desert' ? '#6f8a5a' : win > .6 ? '#8a97a0' : '#55714f'], [.5, win > .6 ? '#c9d4dc' : q.land === 'desert' ? '#7d9a94' : '#4c829f']]) for (const L of V.rivers) { cg.strokeStyle = col; let k = 0; for (; k < L.length - 1; k += 6) { cg.lineWidth = Math.max(.7, w0 * K * (.45 + .75 * k / L.length)); cg.beginPath(); cg.moveTo((L[k][0] + HALF) * K, (L[k][1] + HALF) * K); for (let e = 1; e <= 6 && k + e < L.length; e++) cg.lineTo((L[k + e][0] + HALF) * K, (L[k + e][1] + HALF) * K); cg.stroke(); } } // rivers grow on their way
     done(C);
   }; step();
 }
 
 // ---- where everybody is -------------------------------------------------------------------------
-const rnd5 = (P, r) => { // round the corners of a polyline
-  const out = [P[0]]; for (let i = 1; i < P.length - 1; i++) { const [a, b, c] = [P[i - 1], P[i], P[i + 1]], la = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, lc = Math.hypot(c[0] - b[0], c[1] - b[1]) || 1, d = Math.min(r, la * .48, lc * .48), p = [b[0] + (a[0] - b[0]) / la * d, b[1] + (a[1] - b[1]) / la * d], q = [b[0] + (c[0] - b[0]) / lc * d, b[1] + (c[1] - b[1]) / lc * d]; for (let t = 0; t <= 1.001; t += .125) out.push([(1 - t) * (1 - t) * p[0] + 2 * t * (1 - t) * b[0] + t * t * q[0], (1 - t) * (1 - t) * p[1] + 2 * t * (1 - t) * b[1] + t * t * q[1]]); }
-  out.push(P[P.length - 1]); let s = 0; const S = [0]; for (let i = 1; i < out.length; i++) S.push(s += Math.hypot(out[i][0] - out[i - 1][0], out[i][1] - out[i - 1][1])); return { P: out, S, len: s };
-};
-const along = (L, s) => { s = clamp(s, 0, L.len); let i = 1; while (i < L.S.length - 1 && L.S[i] < s) i++; const f = (s - L.S[i - 1]) / (L.S[i] - L.S[i - 1] || 1), a = L.P[i - 1], b = L.P[i]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; };
 const PLAN = { [G.TAXI]: '#6d6c66', [G.RUNWAY]: '#3a3d42', [G.STAND]: '#b9b4a6', [G.APRON]: '#aca798', [G.ROAD]: '#57554f', [G.BUILDING]: '#a39d8f' };
-const FIX = [Math.PI * .25, Math.PI * .75, Math.PI * 1.25, Math.PI * 1.75], FIXR = 50; // corner posts NE, SE, SW, NW
-const fixAt = i => [Math.sin(FIX[i]) * FIXR, -Math.cos(FIX[i]) * FIXR], fixOf = b => { b = ((b % TAU) + TAU) % TAU; return Math.floor(b / (Math.PI / 2)) % 4; };
-const HOLD = { leg: 13, r: 4.2 }, HOLDL = HOLD.leg * 2 + TAU * HOLD.r;
-function holding(i, d) { // d km flown since crossing the fix, inbound leg towards the field, right turns
-  const F = fixAt(i), u = [-F[0] / FIXR, -F[1] / FIXR], v = [-u[1], u[0]], r = HOLD.r, L = HOLD.leg, h = Math.PI * r; d %= HOLDL; let a, b; // a along the inbound course, b to the right
-  if (d < h) { const t = d / r; a = Math.sin(t) * r; b = r - Math.cos(t) * r; } else if (d < h + L) { a = -(d - h); b = 2 * r; } else if (d < 2 * h + L) { const t = (d - h - L) / r; a = -L - Math.sin(t) * r; b = r + Math.cos(t) * r; } else { a = -L + (d - 2 * h - L); b = 0; }
-  return [F[0] + u[0] * a + v[0] * b, F[1] + u[1] * a + v[1] * b];
-}
 const rwKm = (rw, p) => { const [x, y] = rwPoint(rw, p); return [(x - 48) * TILE, (y - 48) * TILE]; };
-const dirOf = (rw, act) => { const d = D8[rwDir(rw, act)], l = Math.hypot(d[0], d[1]); return [d[0] / l, d[1] / l]; };
+
+const WHY = { stand: 'NO STAND', wx: 'WEATHER', runway: 'TRAFFIC', taxi: 'TRAFFIC', tower: 'TOWER BUSY', snow: 'SNOW', dark: 'NO LIGHTS', build: 'WORKS', route: 'NO ROUTE' }; // why it holds, on its tag
 
 export class Area {
   constructor(app, cv) { this.app = app; this.cv = cv; this.g = cv.getContext('2d'); this.on = false; this.cam = { x: 0, y: 0, s: 3 }; this.seen = new Map(); this.paths = new Map(); this.own = new Map(); this.sel = 0; this.icons = new Map(); this.key = ''; this.t = 0; this.input(); }
   get game() { return this.app.game; }
   get region() { return regionOf(this.game.state.region); }
   open(id) {
-    if (id) this.sel = id; if (this.on) return; this.on = true; this.cv.hidden = false; document.getElementById('labels').style.visibility = 'hidden'; this.app.ui.root.classList.add('inarea'); this.app.follow = 0; this.seen.clear(); this.follow = 0; this.over = 1; this.size(); if (!this.cam.set) { this.cam.set = 1; this.cam.x = this.cam.y = 0; this.cam.s = this.min() * 1.02; } this.land(); this.app.ui.areaChanged && this.app.ui.areaChanged(true);
+    if (id) this.sel = id; if (this.on) return; this.on = true; this.cv.hidden = false; document.getElementById('labels').style.visibility = 'hidden'; this.app.ui.root.classList.add('inarea'); this.app.follow = 0; this.seen.clear(); this.follow = 0; this.over = 1; this.size(); if (!this.cam.set) { this.cam.set = 1; this.cam.x = this.cam.y = 0; this.cam.s = this.min() * 1.02; } this.land(); if (id) { const b = this.game.state.aircraft.find(q => q.id === id), w = b && this.place(b); if (w) { this.cam.s = Math.max(this.cam.s, this.min() * 2.4); this.cam.x = w.p[0]; this.cam.y = w.p[1]; this.bound(); } } this.app.ui.areaChanged && this.app.ui.areaChanged(true);
   }
   close() { if (!this.on) return; this.on = false; this.follow = 0; this.cv.hidden = true; document.getElementById('labels').style.visibility = ''; this.app.ui.root.classList.remove('inarea'); this.app.ui.areaChanged && this.app.ui.areaChanged(false); }
   size() { const d = Math.min(3, window.devicePixelRatio || 1), W = Math.round(view.W * d), H = Math.round(view.H * d); if (this.cv.width !== W || this.cv.height !== H) { this.cv.width = W; this.cv.height = H; } this.d = d; this.bound(); }
@@ -98,51 +87,42 @@ export class Area {
   // paint the land when the region or the season is new; the old picture stays up meanwhile
   land() {
     const st = this.game.state, se = st.season && st.season.key || 'summer', key = st.region + se + (st.seed || 11); if (this.key === key) return; this.key = key; const q = this.region; paintLand(q, 260, se, c => { if (this.key === key) this.map = c; }, true, st.seed || 11);
-    paintLand(q, 1900, se, c => { if (this.key === key) this.map = c; }, false, st.seed || 11);
+    paintLand(q, 1900, se, c => { if (this.key === key) this.map = c; }, false, st.seed || 11, () => !this.on);
   }
   toScreen(p) { const c = this.cam; return [(p[0] - c.x) * c.s + view.W / 2, (p[1] - c.y) * c.s + view.H / 2]; }
   // a flight's place in the sky: { p: [east, south] km, alt: feet, k }
-  place(a, o = 0) { // o: a moment before or after now
-    const g = this.game, st = g.state, sim = g.x.sim + o, c = CITY[a.from], br = c ? bearing(this.region.home, [c[1], c[2]]) : (a.id * 2.4) % TAU, i = fixOf(br), F = fixAt(i), rank = a.id % 4;
-    if (a.phase === 'inbound' || a.phase === 'hold') {
-      const T = (sim - a.readyT) * 2; if (T >= 0) { let n = 0; for (const b of st.aircraft) if (b !== a && (b.phase === 'inbound' || b.phase === 'hold') && (b.readyT < a.readyT || b.readyT === a.readyT && b.id < a.id) && fixOf(this.from(b)) === i && sim >= b.readyT) n++; return { p: holding(i, T * (4.6 + a.id % 6 * .2)), alt: 7000 + Math.min(n, 9) * 1000, k: 'hold', i }; }
-      const d = -T * 6, dx = Math.sin(br) * 420 - F[0], dy = -Math.cos(br) * 420 - F[1], l = Math.hypot(dx, dy); if (d > 330) return null; return { p: [F[0] + dx / l * d, F[1] + dy / l * d], alt: Math.min(34000, 8000 + d * 130), k: 'in', i };
-    }
-    const rw = st.objects[a.runway];
-    if ((a.phase === 'approach' || a.phase === 'flare') && rw) { const L = this.route(a, rw, i), f = L.at((a.u + o * 2 + FAR) / (FAR + TD)), p = along(L, L.len * f), left = L.len * (1 - f); return { p, alt: Math.max(0, Math.min(8000, left * 190)), k: 'app', i, u: a.u }; }
-    if (a.phase === 'goaround') { const h = [Math.cos(a.hd), Math.sin(a.hd)], z = clamp(a.z / 6 + o * .1, 0, 1); return { p: [(a.x - 48) * TILE + h[0] * z * 14, (a.y - 48) * TILE + h[1] * z * 14], alt: 500 + z * 4500, k: 'ga' }; }
-    return null;
-  }
   fix(i) { const s = this.game.state.seed || 11, C = 'BDFGKLMNPRSTV', O = 'AEIOU', p = (T, k) => T[Math.floor(hs(i, k, s & 65535) * T.length)]; return p(C, 1) + p(O, 2) + p(C, 3) + p(O, 4) + p(C, 5); } // five letters somebody could say on the radio
-  from(a) { const c = CITY[a.from]; return c ? bearing(this.region.home, [c[1], c[2]]) : (a.id * 2.4) % TAU; }
-  route(a, rw, i) { // its own way down, from wherever it was and whichever way it pointed when it was cleared
-    const key = rw.id + ':' + a.act + ':' + rw.len, own = this.own.get(a.id); if (own && own.key === key) return own; const s = this.seen.get(a.id), f0 = clamp((a.u + FAR) / (FAR + TD), 0, 1), from = s && s.h !== null && f0 < .8 ? s : null, L = this.arrival(rw, a.act, i, from), z = from ? f0 : 0, R = { key, P: L.P, S: L.S, len: L.len, at: f => clamp((f - z) / (1 - z), 0, 1) }; this.own.set(a.id, R); return R;
+  expects(a) { return expects(this.game, a); }
+  place(a, o = 0) { // o: a moment before or after now
+    const g = this.game, st = g.state;
+    if (a.phase === 'inbound' || a.phase === 'hold') { const rw = this.expects(a), w = enRoute(g, a, rw, rw ? rw.active : 0, o); if (w && w.k === 'hold' && !w.go) { let n = 0; for (const b of st.aircraft) if (b !== a && b.phase === 'hold' && ((b.hsT ?? b.readyT) < (a.hsT ?? a.readyT) || (b.hsT ?? b.readyT) === (a.hsT ?? a.readyT) && b.id < a.id) && postOf(g, b) === w.i) n++; w.alt = 7000 + Math.min(n, 9) * 1000; } return w; }
+    const rw = st.objects[a.runway], here = k => ({ p: kmOf(a.x + Math.cos(a.hdg) * a.speed * o, a.y + Math.sin(a.hdg) * a.speed * o), alt: a.z * FT, k });
+    if ((a.phase === 'approach' || a.phase === 'flare') && rw) { if (a.u >= -FAR || a.u0 === undefined || a.u0 > -FAR - 1) { const w = here('app'); w.i = postOf(g, a); w.u = a.u; return w; } const L = this.turn(a, rw), f = clamp((a.u + a.speed * o - a.u0) / (-FAR - a.u0), 0, 1); return { p: along(L, L.len * f), alt: L.alt + ((TD + FAR) * .15 * FT - L.alt) * f, k: 'app', i: postOf(g, a), u: a.u }; }
+    if (a.phase === 'climb') return here('dep'); if (a.phase === 'goaround') return here('ga'); return null;
   }
-  arrival(rw, act, i, from) {
-    const key = rw.id + ':' + act + ':' + i + ':' + rw.len + ':' + rw.x + ',' + rw.y; let L = this.paths.get(key); if (L && !from) return L; if (this.paths.size > 60) this.paths.clear();
-    const T = rwKm(rw, act ? rw.len : 0), d = dirOf(rw, act), F = from ? [from.x, from.y] : fixAt(i), n = [-d[1], d[0]], q = (F[0] - T[0]) * d[0] + (F[1] - T[1]) * d[1], c = (F[0] - T[0]) * n[0] + (F[1] - T[1]) * n[1], s = c >= 0 ? 1 : -1, at = (f, r) => [T[0] + d[0] * f + n[0] * r, T[1] + d[1] * f + n[1] * r];
-    const P = q < -26 ? [at(-24, c * .22), at(-15, 0), T] : [at(Math.min(q * .4, 8), s * 10), at(-16, s * 10), at(-16, 0), T];
-    if (from) { const h = [Math.cos(from.h), Math.sin(from.h)], A = [F[0] + h[0] * 5, F[1] + h[1] * 5], N = P[0], v = [N[0] - A[0], N[1] - A[1]], l = Math.hypot(v[0], v[1]) || 1; P.unshift(A); if ((v[0] * h[0] + v[1] * h[1]) / l < -.35) { const e = h[0] * v[1] - h[1] * v[0] >= 0 ? 1 : -1; P.splice(1, 0, [A[0] - h[1] * e * 9, A[1] + h[0] * e * 9]); } } // straight on, then round
-    L = rnd5([F, ...P], from ? 5 : 6.5); if (!from) this.paths.set(key, L); return L;
+  turn(a, rw) { // round to final from wherever it was, whichever way it pointed, when it was cleared
+    const g = this.game, key = rw.id + ':' + a.act + ':' + a.u0, own = this.own.get(a.id); if (own && own.key === key) return own; let s = this.seen.get(a.id); const late = (a.u - a.u0) / (-FAR - a.u0) > .3;
+    if (!s || s.h === null || late) { const f = frame(rw, a.act), c = f.to(fixAt(postOf(g, a)))[1] >= 0 ? 9 : -9, p = f.at(-FAR * TILE - 2, c); s = { x: p[0], y: p[1], h: Math.atan2(-f.d[1], -f.d[0]), alt: 4000 }; }
+    const L = turnIn(rw, a.act, [s.x, s.y], s.h); L.key = key; L.alt = s.alt || 4000; this.own.set(a.id, L); return L;
   }
-  departed(e, ago = 0) { // somebody who left a moment ago
-    const g = this.game, rw = g.state.objects[e.rw]; if (!rw) return null; const c = CITY[e.to], br = c ? bearing(this.region.home, [c[1], c[2]]) : e.id, d = dirOf(rw, e.act), T = rwKm(rw, rw.len / 2), o = [Math.sin(br), -Math.cos(br)], key = 'd' + e.id; let L = this.paths.get(key); if (!L) { const back = d[0] * o[0] + d[1] * o[1] < -.2, s = d[0] * o[1] - d[1] * o[0] >= 0 ? 1 : -1, P = [T, [T[0] + d[0] * 15, T[1] + d[1] * 15]]; if (back) P.push([T[0] + d[0] * 16 - d[1] * s * 15, T[1] + d[1] * 16 + d[0] * s * 15]); P.push([P[P.length - 1][0] + o[0] * 330, P[P.length - 1][1] + o[1] * 330]); L = rnd5(P, 8); this.paths.set(key, L); }
-    const s = Math.max(0, g.x.sim - e.t + ago) * 2 * 6; return s > L.len ? null : { p: along(L, s), alt: Math.min(33000, 800 + s * 240), k: 'dep' };
+  departed(e, ago = 0) { // somebody who has climbed out of the picture
+    if (!e.g) return null; const g = this.game, key = 'd' + e.id; let L = this.paths.get(key); if (!L) { if (this.paths.size > 60) this.paths.clear(); L = wayOut(g, e); this.paths.set(key, L); }
+    const s = outKm(g.x.sim - e.g.t + ago); return s >= L.len ? null : { p: along(L, s), alt: Math.min(33000, e.g.z * FT + s * 170), k: 'dep' };
   }
   sky() { // everything in the air now, eased so that nobody jumps when a clearance comes
     const g = this.game, out = [], live = new Set(), dt = this.dtm; const put = (id, w, a, next) => {
       live.add(id); let s = this.seen.get(id); if (!s) { const v = next(.08) || w, q = next(-.08) || w; s = { x: w.p[0], y: w.p[1], h: Math.hypot(v.p[0] - q.p[0], v.p[1] - q.p[1]) > .01 ? Math.atan2(v.p[1] - q.p[1], v.p[0] - q.p[0]) : null, tr: [] }; this.seen.set(id, s); } const dx = w.p[0] - s.x, dy = w.p[1] - s.y, l = Math.hypot(dx, dy), wrap = v => Math.atan2(Math.sin(v), Math.cos(v)); if (l > 90) { s.x = w.p[0]; s.y = w.p[1]; s.lost = 0; s.h = null; }
       else if (l <= (s.lost ? 9 : 30) * dt + .05) { s.x = w.p[0]; s.y = w.p[1]; s.lost = 0; if (l > .003) { const h = Math.atan2(dy, dx); s.h = s.h === null ? h : s.h + clamp(wrap(h - s.h), -3.4 * dt, 3.4 * dt); } } // on its path
-      else if (dt > 0) { s.lost = (s.lost || 0) + dt; const h = Math.atan2(dy, dx); if (s.h === null) s.h = h; const e = wrap(h - s.h), r = (1.7 + s.lost * .35) * dt; s.h += clamp(e, -r, r); const v = Math.min(l, 8.6 * dt * (.5 + .5 * Math.max(0, Math.cos(e)))); s.x += Math.cos(s.h) * v; s.y += Math.sin(s.h) * v; } // cleared to somewhere else: it turns and flies there
+      else if (dt > 0) { s.lost = (s.lost || 0) + dt; const h = Math.atan2(dy, dx); if (s.h === null) s.h = h; const e = wrap(h - s.h), r = (1 + s.lost * .12) * dt; s.h += clamp(e, -r, r); const v = Math.min(l, 4.2 * dt * (.6 + .4 * Math.max(0, Math.cos(e)))); s.x += Math.cos(s.h) * v; s.y += Math.sin(s.h) * v; } // cleared to somewhere else: it turns and flies there
       s.alt = s.alt === undefined ? w.alt : s.alt + clamp(w.alt - s.alt, -2600 * dt, 2600 * dt); { const T = s.tr, e = T[T.length - 1]; if (!e || Math.hypot(e[0] - s.x, e[1] - s.y) > 1.1) { if (e && Math.hypot(e[0] - s.x, e[1] - s.y) > 30) T.length = 0; T.push([s.x, s.y]); if (T.length > 26) T.shift(); } } out.push({ id, tr: s.tr, x: s.x, y: s.y, h: s.h === null ? 0 : s.h, alt: s.alt, k: w.k, w, ...a }); };
-    for (const a of g.state.aircraft) { const w = this.place(a); if (w) put(a.id, w, { type: a.type, c1: a.c1, c2: a.c2, fl: a.flight, em: a.emerg || a.burn > 0, hold: a.hold, burn: a.burn }, o => this.place(a, o)); }
+    for (const a of g.state.aircraft) { const w = this.place(a); if (w) put(a.id, w, { type: a.type, c1: a.c1, c2: a.c2, fl: a.flight, em: a.emerg || a.burn > 0, hold: a.hold, why: a.why, burn: a.burn }, o => this.place(a, o)); }
     for (const e of g.x.deps || []) { const w = this.departed(e); if (w && !live.has(e.id)) put(e.id, w, { type: e.type, c1: e.c1, c2: e.c2, fl: e.fl }, o => this.departed(e, o)); }
     for (const id of this.seen.keys()) if (!live.has(id)) { this.seen.delete(id); this.own.delete(id); } return out;
   }
   // called every frame, open or not: hands a followed aircraft from one map to the other
   frame(dt) {
     const g = this.game, st = g.state, app = this.app; this.t += dt;
-    if (!this.on) { const a = app.follow && st.aircraft.find(a => a.id === app.follow); if (a && (a.phase === 'goaround' && a.z > 2.5 || a.phase === 'hold' || a.phase === 'inbound' || a.phase === 'climb' && a.z > 5 || a.phase === 'approach' && a.u < -30)) { const id = a.id; this.open(id); this.follow = id; } return; }
+    if (!this.on) { if (this.t > 5 && this.game.state.speed) this.land(); const a = app.follow && st.aircraft.find(a => a.id === app.follow); if (a && (a.phase === 'goaround' && a.z > 2.5 || a.phase === 'hold' || a.phase === 'inbound' || a.phase === 'climb' && a.z > 5 || a.phase === 'approach' && a.u < -30)) { const id = a.id; this.open(id); this.follow = id; } return; }
     this.dtm = Math.min(.1, dt) * 2 * st.speed; this.size(); this.land(); const S = this.S = this.sky(), c = this.cam;
     if (this.follow) { const a = st.aircraft.find(a => a.id === this.follow), s = S.find(s => s.id === this.follow); if (a && (a.phase === 'approach' && a.u > -13 || a.phase === 'flare' || a.phase === 'rollout')) { const id = a.id; this.close(); app.focus(a.x, a.y, id); return; } if (s) { const q = 1 - Math.exp(-dt * 4); c.x += (s.x - c.x) * q; c.y += (s.y - c.y) * q; this.bound(); } else if (!a) this.follow = 0; }
     if (this.fling) { c.x -= this.fling[0] * dt / c.s; c.y -= this.fling[1] * dt / c.s; const e = Math.exp(-dt * 5); this.fling[0] *= e; this.fling[1] *= e; if (Math.hypot(...this.fling) < 12) this.fling = null; this.bound(); }
@@ -162,7 +142,7 @@ export class Area {
     // where they hold: the pattern only when somebody is in it or the map is close
     for (let i = 0; i < 4; i++) { const F = fixAt(i), x = X(F[0]), y = Y(F[1]), busy = S.some(s => s.k === 'hold' && s.w.i === i); if (!busy) { g.fillStyle = '#ffffff90'; g.beginPath(); g.moveTo(x, y - 3.4); g.lineTo(x + 3.4, y + 2.5); g.lineTo(x - 3.4, y + 2.5); g.closePath(); g.fill(); continue; } { g.setLineDash([5, 5]); g.strokeStyle = '#ffffff7a'; g.lineWidth = 1.4; g.beginPath(); for (let d = 0; d <= HOLDL; d += 1.5) { const p = holding(i, d); d ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1])); } g.stroke(); g.setLineDash([]); } g.strokeStyle = '#ffffffd0'; g.fillStyle = '#1d2a3ab0'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x + 5, y + 3.6); g.lineTo(x - 5, y + 3.6); g.closePath(); g.fill(); g.stroke(); g.font = '700 9px "B612 Mono",monospace'; g.fillStyle = '#fff'; g.strokeStyle = '#1d2a3acc'; g.lineWidth = 3; g.strokeText(this.fix(i), x, y + 12); g.fillText(this.fix(i), x, y + 12); }
     // the way in for whoever is selected
-    const me = S.find(s => s.id === (this.follow || this.sel)); if (me && me.k === 'app') { const a = st.aircraft.find(a => a.id === me.id), rw = a && st.objects[a.runway]; if (rw) { const L = this.route(a, rw, me.w.i), f = L.at((a.u + FAR) / (FAR + TD)); g.strokeStyle = '#ffe36bcc'; g.lineWidth = 1.8; g.setLineDash([7, 5]); g.beginPath(); g.moveTo(X(me.x), Y(me.y)); for (let s = f; s <= 1.001; s += .02) { const p = along(L, L.len * s); g.lineTo(X(p[0]), Y(p[1])); } g.stroke(); g.setLineDash([]); } }
+    const me = S.find(s => s.id === (this.follow || this.sel)); if (me && me.k === 'app') { const a = st.aircraft.find(a => a.id === me.id), rw = a && st.objects[a.runway]; if (rw) { const L = a.u < -FAR && a.u0 < -FAR - 1 ? this.turn(a, rw) : null, f = L ? clamp((a.u - a.u0) / (-FAR - a.u0), 0, 1) : 1, fr = frame(rw, a.act); g.strokeStyle = '#ffe36bcc'; g.lineWidth = 1.8; g.setLineDash([7, 5]); g.beginPath(); g.moveTo(X(me.x), Y(me.y)); if (L) for (let s = f; s <= 1.001; s += .02) { const p = along(L, L.len * s); g.lineTo(X(p[0]), Y(p[1])); } g.lineTo(X(fr.T[0]), Y(fr.T[1])); g.stroke(); g.setLineDash([]); } }
     this.field(g, X, Y, z, night); this.planes(g, S, X, Y, night, big); this.legend(g, S, W, H, z);
   }
   high(g, X, Y, z, night) { // airliners passing over on their way somewhere else
@@ -192,9 +172,9 @@ export class Area {
       if (ic) { const co = Math.cos(s.h), si = Math.sin(s.h), dot = (t, rgb, k) => { const px = t[0] * w, py = t[1] * h, X0 = x + px * co - py * si, Y0 = y + px * si + py * co; g.fillStyle = `rgba(${rgb},${.16 * k})`; for (const q of [3.6, 2.3]) { g.beginPath(); g.arc(X0, Y0, q * ht, 0, 7); g.fill(); } g.fillStyle = `rgba(${rgb},${k})`; g.beginPath(); g.arc(X0, Y0, 1.15 * ht, 0, 7); g.fill(); }; // red left, green right, white tail, on the airframe itself
         if (night > .3) { dot(ic.tips[0], '255,84,66', 1); dot(ic.tips[1], '84,245,130', 1); dot(ic.tips[2], '255,255,255', .8); } if ((this.t * .9 + s.id * .37) % 1 < .07) { dot(ic.tips[0], '255,255,255', 1); dot(ic.tips[1], '255,255,255', 1); } }
       const on = s.id === this.follow || s.id === this.sel; if (on) { g.strokeStyle = '#ffe36b'; g.lineWidth = 1.6; g.setLineDash([5, 4]); g.lineDashOffset = -this.t * 9; g.beginPath(); g.arc(x, y, Math.max(w, h) * .62, 0, 7); g.stroke(); g.setLineDash([]); }
-      s.sx = x; s.sy = y; if (s.k === 'hold' && this.app.settings.labels) (stacks[s.w.i] ||= []).push([s, x, y, on]); else if (this.app.settings.labels || on) { let ty = y - Math.max(12, h * .42) - 16; for (let k = 0; k < 4; k++) { const hit = tags.find(t => Math.abs(t[0] - x) < 58 && Math.abs(t[1] - ty) < 25); if (!hit) break; ty = hit[1] - 26; } tags.push([x, ty, s, on]); } }
-    for (const k in stacks) { const L = stacks[k].sort((a, b) => b[0].alt - a[0].alt || a[0].id - b[0].id); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (let q = 0; q < 60; q += 2) { const p = holding(+k, q), x = X(p[0]), y = Y(p[1]); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } const ym = (y0 + y1) / 2; const right = x1 + 118 < view.W - 60, tx = right ? x1 + 66 : x0 - 66; L.forEach(([s, x, y, on], i) => { const ty = ym + (i - (L.length - 1) / 2) * 27; g.strokeStyle = on ? '#ffe36b' : '#ffffff70'; g.lineWidth = 1; g.beginPath(); g.moveTo(tx + (right ? -34 : 34), ty); g.lineTo(x, y); g.stroke(); tags.push([tx, ty, s, on]); }); } // a stack's tags stand beside it, highest on top
-    g.font = '700 9.5px "B612 Mono",monospace'; g.textAlign = 'left'; for (const [x, y, s, on] of tags) { const a = s.fl, b = (ICAO[s.type] || s.type.toUpperCase()) + ' ' + String(Math.round(s.alt / 100)).padStart(3, '0') + (s.k === 'dep' ? '\u2191' : s.k === 'hold' ? '' : '\u2193'), w = Math.max(g.measureText(a).width, g.measureText(b).width) + 11, l = Math.round(x - w / 2), t = Math.round(y - 12); g.fillStyle = on ? '#10151bf0' : '#10151bb8'; g.fillRect(l, t, w, 25); g.fillStyle = s.em ? '#ff4433' : s.c1 || '#c9ccd2'; g.fillRect(l, t, 3, 25); if (on) { g.strokeStyle = '#ffd84a'; g.lineWidth = 1; g.strokeRect(l - .5, t - .5, w + 1, 26); } g.fillStyle = '#e9edf1'; g.fillText(a, l + 7, t + 7.5); g.fillText(b, l + 7, t + 18.5); }
+      s.sx = x; s.sy = y; if (s.k === 'hold' && !s.w.go && this.app.settings.labels) (stacks[s.w.i] ||= []).push([s, x, y, on]); else if (this.app.settings.labels || on) { let ty = y - Math.max(12, h * .42) - 16; for (let k = 0; k < 4; k++) { const hit = tags.find(t => Math.abs(t[0] - x) < 58 && Math.abs(t[1] - ty) < 25); if (!hit) break; ty = hit[1] - 26; } tags.push([x, ty, s, on]); } }
+    for (const k in stacks) { const L = stacks[k].sort((a, b) => b[0].alt - a[0].alt || a[0].id - b[0].id); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (let q = 0; q < 60; q += 2) { const p = holding(+k, q), x = X(p[0]), y = Y(p[1]); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } const ym = (y0 + y1) / 2; const right = x1 + 134 < view.W - 60, tx = right ? x1 + 74 : x0 - 74; L.forEach(([s, x, y, on], i) => { const ty = ym + (i - (L.length - 1) / 2) * 27; g.strokeStyle = on ? '#ffe36b' : '#ffffff70'; g.lineWidth = 1; g.beginPath(); g.moveTo(tx + (right ? -46 : 46), ty); g.lineTo(x, y); g.stroke(); tags.push([tx, ty, s, on]); }); } // a stack's tags stand beside it, highest on top
+    g.font = '700 9.5px "B612 Mono",monospace'; g.textAlign = 'left'; for (const [x, y, s, on] of tags) { const a = s.fl, b = (ICAO[s.type] || s.type.toUpperCase()) + ' ' + String(Math.round(s.alt / 100)).padStart(3, '0') + (s.k === 'dep' ? '\u2191' : s.k === 'hold' ? ' ' + (WHY[s.why] || 'HOLD') : '\u2193'), w = Math.max(g.measureText(a).width, g.measureText(b).width) + 11, l = Math.round(x - w / 2), t = Math.round(y - 12); g.fillStyle = on ? '#10151bf0' : '#10151bb8'; g.fillRect(l, t, w, 25); g.fillStyle = s.em ? '#ff4433' : s.c1 || '#c9ccd2'; g.fillRect(l, t, 3, 25); if (on) { g.strokeStyle = '#ffd84a'; g.lineWidth = 1; g.strokeRect(l - .5, t - .5, w + 1, 26); } g.fillStyle = '#e9edf1'; g.fillText(a, l + 7, t + 7.5); g.fillText(b, l + 7, t + 18.5); }
   }
   legend(g, S, W, H, z) { // how many, and a scale
     const n = k => S.filter(s => s.k === k).length, box = this.app.ui.areaBox ? this.app.ui.areaBox() : { l: 12, b: H - 12 }, L = 20 * z, x = box.l, y = box.b; g.strokeStyle = '#111a'; g.lineWidth = 4; const bar = () => { g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x, y); g.lineTo(x + L, y); g.lineTo(x + L, y - 5); g.stroke(); }; bar(); g.strokeStyle = '#fff'; g.lineWidth = 1.6; bar(); g.font = '700 10px "B612",sans-serif'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
