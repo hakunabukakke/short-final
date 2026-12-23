@@ -108,7 +108,8 @@ export function sendHome(g, vid, ac) { // ac: an aircraft we are standing in fro
   const dl = depots(g, v.kind), st = g.state; let home = st.objects[v.home]; if (!home) home = dl[0]; let out = null;
   if (ac) { const L = LEN(ac.type), n = okTile(g, v.x, v.y, -1); UNDER = new Set([n]); for (let f = -L / 2; f <= L / 2 + .1; f += .3) { const p = rel(ac, f, 0); UNDER.add(idx(clamp(Math.floor(p[0]), 0, N - 1), clamp(Math.floor(p[1]), 0, N - 1))); } const wp = ac.nx && ac.nx.wp; let turn = 1; if (wp) for (const q of wp) { const lat = -(q[0] - ac.x) * Math.sin(ac.hdg) + (q[1] - ac.y) * Math.cos(ac.hdg); if (Math.abs(lat) > .6) { turn = Math.sign(lat); break; } } // step off to the side it will not turn to
     for (const k of [-turn, turn]) { const p = rel(ac, L / 2 + .2, k), t = okTile(g, p[0], p[1], -1); if (t >= 0 && !UNDER.has(t) && (!out || g.state.ground[t] !== G.TAXI)) { v.via = t; out = rel(ac, L / 2 + .3, k * (L > 3 ? .95 : .6)); } } }
-  const t0 = v.via >= 0 ? v.via : okTile(g, v.x, v.y, -1);
+  let t0 = v.via >= 0 ? v.via : okTile(g, v.x, v.y, -1);
+  if (!out && v.via >= 0 && Math.hypot(v.x - v.via % N - .5, v.y - ((v.via / N) | 0) - .5) > 2.2) { const i = Math.floor(v.x), j = Math.floor(v.y), q = inMap(i, j) ? st.occ[idx(i, j)] : 0, t = okTile(g, v.x, v.y, q || -1); if (t >= 0) t0 = t; } // called off on the way there: home from here, not by way of the stand
   const own = t0 >= 0 && st.ground[t0] === G.STAND ? st.occ[t0] : -1, r = home && t0 >= 0 ? driveTo(g, t0, home, own) : null;
   UNDER = null; if (!r) { v.state = 'gone'; return; }
   const e = tileC(r[r.length - 1]), [ex, ey] = door(home, e);

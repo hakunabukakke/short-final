@@ -141,7 +141,7 @@ export class Renderer {
     for (const [x, y] of pv.lights) this.glow(L, x, y, 0.03, 5, [70, 120, 255], .85);
     for (const [x, y, u, v] of pv.holds) for (const k of [-.45, .45]) this.glow(L, x + u * .22 - v * k, y + v * .22 + u * k, .05, 6, [255, 190, 60], .9);
     for (const q of game._signs || []) { const n = this.paver.sign(q.seg, q.d & 1 ? 2 : q.d & 2 ? 1 : 0); if (n) this.put(S, n, q.x, q.y, 0, null, null, 0, 0); }
-    for (const id in st.objects) { const o = st.objects[id]; if (o.type === 'runway') this.rwyLights(o, L); }
+    for (const id in st.objects) { const o = st.objects[id]; if (o.type === 'runway') this.rwyLights(o, L, st); }
     this.paver.sync(this); this.rev = st.mapRev; this.owned = null; this.gridRev = -1;
   }
   addObject(st, o, g = this.ground, S = this.stat, sh = this.gshadow, tint = 0) {
@@ -173,16 +173,18 @@ export class Renderer {
       if (o.axis) this.put(g, p + t, o.x, o.y + k, 0, null, null, md, 0); else this.put(g, p + t, o.x + k, o.y, 0, null, null, md, 0);
     }
   }
-  rwyLights(o, L) {
+  rwyLights(o, L, st) {
+    // lights and aerials stand on open ground only, never on another runway, a taxiway, a road or a building
+    const open = (a, c, m) => { for (const da of [-m, m]) for (const dc of [-m, m]) { const [x, y] = rwPoint(o, a + da, c - 1.5 + dc), i = Math.floor(x), j = Math.floor(y); if (i < 0 || j < 0 || i >= N || j >= N) return false; const t = st.ground[j * N + i]; if (t !== G.GRASS && t !== G.FIELD) return false; } return true; };
     const S = this.stat, n = o.len, at = (a, c) => rwPoint(o, a, c - 1.5);
-    if (o.ils) for (const e of [0, 1]) { const [x, y] = at(e ? n + .4 : -1.4, 0); this.put(S, 'ils_loc_' + o.axis, x, y, 0); }
+    if (o.ils) for (const e of [0, 1]) { if (![.6, 1.5, 2.4].every(c => open(e ? n + .9 : -.9, c, .15))) continue; const [x, y] = at(e ? n + .4 : -1.4, 0); this.put(S, 'ils_loc_' + o.axis, x, y, 0); }
     if (!o.lights) return; const W = [255, 236, 190], R = [255, 60, 40], GN = [60, 255, 130];
     for (let k = 1; k < n; k++) for (const c of [0.6, 2.4]) { const [x, y] = at(k, c); this.glow(L, x, y, .03, 8, W, 1); }
     for (let c = .74; c < 2.3; c += .25) { let [x, y] = at(.08, c); this.glow(L, x, y, .03, 6, GN, 1); [x, y] = at(n - .08, c); this.glow(L, x, y, .03, 6, R, 1); }
-    for (let k = 0; k < 4; k++) for (const e of [0, 1]) for (const c of k === 2 ? [.9, 1.2, 1.5, 1.8, 2.1] : [1.35, 1.5, 1.65]) { const [x, y] = at(e ? n + .9 + k * .8 : -.9 - k * .8, c); this.glow(L, x, y, .05, 5, W, .9); }
+    for (const e of [0, 1]) for (let k = 0; k < 4; k++) { const a = e ? n + .9 + k * .8 : -.9 - k * .8, bar = k === 2 ? [.9, 1.2, 1.5, 1.8, 2.1] : [1.35, 1.5, 1.65]; if (!bar.every(c => open(a, c, .3))) break; for (const c of bar) { const [x, y] = at(a, c); this.glow(L, x, y, .05, 5, W, .9); } } // the approach row stops where something is in the way
     for (const e of [0, 1]) {   // PAPI on the pilot's left: two white outboard, two red next to the runway
-      const far = (e === 1) === (o.axis !== 1), [x, y] = at(e ? n - 7 : 6, far ? 2.36 : -.36), nm = 'papi_' + o.axis + (far ? 'm' : ''); this.put(S, nm, x, y, 0); this.put(this.gshadow, nm + '~s', x, y, 0);
-      for (let i = 0; i < 4; i++) { const d = .144 + i * .239, [a, b] = at(e ? n - 6.5 : 6.5, far ? 2.36 + d : .64 - d); this.glow(L, a, b, .06, 5, i < 2 ? R : W, 1); }
+      const far = (e === 1) === (o.axis !== 1), k = [0, 1, -1, 2, -2, 3].find(k => [.25, .75].every(d => open(e ? n - 6.5 - k : 6.5 + k, far ? 3 + d : -d, .2))); if (k === undefined || n < 13 + k) continue; const [x, y] = at(e ? n - 7 - k : 6 + k, far ? 2.36 : -.36), nm = 'papi_' + o.axis + (far ? 'm' : ''); this.put(S, nm, x, y, 0); this.put(this.gshadow, nm + '~s', x, y, 0);
+      for (let i = 0; i < 4; i++) { const d = .144 + i * .239, [a, b] = at(e ? n - 6.5 - k : 6.5 + k, far ? 2.36 + d : .64 - d); this.glow(L, a, b, .06, 5, i < 2 ? R : W, 1); }
     }
   }
 
