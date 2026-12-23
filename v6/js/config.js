@@ -1,0 +1,179 @@
+// Shared constants and the data catalogue. No DOM, no rendering. Used by sim, renderer and UI.
+export const N = 96;            // map is N x N tiles
+export const BORDER = 8;        // scenery ring that can never be built on
+export const PARCEL = 16;       // land is bought in 16x16 parcels, 5x5 of them inside the border
+export const M_PER_TILE = 18;   // one tile is 18 metres
+export const RWY_FT = 164;       // runway length is compressed: one tile of runway counts as 50 m, 164 ft
+export const rwyFt = n => (Math.round(n * RWY_FT / 100) * 100).toLocaleString('en-CA') + ' ft';
+
+// Isometric projection (art pixels). +x goes down-right, +y goes down-left, camera looks from (+,+,+).
+export const TW = 96, TH = 48;  // tile diamond size in art pixels
+export const ZP = 58.79;        // art pixels per tile-unit of height
+export const DIR = [[1, 0], [0, 1], [-1, 0], [0, -1]]; // rot 0..3. Compass: 0=East(090) 1=South(180) 2=West(270) 3=North(360)
+export const RWY_HDG = [90, 180, 270, 360];
+
+// Ground cover ids (state.ground, one byte per tile)
+export const G = { GRASS: 0, TAXI: 1, ROAD: 2, APRON: 3, RUNWAY: 4, STAND: 5, WATER: 6, FIELD: 7, HIGHWAY: 8, BUILDING: 9 };
+
+export const SIZE_NAME = { S: 'Light', M: 'Standard', L: 'Heavy' };
+
+// Aircraft. len/span metres. stand: S (1x1) M (3x3) L (5x5). rwy: minimum runway length in tiles.
+// taxi in tiles/s, turn: base turnaround in game minutes, fuel: tonnes uplift per typical turn.
+// price: purchase price for the player's own airline. range in km. engines: prop|jet.
+export const AIRCRAFT = {
+  c208:  { name: '208 Caravan',      cls: 'Turboprop',     len: 12.7, span: 15.9, stand: 'S', rwy: 20, pax: 9,   cargo: 1,   turn: 45, fuel: 0.6, taxi: 1.88, range: 1200,  price: 0.55e6,  engines: 'prop', lvl: 1 },
+  be20:  { name: 'King Air 200',     cls: 'Turboprop',     len: 13.4, span: 16.6, stand: 'S', rwy: 20, pax: 9,   cargo: 0.5, turn: 45, fuel: 0.9, taxi: 1.88, range: 2800,  price: 0.9e6,  engines: 'prop', lvl: 1 },
+  c25b:  { name: 'Citation CJ3',     cls: 'Light jet',     len: 15.6, span: 16.3, stand: 'S', rwy: 24, pax: 8,   cargo: 0.4, turn: 50, fuel: 1.4, taxi: 2, range: 3700,  price: 1.6e6,    engines: 'jet',  lvl: 1 },
+  dc3:   { name: 'DC-3',             cls: 'Classic',       len: 19.7, span: 29.0, stand: 'M', rwy: 20, pax: 28,  cargo: 3,   turn: 60, fuel: 1.6, taxi: 1.5, range: 2400,  price: 0,      engines: 'prop', lvl: 1, special: true },
+  dh8d:  { name: 'Dash 8-400',       cls: 'Regional',      len: 32.8, span: 28.4, stand: 'M', rwy: 26, pax: 78,  cargo: 3,   turn: 55, fuel: 3,   taxi: 1.75, range: 2000,  price: 3.2e6,   engines: 'prop', lvl: 1 },
+  e175:  { name: 'E175',             cls: 'Regional jet',  len: 31.7, span: 28.7, stand: 'M', rwy: 32, pax: 82,  cargo: 3,   turn: 60, fuel: 5,   taxi: 1.88, range: 3700,  price: 5.5e6,   engines: 'jet',  lvl: 2 },
+  b738:  { name: '737-800',          cls: 'Narrow body',   len: 39.5, span: 35.8, stand: 'M', rwy: 38, pax: 178, cargo: 6,   turn: 70, fuel: 11,  taxi: 1.88, range: 5400,  price: 9.5e6,   engines: 'jet',  lvl: 2 },
+  a321:  { name: 'A321neo',          cls: 'Narrow body',   len: 44.5, span: 35.8, stand: 'M', rwy: 40, pax: 210, cargo: 7,   turn: 75, fuel: 13,  taxi: 1.88, range: 6500,  price: 12.5e6,   engines: 'jet',  lvl: 3 },
+  b763:  { name: '767-300F',         cls: 'Freighter',     len: 54.9, span: 47.6, stand: 'L', rwy: 44, pax: 0,   cargo: 52,  turn: 110, fuel: 32,  taxi: 1.62, range: 6000,  price: 15e6,  engines: 'jet',  lvl: 3, freighter: true },
+  b789:  { name: '787-9',            cls: 'Wide body',     len: 62.8, span: 60.1, stand: 'L', rwy: 50, pax: 292, cargo: 18,  turn: 130, fuel: 48,  taxi: 1.62, range: 14100, price: 28e6,  engines: 'jet',  lvl: 4 },
+  b744:  { name: '747-400',          cls: 'Wide body',     len: 70.7, span: 64.4, stand: 'L', rwy: 56, pax: 416, cargo: 25,  turn: 150, fuel: 90,  taxi: 1.5, range: 13400, price: 34e6,  engines: 'jet',  lvl: 5 },
+  b377:  { name: '377 Stratocruiser',cls: 'Classic',       len: 33.6, span: 43.1, stand: 'M', rwy: 30, pax: 84,  cargo: 5,   turn: 85, fuel: 9,   taxi: 1.5, range: 6700,  price: 0,      engines: 'prop', lvl: 2, special: true },
+  conc:  { name: 'Concorde',         cls: 'Supersonic',    len: 61.7, span: 25.6, stand: 'L', rwy: 54, pax: 100, cargo: 2,   turn: 130, fuel: 80,  taxi: 1.75, range: 7200,  price: 0,      engines: 'jet',  lvl: 4, special: true },
+  c172:  { name: 'Skyhawk 172',      cls: 'Trainer',       len: 8.3,  span: 11.0, stand: 'S', rwy: 20, pax: 3,   cargo: 0.1, turn: 35, fuel: 0.1, taxi: 1.75, range: 1100,  price: 0.16e6, engines: 'prop', lvl: 1 },
+  b350:  { name: 'King Air 350',     cls: 'Turboprop',     len: 14.2, span: 17.7, stand: 'S', rwy: 21, pax: 11,  cargo: 0.7, turn: 45, fuel: 1.1, taxi: 1.88, range: 3300,  price: 1.3e6,  engines: 'prop', lvl: 1 },
+  pc12:  { name: 'PC-12',            cls: 'Turboprop',     len: 14.4, span: 16.3, stand: 'S', rwy: 20, pax: 9,   cargo: 0.6, turn: 45, fuel: 0.9, taxi: 1.88, range: 3300,  price: 1.1e6,  engines: 'prop', lvl: 1 },
+  dhc6:  { name: 'Twin Otter',       cls: 'Turboprop',     len: 15.8, span: 19.8, stand: 'S', rwy: 20, pax: 19,  cargo: 1.2, turn: 45, fuel: 1.0, taxi: 1.75, range: 1400,  price: 1.0e6,  engines: 'prop', lvl: 1 },
+  c501:  { name: 'Citation 501SP',   cls: 'Light jet',     len: 13.3, span: 14.4, stand: 'S', rwy: 22, pax: 7,   cargo: 0.3, turn: 50, fuel: 1.2, taxi: 2,    range: 2500,  price: 0.8e6,  engines: 'jet',  lvl: 1 },
+  glf6:  { name: 'G650',             cls: 'Long range jet',len: 30.4, span: 30.4, stand: 'M', rwy: 32, pax: 14,  cargo: 1,   turn: 70, fuel: 12,  taxi: 1.88, range: 12900, price: 9e6,    engines: 'jet',  lvl: 2 },
+  crj9:  { name: 'CRJ900',           cls: 'Regional jet',  len: 36.2, span: 24.9, stand: 'M', rwy: 33, pax: 76,  cargo: 3,   turn: 58, fuel: 5,   taxi: 1.88, range: 2900,  price: 5e6,    engines: 'jet',  lvl: 2 },
+  bcs3:  { name: 'A220-300',         cls: 'Narrow body',   len: 38.7, span: 35.1, stand: 'M', rwy: 36, pax: 137, cargo: 5,   turn: 65, fuel: 9,   taxi: 1.88, range: 6300,  price: 9e6,    engines: 'jet',  lvl: 3 },
+  b77w:  { name: '777-300ER',        cls: 'Wide body',     len: 73.9, span: 64.8, stand: 'L', rwy: 54, pax: 368, cargo: 24,  turn: 140,fuel: 80,  taxi: 1.55, range: 13600, price: 36e6,   engines: 'jet',  lvl: 5 },
+  a388:  { name: 'A380-800',         cls: 'Super heavy',   len: 72.7, span: 79.8, stand: 'L', rwy: 58, pax: 525, cargo: 22,  turn: 170,fuel: 130, taxi: 1.45, range: 14800, price: 48e6,   engines: 'jet',  lvl: 5 },
+  l1049: { name: 'Super Constellation', cls: 'Classic',    len: 34.6, span: 37.5, stand: 'M', rwy: 30, pax: 95,  cargo: 4,   turn: 85, fuel: 9,   taxi: 1.5,  range: 8300,  price: 0,      engines: 'prop', lvl: 2, special: true },
+  sgt:   { name: 'Super Guppy',      cls: 'Outsize',       len: 43.8, span: 47.6, stand: 'L', rwy: 36, pax: 0,   cargo: 24,  turn: 120,fuel: 14,  taxi: 1.4,  range: 3200,  price: 0,      engines: 'prop', lvl: 3, special: true, freighter: true },
+  a225:  { name: 'An-225',           cls: 'Outsize',       len: 84.0, span: 88.4, stand: 'L', rwy: 64, pax: 0,   cargo: 250, turn: 200,fuel: 160, taxi: 1.25, range: 15400, price: 0,      engines: 'jet',  lvl: 5, special: true, freighter: true },
+};
+
+// Everything the player can build.
+// tool: line (drag, 1 wide) | runway (drag, 3 wide) | rect (drag) | place (tap, w x h, rotates if rots>1)
+// w,h are the footprint at rot 0 (x extent, y extent); rot 1/3 swap them. rot = the way the front faces.
+// Terminals: the FRONT is the kerb (landside, road). The other three sides are airside and can hold gates.
+// Stands: rot = the way the parked nose points. The taxiway joins at the middle tile behind the tail.
+export const ITEMS = {
+  taxi:     { name: 'Taxiway',             cat: 'airfield', tool: 'line', rots: 2,   cost: 4000,    upkeep: 6,    lvl: 1, desc: 'Links runways to stands. Drag straight or on the diagonal. Each one gets its own letter and signs.' },
+  runway:   { name: 'Runway',              cat: 'airfield', tool: 'runway', cost: 19000,   upkeep: 22,   lvl: 1, min: 20, max: 72, desc: '20 to 72 tiles long, straight or diagonal. Longer runways take bigger aircraft.' },
+  apron:    { name: 'Apron',               cat: 'airfield', tool: 'rect',   cost: 1500,    upkeep: 1,    lvl: 1, desc: 'Plain concrete. Ground vehicles drive faster on it.' },
+  stand_s:  { name: 'Light stand',         cat: 'stands', tool: 'place', diag: true, w: 1, h: 1, rots: 4, cost: 25000,   upkeep: 60,  lvl: 1, size: 'S', kind: 'pax', desc: 'One tile. Turboprops and light jets.' },
+  ramp_m:   { name: 'Private ramp',        cat: 'stands', tool: 'place', diag: true, w: 3, h: 3, rots: 4, cost: 90000,   upkeep: 160, lvl: 1, size: 'M', kind: 'ga', desc: 'For big private jets, up to a G650. Airlines do not use it. Within 8 tiles of a private terminal it earns premium rates.' },
+  stand_m:  { name: 'Standard stand',      cat: 'stands', tool: 'place', diag: true, w: 3, h: 3, rots: 4, cost: 180000,  upkeep: 260, lvl: 1, size: 'M', kind: 'pax', desc: 'Dash 8 up to A321. Put the nose against a terminal or concourse to make it a gate with a jet bridge.' },
+  stand_l:  { name: 'Heavy stand',         cat: 'stands', tool: 'place', diag: true, w: 5, h: 5, rots: 4, cost: 650000,  upkeep: 700, lvl: 4, size: 'L', kind: 'pax', desc: 'Wide bodies. Also takes anything smaller.' },
+  cargo_m:  { name: 'Cargo stand',         cat: 'stands', tool: 'place', diag: true, w: 3, h: 3, rots: 4, cost: 160000,  upkeep: 220, lvl: 2, size: 'M', kind: 'cargo', desc: 'Freight feeders. Needs a cargo warehouse somewhere on the field.' },
+  cargo_l:  { name: 'Heavy cargo stand',   cat: 'stands', tool: 'place', diag: true, w: 5, h: 5, rots: 4, cost: 560000,  upkeep: 600, lvl: 3, size: 'L', kind: 'cargo', desc: '767 and 747 freighters. Needs a cargo warehouse.' },
+  term_s:   { name: 'Regional terminal',   cat: 'terminal', tool: 'place', diag: true, w: 3, h: 3, rots: 4, cost: 450000,  upkeep: 900,  lvl: 1, cap: 90,  terminal: true, desc: 'Handles 90 passengers an hour. The front needs a road.' },
+  term_m:   { name: 'National terminal',   cat: 'terminal', tool: 'place', diag: true, w: 5, h: 3, rots: 4, cost: 1600000, upkeep: 2600, lvl: 2, cap: 320, terminal: true, desc: 'Handles 320 passengers an hour. The front needs a road.' },
+  term_l:   { name: 'International terminal', cat: 'terminal', tool: 'place', diag: true, w: 7, h: 5, rots: 4, cost: 8000000, upkeep: 8200, lvl: 4, cap: 1100, terminal: true, desc: 'Handles 1,100 passengers an hour, with customs. The front needs a road.' },
+  concourse:{ name: 'Concourse',           cat: 'terminal', tool: 'place', diag: true, w: 3, h: 2, rots: 2, cost: 280000,  upkeep: 520,  lvl: 2, cap: 60, concourse: true, desc: 'Extends a terminal so more stands can have a jet bridge. Must touch a terminal or another concourse.' },
+  tower:    { name: 'Control tower',       cat: 'services', tool: 'place', w: 1, h: 1, rots: 1, cost: 350000,  upkeep: 700,  lvl: 1, desc: 'Lets more aircraft move at once and tightens arrival spacing.' },
+  tower_l:  { name: 'Area control tower',  cat: 'services', tool: 'place', w: 2, h: 2, rots: 1, cost: 2400000, upkeep: 2200, lvl: 3, desc: 'Tall tower with ground radar. Close spacing even in poor visibility.' },
+  fuel:     { name: 'Fuel farm',           cat: 'services', tool: 'place', w: 2, h: 2, rots: 1, cost: 300000,  upkeep: 400,  lvl: 1, tonnes: 150, desc: 'Stores 150 tonnes. Fuel trucks start here, so keep it near the stands.' },
+  warehouse:{ name: 'Cargo warehouse',     cat: 'services', tool: 'place', w: 3, h: 2, rots: 4, cost: 700000,  upkeep: 800,  lvl: 2, cargoCap: 40, desc: 'Handles 40 tonnes of freight an hour. The dock side faces the front.' },
+  hangar:   { name: 'Maintenance hangar',  cat: 'services', tool: 'place', w: 3, h: 3, rots: 4, cost: 850000,  upkeep: 900,  lvl: 2, desc: 'Home for two of your own aircraft. Earns overnight maintenance work.' },
+  fire:     { name: 'Emergency services',           cat: 'services', tool: 'place', w: 2, h: 2, rots: 1, cost: 320000,  upkeep: 850,  lvl: 2, desc: 'Fire trucks, an ambulance and a recovery tug. Required for jets above regional size.' },
+  snow:     { name: 'Winter operations',   cat: 'services', tool: 'place', w: 2, h: 2, rots: 1, cost: 380000,  upkeep: 420,  lvl: 2, desc: 'Ploughs and de-ice trucks. Without it snow slows every turnaround.' },
+  road:     { name: 'Road',                cat: 'landside', tool: 'line', rots: 2,   cost: 1200,    upkeep: 2,    lvl: 1, desc: 'Connect terminals and parking to the highway.' },
+  parking:  { name: 'Parking lot',         cat: 'landside', tool: 'place', w: 3, h: 2, rots: 2, cost: 90000,   upkeep: 80,   lvl: 1, spaces: 90, desc: 'Room for 90 cars. Must touch a road.' },
+  parkade:  { name: 'Parkade',             cat: 'landside', tool: 'place', w: 3, h: 3, rots: 1, cost: 1100000, upkeep: 500,  lvl: 2, spaces: 600, desc: 'Room for 600 cars. Must touch a road.' },
+  fbo:      { name: 'Private terminal',    cat: 'landside', tool: 'place', w: 2, h: 2, rots: 4, cost: 190000,  upkeep: 260,  lvl: 1, desc: 'A lounge, a crew car and good coffee. Stands within 8 tiles become a private ramp that charges far more than a plain one.' },
+  hotel:    { name: 'Airport hotel',       cat: 'landside', tool: 'place', w: 2, h: 2, rots: 1, cost: 1800000, upkeep: 900,  lvl: 3, desc: 'Earns room revenue from passenger traffic. Must touch a road.' },
+  station:  { name: 'Rail station',        cat: 'landside', tool: 'place', w: 3, h: 2, rots: 2, cost: 3200000, upkeep: 1100, lvl: 3, spaces: 900, desc: 'Underground line to the city. Counts as 900 parking spaces.' },
+  trees:    { name: 'Trees',               cat: 'decor', tool: 'rect',  cost: 300,     upkeep: 0,  lvl: 1, desc: 'Soften the noise for the neighbours. Adds a little rating.' },
+  park:     { name: 'Garden',              cat: 'decor', tool: 'place', w: 1, h: 1, rots: 1, cost: 12000,  upkeep: 10, lvl: 1, desc: 'A small green space with a fountain.' },
+  guardian: { name: 'Gate guardian',       cat: 'decor', tool: 'place', w: 2, h: 2, rots: 1, cost: 140000, upkeep: 20, lvl: 2, desc: 'A retired jet on a pole. Spotters love it.' },
+};
+export const CATS = [
+  ['airfield', 'Airfield'], ['stands', 'Stands'], ['terminal', 'Terminals'],
+  ['services', 'Services'], ['landside', 'Landside'], ['decor', 'Scenery'],
+];
+
+// Runway equipment, bought per runway.
+export const RWY_UPGRADES = {
+  lights:  { name: 'Edge and approach lighting', cost: 180000, lvl: 1, desc: 'Allows night landings.' },
+  ils:     { name: 'Instrument landing system',  cost: 650000, lvl: 2, desc: 'Allows landings in low cloud and fog.' },
+};
+
+// Airport-wide upgrades, each with levels. cost is per level.
+export const UPGRADES = {
+  retail:   { name: 'Shops and food',     lvl: 1, max: 4, cost: [120000, 480000, 1500000, 4200000], desc: 'Each level earns more from every passenger.' },
+  baggage:  { name: 'Baggage system',     lvl: 2, max: 3, cost: [260000, 900000, 3000000],          desc: 'Each level loads and unloads 12% faster.' },
+  security: { name: 'Security lanes',     lvl: 1, max: 3, cost: [150000, 700000, 2200000],          desc: 'Each level adds 20% terminal capacity.' },
+  crew:     { name: 'Ground crews',       lvl: 1, max: 4, cost: [100000, 350000, 1100000, 3000000], desc: 'Each level adds trucks and tugs, so more turnarounds run at once.' },
+  lounge:   { name: 'Business lounge',    lvl: 3, max: 2, cost: [1200000, 3500000],                 desc: 'Raises airport rating and premium fares.' },
+};
+
+// Fictional airlines that offer contracts. c1 = main tail/body colour, c2 = accent. style is used by copy only.
+export const AIRLINES = {
+  PRL: { name: 'Prairie Link',     call: 'PRAIRIE',   c1: '#1f7a4d', c2: '#f2c230', lvl: 1, types: ['c208', 'be20', 'b350', 'dhc6', 'dh8d'] },
+  CHK: { name: 'Chinook Air',      call: 'CHINOOK',   c1: '#c8322b', c2: '#f4f1e8', lvl: 1, types: ['dh8d', 'e175', 'crj9'] },
+  FOX: { name: 'Fox Charter',      call: 'FOXTROT',   c1: '#e0752a', c2: '#2b2f38', lvl: 1, types: ['be20', 'b350', 'c25b', 'pc12'] },
+  NOR: { name: 'Norlandair Cargo', call: 'NORLAND',   c1: '#23456e', c2: '#9fd3e6', lvl: 1, types: ['c208', 'b763'] },
+  MPL: { name: 'Mapleway',         call: 'MAPLEWAY',  c1: '#b3202e', c2: '#2a2a2e', lvl: 2, types: ['e175', 'bcs3', 'b738', 'a321'] },
+  BOR: { name: 'Borealis',         call: 'BOREALIS',  c1: '#12666b', c2: '#8fe0b0', lvl: 2, types: ['b738', 'a321', 'b789'] },
+  SUN: { name: 'Sunhopper',        call: 'SUNHOP',    c1: '#f0a818', c2: '#d4452a', lvl: 2, types: ['b738'] },
+  LON: { name: 'Lonestar Pacific', call: 'LONESTAR',  c1: '#27408f', c2: '#c9ced8', lvl: 3, types: ['a321', 'b789', 'b77w'] },
+  HBX: { name: 'Hudson Express',   call: 'HUDSON',    c1: '#4c2a78', c2: '#f08a24', lvl: 3, types: ['b763'], cargo: true },
+  ALB: { name: 'Albion',           call: 'ALBION',    c1: '#16264d', c2: '#c33a3a', lvl: 4, types: ['b789', 'b744', 'a388'] },
+  SAK: { name: 'Sakura Orient',    call: 'SAKURA',    c1: '#d0577e', c2: '#f5e9ee', lvl: 4, types: ['b789', 'b77w', 'b744'] },
+  TIT: { name: 'Titan Freight',    call: 'TITAN',     c1: '#30343b', c2: '#e8c02c', lvl: 5, types: ['b763', 'b744'], cargo: true },
+};
+// Specialty aircraft. Reach every need and the type joins your airline's market for good, with a premium on its fares.
+// need keys: flights, pax, cargo (tonnes handled), rating, level, runway (tiles), spotted (types logged), own (flights by your own airline), visits (times this type has called here)
+export const SPECIALS = {
+  dc3:   { price: 0.9e6, fare: 1.5, need: { flights: 80, visits: 2 },                              blurb: 'Eighty years old and still on time.' },
+  b377:  { price: 6e6,   fare: 1.7, need: { visits: 2, spotted: 11, pax: 15000 },                   blurb: 'Two decks, four big radials and a lounge downstairs.' },
+  l1049: { price: 6.5e6, fare: 1.7, need: { visits: 2, own: 30, rating: 56 },                       blurb: 'Three fins, one dolphin back, no straight lines.' },
+  sgt:   { price: 11e6,  fare: 2.2, need: { visits: 1, cargo: 3000, level: 3 },                     blurb: 'A Stratocruiser that swallowed a hangar.' },
+  conc:  { price: 42e6,  fare: 3.6, need: { visits: 2, level: 4, rating: 60, runway: 54 },          blurb: 'London before you left, if you squint at the time zones.' },
+  a225:  { price: 60e6,  fare: 3.0, need: { visits: 1, level: 5, cargo: 20000, runway: 64 },        blurb: 'Six engines and thirty-two wheels. There was only ever one.' },
+};
+export const SEASONS = [ // six game days each
+  { key: 'spring', name: 'Spring' }, { key: 'summer', name: 'Summer' }, { key: 'autumn', name: 'Autumn' }, { key: 'winter', name: 'Winter' },
+];
+export const SEASON_DAYS = 6;
+export const SPECIAL_OPERATORS = {
+  l1049:{ name: 'Triple Tail Society', call: 'CONNIE', c1: '#a3262a', c2: '#e6dfcc' },
+  sgt:  { name: 'Outsize Freight', call: 'GUPPY', c1: '#2f5f8f', c2: '#e0a92e' },
+  a225: { name: 'Dream Lift', call: 'DREAMLIFT', c1: '#1f5fae', c2: '#f0c93a' },
+  dc3:  { name: 'Skytrain Heritage', call: 'HERITAGE', c1: '#7a8794', c2: '#b3292c' },
+  b377: { name: 'Strato Clipper Club', call: 'CLIPPER', c1: '#1f4e8c', c2: '#e8e4d8' },
+  conc: { name: 'Mach Two Society', call: 'MACHTWO', c1: '#1c2c5e', c2: '#c2343c' },
+};
+
+// Destinations for the player's own airline and for contract routes. km from the field, demand = passengers a day.
+export const DESTS = [
+  { id: 'YEG', name: 'Edmonton',      km: 280,   demand: 520 },
+  { id: 'YXE', name: 'Saskatoon',     km: 520,   demand: 300 },
+  { id: 'YLW', name: 'Kelowna',       km: 400,   demand: 340 },
+  { id: 'YVR', name: 'Vancouver',     km: 690,   demand: 1500 },
+  { id: 'YWG', name: 'Winnipeg',      km: 1190,  demand: 620 },
+  { id: 'YZF', name: 'Yellowknife',   km: 1260,  demand: 160 },
+  { id: 'SEA', name: 'Seattle',       km: 730,   demand: 700 },
+  { id: 'DEN', name: 'Denver',        km: 1450,  demand: 640 },
+  { id: 'LAS', name: 'Las Vegas',     km: 1680,  demand: 980 },
+  { id: 'YYZ', name: 'Toronto',       km: 2690,  demand: 2100 },
+  { id: 'YHZ', name: 'Halifax',       km: 3760,  demand: 420 },
+  { id: 'CUN', name: 'Cancun',        km: 4270,  demand: 760 },
+  { id: 'KEF', name: 'Reykjavik',     km: 5250,  demand: 360 },
+  { id: 'LHR', name: 'London',        km: 7010,  demand: 1700 },
+  { id: 'HND', name: 'Tokyo',         km: 8130,  demand: 1100 },
+  { id: 'SYD', name: 'Sydney',        km: 13150, demand: 520 },
+];
+
+// Airport classes. need = every line must be met to reach this level.
+export const LEVELS = [
+  null,
+  { name: 'Airstrip',              blurb: 'A runway, a shed and a windsock.' },
+  { name: 'Regional airport',      blurb: 'The first jets are asking about you.',        need: { pax: 1500,   flights: 30,   rating: 46 }, grant: 1500000 },
+  { name: 'National airport',      blurb: 'Freighters and bigger narrow bodies.',        need: { pax: 10000,  flights: 150,  rating: 55 }, grant: 4000000 },
+  { name: 'International airport', blurb: 'Wide bodies, customs and long haul.',         need: { pax: 42000,  flights: 420,  rating: 60 }, grant: 12000000 },
+  { name: 'World hub',             blurb: 'The queen of the skies has you on her route.',need: { pax: 160000, flights: 1100, rating: 63 }, grant: 30000000 },
+];
+
+export const TIME = {
+  minPerSec: 2,          // game minutes per real second at speed 1 (a day is 12 real minutes)
+  speeds: [0, 1, 2, 4],
+};
