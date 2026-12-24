@@ -1,0 +1,130 @@
+import { Game } from './sim/game.js';
+import { UI } from './ui/ui.js';
+import { AudioEngine } from './audio.js';
+import { Renderer } from './render/renderer.js';
+import { ToolState, bindInput } from './input.js';
+import { view, mount, setForce, onView } from './view.js';
+import { AIRCRAFT, ITEMS, AIRLINES, SPECIAL_OPERATORS } from './config.js';
+import { centreOf } from './sim/geom.js';
+import { Area, ICAO } from './area.js';
+import { topsSheet } from './ui/icons.js';
+
+const KEY = 'shortfinal.save.v1', SKEY = 'shortfinal.settings.v1', VKEY = 'shortfinal.view.v1', $ = id => document.getElementById(id);
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
+
+const app = {
+  touch: matchMedia('(pointer: coarse)').matches, game: null, follow: 0, fling: null, settings: { volume: .5, news: true, pauseAlerts: false, labels: true, sideways: false },
+  unfollow() { if (this.follow) { this.follow = 0; this.renderer.overlay.sel = this.renderer.overlay.selId = null; } },
+  act(name, ...a) { const g = this.game; if (typeof g[name] !== 'function') return { ok: false, reason: 'Not available' }; let r; try { r = g[name](...a); } catch (e) { console.error(name, e); r = { ok: false, reason: 'That did not work' }; } if (r && r.ok === false && r.reason) { r.reason = r.reason.replace('Opens at level', 'Opens at class'); this.audio.play('error'); } this.dirty = true; return r; },
+  middle() { return this.renderer.toWorld(view.W / 2, view.H * (view.mode === 'phone' ? .42 : .5)); },
+  get tops() { return topsSheet(); },
+  // an aircraft still up in the sky is on the area map, everything else is here
+  focus(x, y, id) { const a = id && this.game.state.aircraft.find(a => a.id === id); if (a && (a.phase === 'inbound' || a.phase === 'hold' || a.phase === 'goaround' || a.phase === 'approach' && a.u < -16 || a.phase === 'climb' && a.z > 5)) { this.area.open(id); this.area.follow = id; return; } this.area.close(); this.renderer.centre(x, y); if (view.mode === 'phone') this.renderer.cam.y += 90 * this.renderer.view.dpr / this.renderer.cam.s; this.follow = id || 0; this.fling = null; if (!id) this.ping = { x, y, t: 1.6 }; },
+  tap(cx, cy) {
+    const R = this.renderer, st = this.game.state; let best = 0, bd = 1e9;
+    for (const a of st.aircraft) { if (a.visible === false || a.x === undefined) continue; const [sx, sy] = R.toScreen(a.x, a.y, a.z + .15), r = Math.max(20, AIRCRAFT[a.type].len / 18 * 26 * R.cam.s / R.view.dpr), d = Math.hypot(sx - cx, sy - cy); if (d < r && d < bd) { bd = d; best = a; } }
+    const [x, y] = R.toWorld(cx, cy), tx = Math.floor(x), ty = Math.floor(y); this.audio.play('click'); this.tapped = 0;
+    if (best) { const info = this.game.inspect(best.x, best.y, best.id) || null; R.overlay.selId = best.id; this.ui.showInspect(info && info.kind === 'aircraft' ? info : { ...(info || {}), kind: 'aircraft', id: best.id, title: best.callsign || best.flight, lines: info ? info.lines : [], actions: [] }); return; }
+    R.overlay.selId = null; const o = R.pick(st, cx, cy), mid = o && centreOf(o), info = o ? this.game.inspect(mid[0], mid[1]) : this.game.inspect(x, y); this.tapped = o ? o.id : 0; this.ui.showInspect(info || null);
+  },
+};
+window.__app = app;
+
+async function boot() {
+  const bar = $('bar'), msg = $('loadmsg'), cv = $('map');
+  try { Object.assign(app.settings, JSON.parse(store.get(SKEY) || '{}')); } catch (e) {}
+  mount($('stage'), app.settings.sideways === true);
+  try { app.renderer = new Renderer(cv); } catch (e) { msg.textContent = 'This game needs WebGL 2, which this browser does not offer. Try a current version of Safari, Chrome, Edge or Firefox.'; return; }
+  try { await app.renderer.load('assets/', p => { bar.style.width = Math.min(100, p * 100).toFixed(0) + '%'; }); }
+  catch (e) { console.error(e); msg.textContent = 'The artwork did not finish loading. Check your connection and reload the page.'; return; }
+  app.audio = new AudioEngine(); app.audio.setVolume(app.settings.volume); app.audio.setMusic(app.settings.music ?? .5);
+  const hot = window.claude && window.claude.hot; let snap = hot && hot.data && hot.data.save; if (hot && hot.ready) await Promise.race([new Promise(r => hot.ready(d => { snap = d && d.save; r(); })), new Promise(r => setTimeout(r, 800))]);
+  const local = store.get(KEY); app.bootAt = +store.get(KEY + '.at') || 0; let game = null, fresh = false;
+  for (const s of [snap, local]) { if (!s || game) continue; try { const o = typeof s === 'string' ? JSON.parse(s) : s; game = Game.load(o); if (o.held) game.setSpeed(o.held); } catch (e) { console.warn('save not readable', e); } }
+  if (!game) { game = new Game({ seed: (Math.random() * 1e9) | 0, name: 'Short Final', icao: 'CYSF', starter: true }); fresh = true; }
+  if (game.state.aircraft.some(a => !app.renderer.ready(a.type))) { msg.textContent = 'Fetching the big ones'; await Promise.race([app.renderer.rest, new Promise(r => setTimeout(r, 9000))]); }
+  app.game = game; app.fresh = fresh; app.tool = new ToolState(app); if (hot && hot.snapshot) hot.snapshot(() => ({ save: app.fresh ? null : app.game.save() }));
+  app.ui = new UI($('ui'), {
+    game: () => app.game, act: (n, ...a) => app.act(n, ...a), tool: app.tool, area: () => app.area, focus: (x, y, id) => app.focus(x, y, id), audio: app.audio, saveNow: () => app.save(true), settings: app.settings, firstRun: fresh,
+    setSetting(k, v) { app.settings[k] = v; store.set(SKEY, JSON.stringify(app.settings)); if (k === 'volume') app.audio.setVolume(v); if (k === 'music') app.audio.setMusic(v); if (k === 'sideways') setForce(v === true); },
+    newGame(o) { app.start(new Game({ seed: (Math.random() * 1e9) | 0, name: (o && o.name) || 'Short Final', icao: (o && o.icao) || 'CYSF', region: o && o.region, starter: true })); app.fresh = false; app.save(); },
+    started() { app.fresh = false; app.save(); }, exportSave: () => app.exportSave(), importSave: t => app.importSave(t),
+    aircraftIcon: (type, w, h, c1, c2) => { const L = Object.values(AIRLINES).find(a => a.types.includes(type)) || SPECIAL_OPERATORS[type] || {}; return app.renderer.atlas.icon(type + '@2', w, h, c1 || L.c1, c2 || L.c2); },
+    itemIcon: (id, w, h) => { const it = ITEMS[id], n = it && (it.cat === 'stands' ? `g_${id}_r1` : it.tool === 'place' ? id + (it.rots > 1 ? '_r1' : '_r0') : { taxi: 'g_taxi_5', road: 'g_road_15', apron: 'g_apron_0', runway: 'g_rwy_0_n09', trees: 's_3' }[id]); return n ? app.renderer.atlas.icon(n, w, h) : null; },
+  });
+  app.renderer.onThunder = () => setTimeout(() => app.audio.play('thunder'), 700);
+  app.area = new Area(app, $('area')); app.start(game, true); bindInput(app, cv); $('load').remove(); document.body.classList.add('on');
+  let last = performance.now(), slow = 1, frames = 0, touched = last; for (const e of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'wheel', 'keydown', 'resize', 'orientationchange']) addEventListener(e, () => { touched = performance.now(); }, { capture: true, passive: true });
+  // How many pictures a second are worth the battery: all of them under a finger, half while watching, a few when nothing moves.
+  app.pace = now => {
+    if (now - touched < 1100 || app.fling || app.area && app.area.fling || app.ping) return 60; const st = app.game.state, w = st.weather.kind, u = app.ui; if (st.speed || u.board && u.board.el.isConnected) return 30; return !app.area.on && (w === 'rain' || w === 'snow' || w === 'storm') ? 20 : 8;
+  };
+  const loop = now => {
+    requestAnimationFrame(loop); if (document.hidden) return; const fps = app.pace(now), real = (now - last) / 1000; if (real < 1 / fps - .004) return; last = now; const dt = Math.min(real, .1);
+    try { app.step(dt); } catch (e) { app.errs = (app.errs || 0) + 1; if (app.errs < 5) console.error(e); }
+    if (fps === 30 && ++frames > 60 && real < .5) { slow = slow * .97 + real * 30 * .03; if (slow > 1.4 && app.renderer.q > .35 && frames > 240) { // it cannot even manage thirty
+      app.renderer.q *= .7; if (app.renderer.q < .5) app.renderer.dprCap = Math.max(1.5, app.renderer.dprCap - .5); slow = 1; frames = 60; } }
+  };
+  requestAnimationFrame(loop); setInterval(() => app.save(), 20000); addEventListener('visibilitychange', () => { if (document.hidden) app.save(); }); addEventListener('pagehide', () => app.save()); cloud();
+}
+
+// The whole airport as one line of text, to carry it to another browser or a fresh Home Screen icon.
+const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); }, pipe = async (u, S) => new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(S)).arrayBuffer());
+app.exportSave = async function () { const s = new TextEncoder().encode(JSON.stringify(this.game.save())); try { return 'SF1.' + b64(await pipe(s, new CompressionStream('deflate-raw'))); } catch (e) { return 'SF0.' + b64(s); } };
+app.importSave = async function (text) {
+  try {
+    const m = /SF([01])\.([A-Za-z0-9+/=\s]+)/.exec(String(text || '')); if (!m) return { ok: false, reason: 'That is not an airport code. It starts with SF1.' }; let u = Uint8Array.from(atob(m[2].replace(/\s/g, '')), c => c.charCodeAt(0)); if (m[1] === '1') u = await pipe(u, new DecompressionStream('deflate-raw'));
+    const g = Game.load(JSON.parse(new TextDecoder().decode(u))); this.fresh = false; this.start(g); this.ui.closeWelcome && this.ui.closeWelcome(); this.save(true); return { ok: true };
+  } catch (e) { console.warn('code not readable', e); return { ok: false, reason: 'The code is damaged or cut short. Copy it again, all of it.' }; }
+};
+
+app.start = function (game, first) {
+  if (this.area) { this.area.close(); this.area.sel = 0; this.area.cam.set = 0; this.area.paths.clear(); this.area.own.clear(); this.area.seen.clear(); } this.game = game; this.follow = 0; const R = this.renderer, st = game.state; R.rev = -1; R.parts = []; R.overlay.sel = R.overlay.selId = null; this.tool.select(null); R.resize();
+  let x = 48, y = 56, n = 0; const t = [0, 0]; for (const id in st.objects) { const o = st.objects[id]; t[0] += o.x + o.w / 2; t[1] += o.y + o.h / 2; n++; } if (n) { x = t[0] / n; y = t[1] / n; }
+  R.cam.s = R.view.dpr * (view.mode === 'desk' ? .7 : .46); R.centre(x, y); this.pops = [];
+  if (first) try { const v = JSON.parse(store.get(VKEY) || 'null'); if (v && v.seed === st.seed && isFinite(v.x + v.y + v.z)) { R.cam.x = v.x; R.cam.y = v.y; R.zoomAt(R.view.w / R.view.dpr / 2, R.view.h / R.view.dpr / 2, v.z * R.view.dpr / R.cam.s); } } catch (e) {} // come back to the same view
+};
+app.step = function (dt) {
+  const g = this.game, R = this.renderer, st = g.state, k = this.keys || {}; g.tick(dt);
+  for (const e of g.events.splice(0)) this.event(e);
+  const v = 620 * dt * R.view.dpr / R.cam.s, ax = (k.d || k.arrowright ? 1 : 0) - (k.a || k.arrowleft ? 1 : 0), ay = (k.s || k.arrowdown ? 1 : 0) - (k.w || k.arrowup ? 1 : 0); if (ax || ay) { R.cam.x += ax * v; R.cam.y += ay * v; R.bound(); this.unfollow(); }
+  if (this.fling) { const f = this.fling; R.cam.x -= f[0] * dt * R.view.dpr / R.cam.s; R.cam.y -= f[1] * dt * R.view.dpr / R.cam.s; f[0] *= Math.exp(-dt * 5); f[1] *= Math.exp(-dt * 5); if (Math.hypot(...f) < 12) this.fling = null; R.bound(); }
+  const O = R.overlay, sid = this.follow || O.selId, a = sid && st.aircraft.find(q => q.id === sid);
+  if (a && a.visible !== false && a.x !== undefined) { O.sel = { x: a.x, y: a.y, r: AIRCRAFT[a.type].len / 36 + .25 }; if (this.follow) { const tx = (a.x - a.y) * 48, ty = (a.x + a.y) * 24 - a.z * 58.79 + (view.mode === 'phone' ? 70 * R.view.dpr / R.cam.s : 0), q = 1 - Math.exp(-dt * 5); R.cam.x += (tx - R.cam.x) * q; R.cam.y += (ty - R.cam.y) * q; R.bound(); } } else { O.sel = null; if (sid) { this.follow = 0; O.selId = null; } }
+  if (this.ping) { this.ping.t -= dt; if (this.ping.t <= 0) this.ping = null; else O.sel = { x: this.ping.x, y: this.ping.y, r: .6 + (this.ping.t % .8) }; }
+  if (this.tool.p && (this.rt = (this.rt || 0) + dt) > (this.tool.armed ? .12 : .5)) { this.rt = 0; this.tool.refresh(); } // a busy runway clears, cash comes in: the verdict must follow
+  this.area.frame(dt); if (!this.area.on) { R.frame(g, dt); this.labels(dt); } this.ui.frame(dt);
+  { const [x, y] = this.middle(), z = R.cam.s / R.view.dpr; this.audio.setListener(x, y, z, dt); this.audio.engineUpdate(st.aircraft, st.speed); this.at = (this.at || 0) + dt; if (this.at > .25) { this.at = 0; this.audio.setCrowd(this.indoors(x, y, z)); } }
+};
+// How much of a terminal you can hear: tap one and you are inside, or lean in close to it.
+app.indoors = function (x, y, z) {
+  const g = this.game, st = g.state; let v = 0; if (this.tapped && !this.ui.wins.get('inspect')) this.tapped = 0; const o = st.objects[this.tapped], I = o && ITEMS[o.type]; if (I && (I.terminal || I.concourse || o.type === 'fbo')) v = .85;
+  if (z > .8) for (const id in st.objects) { const q = st.objects[id], J = ITEMS[q.type]; if (!J || !(J.terminal || J.concourse || q.type === 'fbo')) continue; const dx = Math.max(q.x - x, 0, x - q.x - q.w), dy = Math.max(q.y - y, 0, y - q.y - q.h); v = Math.max(v, Math.min(1, (z - .8) / .9) * Math.max(0, 1 - Math.hypot(dx, dy) / 3.2) * (q.type === 'fbo' ? .5 : .8)); }
+  const h = st.time % 1440 / 60; return v * (h < 5 || h > 23.3 ? .35 : 1) * (.6 + .4 * Math.min(1, (g._crowd || 0) * 1.4));
+};
+app.event = function (e) {
+  const R = this.renderer; if (e.type === 'touchdown' && e.x !== undefined) { R.puff(e.x, e.y, 0, 14); } else if (e.type === 'cash' && e.x !== undefined) this.pop(e);
+  try { this.ui.onEvent(e); } catch (er) { console.error(er); } if (e.type === 'levelup') this.save();
+};
+// floating money labels and stand codes, a small fixed pool of DOM nodes
+app.pop = function (e) { const [x, y] = this.renderer.toScreen(e.x, e.y); if (x < 0 || y < 0 || x > view.W || y > view.H || this.pops.length > 7) return; const n = Math.round(e.amount); if (Math.abs(n) < 1) return; this.pops.push({ x: e.x, y: e.y, t: 0, s: (n < 0 ? '-$' : '+$') + Math.abs(n).toLocaleString('en-CA'), bad: n < 0 }); };
+app.labels = function (dt) {
+  const L = $('labels'), R = this.renderer, st = this.game.state; if (!this.pool) { this.pool = []; for (let i = 0; i < 56; i++) { const d = document.createElement('div'); L.append(d); this.pool.push({ d, s: '', c: '', on: false, tr: '' }); } }
+  let i = 0; const W = view.W, H = view.H, set = (s, c, x, y, o = 1, edge = '') => { if (i >= this.pool.length) return; const p = this.pool[i++]; if (p.s !== s) p.d.textContent = p.s = s; if (p.c !== c) p.d.className = p.c = c; const tr = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-50%)`; if (p.tr !== tr) p.d.style.transform = p.tr = tr; if (p.o !== o) p.d.style.opacity = p.o = o; if (p.e !== edge) p.d.style.borderLeftColor = p.e = edge; if (!p.on) { p.d.style.display = 'block'; p.on = true; } };
+  for (let j = this.pops.length - 1; j >= 0; j--) { const p = this.pops[j]; p.t += dt; if (p.t > 1.7) { this.pops.splice(j, 1); continue; } const [x, y] = R.toScreen(p.x, p.y, .5); set(p.s, p.bad ? 'pop bad' : 'pop', x, y - p.t * 26, p.t > 1.2 ? (1.7 - p.t) * 2 : 1); }
+  if (this.settings.labels && R.cam.s / R.view.dpr > .42) for (const id in st.objects) { const o = st.objects[id]; if (!o.code || (o.size === 'S' && R.cam.s / R.view.dpr < .8)) continue; const m = centreOf(o), [x, y] = R.toScreen(m[0], m[1]); if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue; if (o.aircraft) continue; set(o.code, o.linked === false ? 'code off' : 'code', x, y); }
+  const tags = []; if (this.settings.labels) for (const a of st.aircraft) { if (a.visible === false || a.x === undefined) continue; if (!(a.id === R.overlay.selId || a.id === this.follow || (a.hold && a.z < .1 && a.phase !== 'turnaround'))) continue; const [x, y0] = R.toScreen(a.x, a.y, a.z + .55); if (x < -20 || y0 < -20 || x > W + 20 || y0 > H + 20) continue; let y = y0 - 14; for (let k = 0; k < 4; k++) { const hit = tags.find(q => Math.abs(q[0] - x) < 50 && Math.abs(q[1] - y) < 25); if (!hit) break; y = hit[1] - 26; } tags.push([x, y]); const n = a.flight || a.reg; set(n + '\n' + (ICAO[a.type] || a.type.toUpperCase()), a.id === R.overlay.selId || a.id === this.follow ? 'tag on' : 'tag', x, y, 1, a.c1 || '#c9ccd2'); }
+  for (; i < this.pool.length; i++) { const p = this.pool[i]; if (p.on) { p.d.style.display = 'none'; p.on = false; } }
+};
+// ---- saving: this browser first, then the viewer's private row in the page's database when there is one
+app.save = function (loud) { if (!this.game || this.fresh) return false; let s; try { const o = this.game.save(); if (this.ui && this.ui.held) o.held = this.ui.held; s = JSON.stringify(o); } catch (e) { console.error(e); return false; } const ok = store.set(KEY, s) || !!app.row; store.set(KEY + '.at', String(Date.now())); { const c = this.renderer.cam; store.set(VKEY, JSON.stringify({ seed: this.game.state.seed, x: c.x, y: c.y, z: c.s / this.renderer.view.dpr })); } if (app.row && (loud || Date.now() - (app.rowAt || 0) > 120000)) { app.rowAt = Date.now(); if (!app.rowBusy) { app.rowBusy = true; app.row.set({ save: s, day: Math.floor(this.game.state.time), at: Date.now() }).catch(() => {}).finally(() => { app.rowBusy = false; }); } } return ok; };
+async function cloud() {
+  try {
+    if (!window.claude || !window.claude.use) return; const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]); if (!db || !user) return; const id = await user.id(); if (!id) return;
+    const row = db.doc('data/users/' + id + '/save'), snap = await row.get(); const d = snap.exists ? snap.data() : null;
+    const newer = d && d.save && !app.fresh && !app.dirty && d.at > app.bootAt + 5000 && performance.now() < 90000;   // played later on another device
+    if (d && d.save && (app.fresh && app.game.state.time < 480 || newer)) { const g = Game.load(JSON.parse(d.save)); app.fresh = false; app.start(g); app.ui.closeWelcome && app.ui.closeWelcome(); app.ui.toast('Welcome back. Your saved airport is loaded.', 'good'); store.set(KEY, d.save); }
+    if (!snap.metadata || !snap.metadata.fromCache) app.row = row;
+  } catch (e) { /* saving in this browser still works */ }
+}
+boot();
