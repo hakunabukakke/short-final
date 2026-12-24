@@ -198,6 +198,7 @@ export class Renderer {
     for (let x = 0; x < N; x++) { this.put(g, 'edge_y_' + hash(x, 7) % 3, x, N - 1, 0, null, null, 2, 0); this.put(g, 'edge_x_' + hash(x, 9) % 3, N - 1, x, 0, null, null, 2, 0); }
     const rws = Object.values(st.objects).filter(o => o.type === 'runway').sort((a, b) => a.len - b.len || b.id - a.id); this.rws = rws; for (const o of rws) this.addRunway(o, g, this.under(o)); // where two cross, the longest one keeps its paint
     for (const id in st.objects) if (st.objects[id].type !== 'runway') this.addObject(st, st.objects[id]);
+    for (const L of game._links || []) this.addLink(st, L, this.stat, this.gshadow);
     this.pools(st, road);
     for (const [x, y] of pv.lights) this.glow(L, x, y, 0.03, 5, [70, 120, 255], .85);
     for (const [x, y, q] of pv.mid) this.glow(L, x, y, .03, 5, q ? [255, 190, 50] : [50, 255, 130], .85);
@@ -217,6 +218,8 @@ export class Renderer {
   }
   // the two colours of a building: what the player chose, else what it came in
   tins(o) { const m = this.atlas.meta[o.type], T = m && m.paint, c = o.c || ['', '']; return T ? [this.col(c[0] || T[0]), this.col(c[1] || T[1])] : [null, null]; }
+  // the piece of building in the corner between a straight wing and one at an angle, in the colours of the wing it goes with
+  addLink(st, L, S, sh, tint = 0) { const o = [L.a, L.b].map(i => st.objects[i]).find(o => o && (L.m === 'link' ? o.type === 'concourse' : /_s$/.test(o.type))), n = L.m + '_r' + L.k, [t1, t2] = this.tins({ type: L.m, c: o && o.c }); this.put(S, n, L.x, L.y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', L.x, L.y, 0); }
   addObject(st, o, g = this.ground, S = this.stat, sh = this.gshadow, tint = 0) {
     if (o.type === 'runway') return this.addRunway(o, g);
     if (isDiag(o)) { const I = ITEMS[o.type]; if (!I) return; if (I.cat === 'stands') { if (g) this.turnedGround(o, g); return; } const [x, y] = centreOf(o), n = o.type + '_r' + o.rot, [t1, t2] = this.tins(o); this.put(S, n, x, y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', x, y, 0); return; }
@@ -471,7 +474,7 @@ export class Renderer {
       if ((o.type === 'tower' || o.type === 'tower_l') && t % 2 < .25) this.glow(GL, o.x + o.w / 2, o.y + o.h / 2, o.type === 'tower' ? 1.95 : 3.5, 10, [255, 50, 40], .9 * (.35 + .65 * nt), 0, 0, 2);
     }
     if (this.overlay.doomed) for (const id of this.overlay.doomed) { const o = st.objects[id], it = o && ITEMS[o.type]; if (it && it.tool === 'place' && it.cat !== 'stands') this.addObject(st, o, null, this.ghostB, null, 2); }
-    const gh = this.overlay.ghost; if (gh) { const it = ITEMS[gh.type], tn = gh.ok ? 1 : 2; if (it && it.cat === 'stands' && isDiag(gh)) this.turnedGround(gh, this.ghostG); else if (it && it.cat === 'stands') this.put(this.ghostG, spot(gh), gh.x, gh.y, 0, null, null, 1, 0); else if (it && it.tool === 'place') this.addObject(st, gh, null, this.ghostB, null, tn); }
+    const gh = this.overlay.ghost; if (gh) { const it = ITEMS[gh.type], tn = gh.ok ? 1 : 2; if (it && it.cat === 'stands' && isDiag(gh)) this.turnedGround(gh, this.ghostG); else if (it && it.cat === 'stands') this.put(this.ghostG, spot(gh), gh.x, gh.y, 0, null, null, 1, 0); else if (it && it.tool === 'place') { this.addObject(st, gh, null, this.ghostB, null, tn); if (gh.link) this.addLink(st, gh.link, this.ghostB, null, tn); } }
     this.particles(st, dt);
   }
 

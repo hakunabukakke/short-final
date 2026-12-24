@@ -2,7 +2,7 @@
 import { N, BORDER, PARCEL, G, DIR, ITEMS, LOOK, LOOK_ON, LEVELS, RWY_UPGRADES, UPGRADES, rwyFt } from '../config.js';
 import { idx, inMap, clamp, money } from './util.js';
 import { graphOf, standEntry, standLinked } from './graph.js';
-import { setTail, AXIS, D8, UNIT, tilesOf, diagTiles, rwLat, rwOrg, rwPoint, rwAlong, isDiag, face8, sizeD, boxD, quartersD, insideD, centreOf, frameOf, ringD, sharesWall } from './geom.js';
+import { setTail, AXIS, D8, UNIT, tilesOf, diagTiles, rwLat, rwOrg, rwPoint, rwAlong, isDiag, face8, sizeD, boxD, quartersD, insideD, centreOf, frameOf, ringD, sharesWall, cornerGap, gapStyles, gapTiles } from './geom.js';
 import { nameTaxiways } from './signs.js';
 import { build$ } from './economy.js';
 import { findCrossings, mayCross } from './cross.js';
@@ -28,6 +28,20 @@ export function touching(o, rot) {
 // Quarters of tiles covered by buildings that are turned 45 degrees, per game state: tile -> mask. skip: leave one building out.
 const TAKEN = new WeakMap(), takenOf = st => TAKEN.get(st) || new Map();
 function takeQuarters(st, skip) { const m = new Map(); for (const id in st.objects) { const o = st.objects[id]; if (isDiag(o) && o.id !== skip) for (const [x, y, q] of quartersD(o)) if (inMap(x, y)) m.set(idx(x, y), (m.get(idx(x, y)) || 0) | q); } TAKEN.set(st, m); return m; }
+// Straight and angled wings that share a corner are joined there, as long as nothing else stands in the wedge between them.
+let MV = 0; // the one that is being moved: where it stands now does not count
+const wings = (g, o) => [...(g._byKind.term || []), ...(g._byKind.concourse || [])].filter(p => p !== o && p.id !== o.id && p.id !== MV);
+function linkOf(st, o, p) {
+  const C = cornerGap(o, p); if (!C) return null; style: for (const L of gapStyles(o, p, C)) {
+    const l = gapTiles(L); for (const [x, y] of l) { if (!inMap(x, y)) continue style; const t = idx(x, y), v = st.ground[t], w = st.occ[t]; if (v !== G.GRASS && v !== G.FIELD && v !== G.APRON && !(w && (w === o.id || w === p.id))) continue style; }
+    for (const id in st.objects) { const q = st.objects[id]; if (q === p || q.id === o.id || q.id === MV || !isDiag(q) || q.x > L.x + 4 || q.y > L.y + 4 || q.x + q.w < L.x - 4 || q.y + q.h < L.y - 4) continue; for (let r = .5; r < L.r; r += .45) for (const t of [.12, .5, .88]) { const a = (L.k + t) * Math.PI / 4; if (insideD(q, L.x + Math.cos(a) * r, L.y + Math.sin(a) * r)) continue style; } }
+    return { ...L, a: o.id || 0, b: p.id, tiles: l };
+  } return null;
+}
+function findLinks(g) {
+  const st = g.state, W = [...(g._byKind.term || []), ...(g._byKind.concourse || [])], T = TAKEN.get(st); g._links = []; for (let i = 0; i < W.length; i++) for (let j = i + 1; j < W.length; j++) { const L = linkOf(st, W[i], W[j]); if (L) g._links.push(L); }
+  for (const L of g._links) for (const [x, y] of L.tiles) { L.q ||= new Map(); const t = idx(x, y); if (st.scen[t]) st.scen[t] = 0; let m = 0; for (let r = .1; r < L.r; r += .15) for (let u = .05; u < 1; u += .1) { const a = (L.k + u) * Math.PI / 4, px = L.x + Math.cos(a) * r, py = L.y + Math.sin(a) * r; if (Math.floor(px) === x && Math.floor(py) === y) m |= 1 << ((px + py > x + y + 1 ? 1 : 0) + (py - px > y - x ? 2 : 0)); } L.q.set(t, m); T.set(t, (T.get(t) || 0) | m); }
+}
 export const normRot = (I, rot) => { rot = int(rot) || 0; const n = I.rots || 1; if (I.diag && rot > 3 && rot < 8) return 4 + (rot - 4) % n; return (rot % n + n) % n; };
 
 // ---- derived state -----------------------------------------------------------------------------
@@ -46,10 +60,11 @@ export function refresh(g) {
     else if (I.spaces || o.type === 'hotel' || o.type === 'fbo') { const f = touching(o, -1); if (!joined(f)) { o.ok = false; o.issue = any(f) ? 'No road to the highway' : 'Must touch a road'; } }
     else if (I.concourse) { o.ok = false; o.issue = 'Must touch a working terminal'; }
   }
-  const cq = (K.term || []).filter(o => o.ok); for (let i = 0; i < cq.length; i++) for (const o of K.concourse || []) if (!o.ok && isDiag(o) && isDiag(cq[i]) && sharesWall(o, cq[i])) { o.ok = true; o.issue = null; cq.push(o); } else {} for (let i = 0; i < cq.length; i++) for (const t of touching(cq[i], -1)) { const o = objects[occ[t]]; if (o && ITEMS[o.type] && ITEMS[o.type].concourse && !o.ok) { o.ok = true; o.issue = null; cq.push(o); } }
+  findLinks(g); const cq = (K.term || []).filter(o => o.ok), take = o => { if (o && !o.ok && ITEMS[o.type] && ITEMS[o.type].concourse) { o.ok = true; o.issue = null; cq.push(o); } };
+  for (let i = 0; i < cq.length; i++) { const c = cq[i]; for (const L of g._links) if (L.a === c.id) take(objects[L.b]); else if (L.b === c.id) take(objects[L.a]); if (isDiag(c)) for (const o of K.concourse || []) if (isDiag(o) && sharesWall(o, c)) take(o); for (const t of touching(c, -1)) take(objects[occ[t]]); }
   for (const s of g._stands) { setTail(s, t => ground[t] === G.TAXI, N); s.gate = isGate(st, s, s.kind); s.linked = standLinked(g, s); if (s.kind === 'cargo') { s.ok = !!K.warehouse; s.issue = s.ok ? null : 'Needs a cargo warehouse on the field'; } }
   findCrossings(g); nameRunways(g._rws); codeStands(g); try { nameTaxiways(g); } catch (e) { console.warn('signs', e); g._signs = []; }
-  const sec = 1 + .2 * (st.upgrades.security || 0); let cap = 0; for (const o of K.term || []) if (o.ok) cap += ITEMS[o.type].cap; for (const o of K.concourse || []) if (o.ok) cap += ITEMS.concourse.cap; g._termCap = Math.round(cap * sec);
+  const sec = 1 + .2 * (st.upgrades.security || 0); let cap = 0; for (const o of K.term || []) if (o.ok) cap += ITEMS[o.type].cap; for (const o of K.concourse || []) if (o.ok) cap += ITEMS[o.type].cap; g._termCap = Math.round(cap * sec);
   g._spaces = 0; for (const o of K.lot || []) if (o.ok) g._spaces += ITEMS[o.type].spaces; const nt = (K.tower || []).length, nl = (K.tower_l || []).length; g._towers = nt + nl * 2; g._moveCap = 2 + (nt ? 9 + (nt - 1) * 4 : 0) + nl * 14;
   st.fuel.cap = (K.fuel || []).length * ITEMS.fuel.tonnes; if (st.fuel.tonnes > st.fuel.cap) st.fuel.tonnes = st.fuel.cap;
   let tx = 0, rd = 0, ap = 0, tr = 0, lt = 0, fl = 0; for (let i = 0; i < N * N; i++) { const v = ground[i], lk = st.look[i]; if (lk) { if (LOOK_ON[lk] !== v || st.occ[i] || lk > 3 && st.scen[i]) st.look[i] = 0; else if (lk === 1) lt++; else if (lk === 4) fl++; } if (v === G.TAXI) tx++; else if (v === G.ROAD) rd++; else if (v === G.APRON) ap++; if (st.scen[i] >= 1 && st.scen[i] <= 12 && ownedAt(st, i % N, (i / N) | 0)) tr++; }
@@ -158,7 +173,7 @@ function planTurned(g, item, I, x, y, rot, free) {
   const [A, B] = sizeD(item, rot), ac = x + y + 1, bc = y - x, k = rot & 3; let best = null, bs = 1e9;
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
     const o = boxD(item, rot, Math.round(ac - A / 2) + i, Math.round(bc - B / 2) + j); if (I.size) { const ea = k === 0 ? o.da - 1 : k === 2 ? o.da + A + 1 : o.da + A / 2, eb = k === 1 ? o.db - 1 : k === 3 ? o.db + B + 1 : o.db + B / 2; if ((ea - 1 - eb) & 1) continue; }
-    const r = turnedAt(g, item, I, o, free), d = Math.hypot(o.da + A / 2 - ac, o.db + B / 2 - bc), s = d - (r.ok ? 3 : 0) - (r.preview.connects ? 1.2 : 0) - (r.preview.gate ? 1.2 : 0) - (r.preview.flush ? .8 : 0); if (s < bs - 1e-9) { bs = s; best = r; }
+    const r = turnedAt(g, item, I, o, free), d = Math.hypot(o.da + A / 2 - ac, o.db + B / 2 - bc), s = d - (r.ok ? 3 : 0) - (r.preview.connects ? 1.2 : 0) - (r.preview.gate ? 1.2 : 0) - (r.preview.flush ? .8 : 0) - (r.preview.link ? .9 : 0) - (r.preview.line ? .5 : 0); if (s < bs - 1e-9) { bs = s; best = r; }
   } return best;
 }
 function turnedAt(g, item, I, o, free) {
@@ -170,18 +185,20 @@ function turnedAt(g, item, I, o, free) {
   }
   let reason = sum(tiles); const preview = {}, wall = p => p && isDiag(p) && sharesWall(o, p);
   if (I.size) { setTail(o, t => st.ground[t] === G.TAXI, N); const e = standEntry(o); preview.gate = isGate(st, o, I.kind); preview.connects = e >= 0 && st.ground[e] === G.TAXI && !!graphOf(g).hasRw[graphOf(g).comp[e]]; preview.entry = e >= 0 ? { x: e % N, y: Math.floor(e / N) } : null; preview.flush = g._stands.some(s => wall(s) && s.rot === o.rot && (o.rot & 1 ? s.db === o.db : s.da === o.da)); }
-  else if (I.terminal) { preview.connects = touching(o, o.rot).some(t => isRoad(st.ground[t])); preview.flush = [...(g._byKind.concourse || []), ...g._stands].some(wall); }
-  else if (I.concourse) { const L = [...(g._byKind.term || []), ...(g._byKind.concourse || [])]; preview.flush = L.some(wall); preview.connects = preview.flush || touching(o, -1).some(t => { const p = st.objects[st.occ[t]], J = p && ITEMS[p.type]; return J && (J.terminal || J.concourse); }); if (!reason && !preview.connects) reason = 'A concourse must touch a terminal or another concourse'; }
+  if (I.terminal || I.concourse) for (const p of wings(g, o)) { const L = linkOf(st, o, p); if (L) { preview.link = L; break; } }
+  if (I.size) ; else if (I.terminal) { preview.connects = touching(o, o.rot).some(t => isRoad(st.ground[t])); preview.flush = [...(g._byKind.concourse || []), ...g._stands].some(wall); }
+  else if (I.concourse) { const L = [...(g._byKind.term || []), ...(g._byKind.concourse || [])]; preview.flush = L.some(wall); preview.line = L.some(p => wall(p) && (p.db === o.db && p.dB === o.dB || p.da === o.da && p.dA === o.dA)); preview.connects = preview.flush || !!preview.link || touching(o, -1).some(t => { const p = st.objects[st.occ[t]], J = p && ITEMS[p.type]; return J && (J.terminal || J.concourse); }); if (!reason && !preview.connects) reason = 'A concourse must touch a terminal or another concourse'; }
   return { ok: !reason, reason, cost, tiles: strip(tiles), x: o.x, y: o.y, w: o.w, h: o.h, da: o.da, db: o.db, dA: o.dA, dB: o.dB, preview, put, clr, count: 1 };
 }
 function planPlace(g, item, I, x, y, rot, free) {
   const st = g.state, w = rot & 1 ? I.h : I.w, h = rot & 1 ? I.w : I.h, x0 = x - Math.floor(w / 2), y0 = y - Math.floor(h / 2), tiles = [], put = []; let cost = I.cost;
   for (let b = y0; b < y0 + h; b++) for (let a = x0; a < x0 + w; a++) { const why = freeTile(st, a, b, free); tiles.push({ x: a, y: b, ok: !why, why }); if (!why) { put.push(idx(a, b)); cost += clearCost(st.scen[idx(a, b)]); } }
   if (!free) { const C = graphOf(g).corner; if (C.size) for (const t of tiles) if (t.ok && C.has(idx(t.x, t.y))) { t.ok = false; t.why = 'Too close to a diagonal taxiway'; } }
-  let reason = sum(tiles); const o = { x: x0, y: y0, w, h, rot, size: I.size, kind: I.kind }, preview = {};
+  let reason = sum(tiles); const o = { type: item, x: x0, y: y0, w, h, rot, size: I.size, kind: I.kind }, preview = {};
   if (I.size) { setTail(o, t => st.ground[t] === G.TAXI, N); const e = standEntry(o); preview.gate = isGate(st, o, I.kind); preview.connects = e >= 0 && st.ground[e] === G.TAXI && !!graphOf(g).hasRw[graphOf(g).comp[e]]; preview.entry = e >= 0 ? { x: e % N, y: Math.floor(e / N) } : null; }
   else if (I.terminal) preview.connects = touching(o, rot).some(t => isRoad(st.ground[t])); else if (I.spaces || item === 'hotel' || item === 'fbo') preview.connects = touching(o, -1).some(t => isRoad(st.ground[t]));
-  else if (I.concourse) { preview.connects = touching(o, -1).some(t => { const q = st.objects[st.occ[t]], J = q && ITEMS[q.type]; return J && (J.terminal || J.concourse); }); if (!reason && !preview.connects) reason = 'A concourse must touch a terminal or another concourse'; }
+  if (I.terminal || I.concourse) for (const p of wings(g, o)) { const L = linkOf(st, o, p); if (L) { preview.link = L; break; } }
+  if (I.concourse) { preview.connects = !!preview.link || touching(o, -1).some(t => { const q = st.objects[st.occ[t]], J = q && ITEMS[q.type]; return J && (J.terminal || J.concourse); }); if (!reason && !preview.connects) reason = 'A concourse must touch a terminal or another concourse'; }
   return { ok: !reason, reason, cost, tiles: strip(tiles), x: x0, y: y0, w, h, preview, put, count: 1 };
 }
 function newId(g) { const x = g.x; do { x.nid = x.nid >= 65000 ? 1 : x.nid + 1; } while (g.state.objects[x.nid]); return x.nid; }
@@ -264,7 +281,7 @@ export const MOVE_SHARE = .3;
 export const moveCost = type => Math.max(500, Math.round(ITEMS[type].cost * MOVE_SHARE / 500) * 500);
 export function canMove(g, id, x, y, rot) {
   const st = g.state, o = st.objects[id], I = o && ITEMS[o.type]; if (!o || !I || I.tool !== 'place') return no(o ? 'Runways cannot be moved' : 'It is no longer there'); x = int(x); y = int(y); if (x !== x || y !== y || !inMap(x, y)) return no('Off the map'); rot = normRot(I, rot);
-  const own = tilesOf(o).map(([a, b]) => idx(a, b)), was = own.map(t => st.ground[t]); for (const t of own) { st.ground[t] = G.GRASS; st.occ[t] = 0; } const back = takenOf(st); takeQuarters(st, o.id); let r; try { r = rot > 3 ? planTurned(g, o.type, I, x, y, rot, false) : planPlace(g, o.type, I, x, y, rot, false); } finally { TAKEN.set(st, back); own.forEach((t, i) => { st.ground[t] = was[i]; st.occ[t] = o.id; }); }
+  const own = tilesOf(o).map(([a, b]) => idx(a, b)), was = own.map(t => st.ground[t]); for (const t of own) { st.ground[t] = G.GRASS; st.occ[t] = 0; } const back = takenOf(st), m = takeQuarters(st, o.id); for (const L of g._links || []) if (L.a !== o.id && L.b !== o.id) for (const [t, q] of L.q) m.set(t, (m.get(t) || 0) | q); MV = o.id; let r; try { r = rot > 3 ? planTurned(g, o.type, I, x, y, rot, false) : planPlace(g, o.type, I, x, y, rot, false); } finally { MV = 0; TAKEN.set(st, back); own.forEach((t, i) => { st.ground[t] = was[i]; st.occ[t] = o.id; }); }
   r.item = o.type; r.rot = rot; r.cost = r.cost - I.cost + moveCost(o.type); r.moving = o.id; const u = objBusy(g, o);
   if (u) { r.busy = r.ok && st.cash >= r.cost; r.ok = false; r.reason = (o.code ? 'Stand ' + o.code : I.name) + ': ' + u; } else if (r.ok && r.x === o.x && r.y === o.y && rot === (o.rot || 0) && (rot < 4 || r.da === o.da && r.db === o.db)) { r.ok = false; r.reason = 'Drag it to its new place'; r.same = true; } else if (r.ok && st.cash < r.cost) { r.ok = false; r.poor = true; r.reason = 'Not enough cash: moving it costs ' + money(r.cost); } return r;
 }

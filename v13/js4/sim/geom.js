@@ -42,7 +42,7 @@ export function tilesOf(o) {
 // (0.707 of a tile). A line runs through the middle of tiles, so an edge can cut a tile in half: each tile counts as four quarters,
 // bit (da > 0) + 2 * (db > 0). An object owns the tiles whose middle lies in [da, da + dA) x [db, db + dB).
 export const UNIT = Math.SQRT1_2;
-export const SIZED = { stand_s: [2, 2], stand_m: [4, 4], stand_l: [8, 8], cargo_m: [4, 4], ramp_m: [4, 4], cargo_l: [8, 8], term_s: [4, 4], term_m: [7, 4], term_l: [10, 7], concourse: [4, 3] };   // depth along the way it faces, width
+export const SIZED = { stand_s: [2, 2], stand_m: [4, 4], stand_l: [8, 8], cargo_m: [4, 4], ramp_m: [4, 4], cargo_l: [8, 8], term_s: [4, 4], term_m: [7, 4], term_l: [10, 7], concourse: [4, 3], concourse_s: [4, 3] };   // depth along the way it faces, width
 export const isDiag = o => o.rot > 3;
 export const face8 = rot => rot > 3 ? (rot - 4) * 2 + 1 : rot * 2;
 export const ROT_STEPS = { 4: [0, 4, 1, 5, 2, 6, 3, 7], 2: [0, 4, 1, 5] };
@@ -76,6 +76,25 @@ export function ringD(o, rot) {
 }
 // do two turned buildings share a stretch of wall?
 export function sharesWall(p, q) { const ov = (a, A, b, B) => Math.min(a + A, b + B) - Math.max(a, b), u = ov(p.da, p.dA, q.da, q.dA), v = ov(p.db, p.dB, q.db, q.dB); return u === 0 && v > 0 || v === 0 && u > 0; }
+// A straight building and one at 45 degrees that share a corner leave a wedge between their walls. Where that is, and which eighth of the compass it
+// fills (k: from k * 45 to k * 45 + 45 degrees, clockwise from east on the map), else null. Its walls are two tiles long.
+export function cornerGap(p, q) {
+  if (isDiag(p) === isDiag(q)) return null; const A = cornersOf(p), B = cornersOf(q), dir = (P, i, j) => Math.round(Math.atan2(P[j][1] - P[i][1], P[j][0] - P[i][0]) / (Math.PI / 4)) & 7, long = (P, i, j) => Math.hypot(P[j][1] - P[i][1], P[j][0] - P[i][0]) > 1.99;
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { if (Math.hypot(A[i][0] - B[j][0], A[i][1] - B[j][1]) > .01) continue; // corners run clockwise, so each one fills the two eighths from the next corner's side on
+    const a = dir(A, i, (i + 1) & 3), b = dir(B, j, (j + 1) & 3); for (const [x, X, xi, y, Y, yi] of [[a, A, i, b, B, j], [b, B, j, a, A, i]]) if (((x + 3) & 7) === y) return long(X, xi, (xi + 3) & 3) && long(Y, yi, (yi + 1) & 3) ? { x: A[i][0], y: A[i][1], k: (x + 2) & 7 } : null; }
+  return null;
+}
+// What is built there: m names the art, r is how long its walls are. Regional terminals that both have their front, or both their airside, at the
+// corner carry on round it whole; anything else of brick gets a brick wing, and the rest the glass one.
+const BRICK = t => t === 'term_s' || t === 'concourse_s';
+export function gapStyles(p, q, L) {
+  const out = []; if (p.type === 'term_s' && q.type === 'term_s') { const s = [p, q].map(o => { const e = (L.k & 1) === (isDiag(o) ? 1 : 0) ? L.k : (L.k + 1) & 7; return (e - face8(o.rot || 0)) & 7; }); if (s[0] === s[1] && !(s[0] & 3)) out.push({ ...L, m: s[0] ? 'linkf' : 'linka', r: 3 }); }
+  out.push({ ...L, m: BRICK(p.type) || BRICK(q.type) ? 'linkb' : 'link', r: 2 }); return out;
+}
+// the tiles it stands on
+export function gapTiles(L) {
+  const out = new Map(), a0 = L.k * Math.PI / 4; for (let r = .15; r < L.r - .1; r += .2) for (let t = .06; t < 1; t += .11) { const a = a0 + t * Math.PI / 4, x = Math.floor(L.x + Math.cos(a) * r), y = Math.floor(L.y + Math.sin(a) * r); out.set(x + ',' + y, [x, y]); } return [...out.values()];
+}
 // offset corner points of a line of tiles to one side: o tiles to the right of the way it runs
 export function sideways(pts, o, first = true) {
   const n = pts.length; return pts.map((b, i) => { const d = (p, q) => { const x = q[0] - p[0], y = q[1] - p[1], l = Math.hypot(x, y) || 1; return [-y / l, x / l]; }, m = i > 0 ? d(pts[i - 1], b) : null, k = i < n - 1 ? d(b, pts[i + 1]) : null; if (!m && !k) return [b[0], b[1]]; if (!m || !k) { const v = m || k; return [b[0] + v[0] * o, b[1] + v[1] * o]; } const c = 1 + m[0] * k[0] + m[1] * k[1]; if (c < .35) return [b[0] + (m[0] + k[0]) * o, b[1] + (m[1] + k[1]) * o]; return [b[0] + (m[0] + k[0]) / c * o, b[1] + (m[1] + k[1]) / c * o]; });

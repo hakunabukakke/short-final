@@ -210,12 +210,12 @@ function landingExits(g, rw, act, type, R) {
   }
   return list;
 }
-// Departure: how to get from a connection to the line-up point.
+// Departure: how to get from a connection to the line-up point. mid: partway down the runway, which is only for when there is a queue, or no other way.
 function departEntry(rw, act, type, c, R) {
   const L = LEN(type), need = AIRCRAFT[type].rwy, q = act ? rw.len - c.p : c.p, Q = (k, l = 0, r) => { const a = rwPoint(rw, qToP(rw, k, act), l); return [a[0], a[1], r]; };
   if (c.end && q < 0) { const line = 1.2 + L / 2; return { cost: 1, pts: c.lat ? [Q(1.6, 0, 1.2), Q(2.8 + L * .3)] : [Q(line)], line: c.lat ? 2.8 + L * .3 : line }; }
   const direct = q + R + .7 + L * .3;
-  if (!c.end && (q <= 3.7 || rw.len - q >= need + 1)) return { cost: 1.5, pts: [Q(q, 0, R), Q(direct)], line: direct };
+  if (!c.end && (q <= 3.7 || rw.len - q >= need + 1)) return { cost: 1.5, mid: q > 3.7 ? q : 0, pts: [Q(q, 0, R), Q(direct)], line: direct };
   const line = 4.0 + .7 + L * .3, side = c.end ? 1 : latSide(rw, c), sg = act ? -1 : 1, u = uTurn(rw, act ? rw.len : 0, sg, side, 1);
   let pts; if (c.end) pts = [...(c.lat ? [Q(rw.len - 1.7, 0, 1.2)] : []), ...u, Q(line)];
   else pts = q >= 5.4 ? [Q(q, 0, R), ...u, Q(line)] : [Q(q, side * .75, .7), ...u.slice(2), Q(line)];
@@ -384,7 +384,7 @@ const forUse = (g, rws, want) => { const no = want === 'arr' ? 'dep' : 'arr', l 
 // Every way onto these runways, as goals for the route search. bestE: the best line-up from a taxiway tile, arriving that way.
 function lineUps(g, ac, rws, round = false) {
   const R = RAD[AIRCRAFT[ac.type].stand], goals = new Map(), gr = graphOf(g), info = new Map();
-  for (const rw of rws) { const load = queueCost(g, rw) + (roleOf(g, rw) === 'arr' ? 14 : 0) + (l => l > 9 ? 130 : Math.min(24, l * 3))(windLoss(g, rw, ac.type)), E = gr.conns[rw.id].map(c => [c, departEntry(rw, rw.active, ac.type, c, R)]), plain = !round && E.some(([, e]) => !e.back); for (const [c, e] of E) { if (plain && e.back) continue; e.cost += load; e.rw = rw; e.c = c; const l = info.get(c.t); if (l) l.push(e); else info.set(c.t, [e]); } }
+  for (const rw of rws) { const busy = (g._depLoad.get(rw.id) || 0) > 2, load = queueCost(g, rw) + (roleOf(g, rw) === 'arr' ? 14 : 0) + (l => l > 9 ? 130 : Math.min(24, l * 3))(windLoss(g, rw, ac.type)), E = gr.conns[rw.id].map(c => [c, departEntry(rw, rw.active, ac.type, c, R)]), plain = !round && E.some(([, e]) => !e.back); for (const [c, e] of E) { if (plain && e.back) continue; e.cost += load + (e.mid ? busy ? 5 : 70 + e.mid * 2 : 0); e.rw = rw; e.c = c; const l = info.get(c.t); if (l) l.push(e); else info.set(c.t, [e]); } }
   const bestE = (t, dir) => { let b = null; for (const e of info.get(t)) if (turn8(dir, e.c.dir) !== 0 && (!b || e.cost < b.cost)) b = e; return b; };
   for (const t of info.keys()) goals.set(t, dir => { const b = bestE(t, dir); return b ? b.cost + (turn8(dir, b.c.dir) === 1 ? 4 : 0) : -1; });
   return { goals, bestE };
