@@ -42,7 +42,7 @@ export function tilesOf(o) {
 // (0.707 of a tile). A line runs through the middle of tiles, so an edge can cut a tile in half: each tile counts as four quarters,
 // bit (da > 0) + 2 * (db > 0). An object owns the tiles whose middle lies in [da, da + dA) x [db, db + dB).
 export const UNIT = Math.SQRT1_2;
-export const SIZED = { stand_s: [2, 2], stand_m: [4, 4], stand_l: [8, 8], cargo_m: [4, 4], ramp_m: [4, 4], cargo_l: [8, 8], term_s: [4, 4], term_m: [7, 4], term_l: [10, 7], concourse: [4, 3], concourse_s: [4, 3] };   // depth along the way it faces, width
+export const SIZED = { stand_s: [2, 2], stand_m: [4, 4], stand_l: [8, 8], cargo_m: [4, 4], ramp_m: [4, 4], ramp_l: [4, 4], cargo_l: [8, 8], term_s: [4, 4], term_m: [7, 4], term_l: [10, 7], concourse: [4, 3], concourse_s: [4, 3] };   // depth along the way it faces, width
 export const isDiag = o => o.rot > 3;
 export const face8 = rot => rot > 3 ? (rot - 4) * 2 + 1 : rot * 2;
 export const ROT_STEPS = { 4: [0, 4, 1, 5, 2, 6, 3, 7], 2: [0, 4, 1, 5] };

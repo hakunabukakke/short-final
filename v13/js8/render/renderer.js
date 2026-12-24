@@ -12,7 +12,7 @@ export const SUN = [-0.42, 0.62, 0.86];
 const SUNX = SUN[0] / SUN[2], SUNY = SUN[1] / SUN[2];
 const STEP = 0.35;                                   // terrain step height in tiles
 const hash = (x, y) => { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return (h ^ (h >>> 16)) >>> 0; };
-const PROPS = { c208: 'S', be20: 'S', b350: 'Q', pc12: 'Q', dhc6: 'S', c172: 'T', l1049: 'C', sgt: 'G', dc3: 'D', dh8d: 'M', b377: 'L' };
+const PROPS = { c208: 'S', be20: 'S', b350: 'Q', pc12: 'Q', dhc6: 'S', c172: 'T', l1049: 'C', sgt: 'G', dc3: 'D', dh8d: 'M', dh8f: 'M', c295: 'M', c130: 'M', b377: 'L' };
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, mod = (a, n) => ((a % n) + n) % n;
 const CELL = 64, RIM = 6;                              // the kept picture is painted in squares of this many pixels; blurred light needs a rim around them
 
@@ -28,11 +28,11 @@ class Batch {                                         // growable instance buffe
   }
 }
 
-const spot = o => (o.type === 'ramp_m' && o.w === 2 && !isDiag(o) ? 'g_ramp2_r' : 'g_' + o.type + '_r') + o.rot; // the smaller private ramp has a picture of its own
+const spot = o => (o.type === 'ramp_m' && o.w === 2 && !isDiag(o) ? 'g_ramp2_r' : 'g_' + (o.type === 'ramp_l' ? 'ramp_m' : o.type) + '_r') + o.rot; // the smaller private ramp has a picture of its own
 // vehicles that share another one's looks
 const LOOK = { amb: 'van', recov: 'pushback' };
 // where the burning engine is, in metres from the middle: forward, right, up
-const REAR = new Set(['c25b', 'crj9', 'glf6', 'c501', 'e50p', 'e55p', 'fa50', 'f900', 'fa7x', 'b722']);
+const REAR = new Set(['c25b', 'crj9', 'glf6', 'c501', 'e50p', 'e55p', 'fa50', 'f900', 'fa7x', 'b722', 'sf50', 'hdjt', 'cf18', 'f16', 'f35a', 'ct14']);
 function engineOf(type, A) { const L = AIRCRAFT[type].len; if (A.prop1 || A.prop0) { const p = [A.prop0, A.prop1, A.prop2, A.prop3].filter(Boolean).sort((a, b) => b[1] - a[1])[0]; return [p[0] - L * .04, p[1], p[2]]; } if (REAR.has(type)) return [-L * .3, L * .07, L * .1]; const n = A.nav_r || [0, L * .45, L * .08], r = Math.abs(n[1]) * .34; return [L * .04, r, Math.max(1.4, n[2] * .5)]; }
 const UNIT = [0, 1, 2, 3, 6, 11, 12, 13]; // where the picture pages sit; number four is the paver's
 export class Renderer {

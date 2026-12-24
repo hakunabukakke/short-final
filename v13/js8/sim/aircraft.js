@@ -56,6 +56,9 @@ const pop = rw => rw.trail && rw.trail.length ? rw.trail.shift() : 0; // rw.user
 function freeRunway(g, rw) { if (rw.lu) { rw.user = rw.lu; rw.lu = 0; } else { rw.user = rw.next || 0; rw.next = pop(rw); } }
 export function rebuildQueues(g) { // after loading: clearance order is the queue order
   g._q = new Map(); g._ac = new Map(); for (const a of g.state.aircraft) g._ac.set(a.id, a);
+  // Cleared by an older version, which took passing behind the end of a runway for going onto it: those are not to be held for.
+  const real = (wp, rev, type, zs, from) => { if (!wp || !zs || zs.length <= from) return; const c = compilePath(g, wp, type, rev), P = [0, 0]; for (let i = zs.length - 1; i >= from; i--) { const z = zs[i]; let on = false; for (let s = z.a; s <= z.b + .01 && !on; s += .1) { pointAt(c, s, P); const x = Math.floor(P[0]), y = Math.floor(P[1]); on = x >= 0 && y >= 0 && x < N && y < N && g.state.ground[y * N + x] === G.RUNWAY; } if (!on) zs.splice(i, 1); } };
+  for (const a of g.state.aircraft) { if (a.path && /^(approach|flare|rollout|taxi_in|taxi_out)$/.test(a.phase)) real(a.path.wp, a.path.rev, a.type, a.zones, a.zg || 0); if (a.nx) real(a.nx.wp, false, a.type, a.nx.zones, 0); }
   for (const a of g.state.aircraft.filter(a => a.ord).sort((p, q) => p.ord - q.ord)) {
     const left = a.claims ? a.claims.slice(a.cr) : []; enqueue(g, a, left); if (a.nx) enqueue(g, a, a.nx.claims);
   }
@@ -233,7 +236,8 @@ function departEntry(rw, act, type, c, R) {
 export function runwayFits(rw, type) { return effLen(rw) >= AIRCRAFT[type].rwy && !rw.closed; }
 export function standFits(g, s, ac) {
   const T = AIRCRAFT[ac.type], freight = ac.freight && T.stand !== 'S';
-  if (SIZE_N[s.size] < SIZE_N[T.stand]) return false; if (s.kind === 'ga') return !freight && ac.kind === 'visitor'; if (ac.kind === 'visitor' && T.stand !== 'S' && s.gate) return false; // private jets want a ramp, not a jet bridge
+  if (SIZE_N[s.size] < SIZE_N[T.stand]) return false; if (s.kind === 'ga') return !freight && ac.kind === 'visitor' && T.span <= s.w * 19; if (T.mil && (T.stand !== 'S' || s.size !== 'S')) return false; // the military keeps to the ramps and the small stands
+  if (ac.kind === 'visitor' && T.stand !== 'S' && s.gate) return false; // private jets want a ramp, not a jet bridge
   return (s.kind === 'cargo') === freight;
 }
 // Stands close to a private terminal are its ramp: private aircraft go there first and pay for the welcome.
@@ -309,7 +313,7 @@ export function tryApproach(g, ac) {
   const own = ac.nv && !ac.emerg ? expects(g, ac) : null, swap = rw => !own || rw === own || !rws.includes(own) ? 0 : open.has(own) ? 12 : 0; // it is lined up for one of them already
   for (const rw of rws) for (const e of landingExits(g, rw, rw.active, ac.type, R)) { e.rw = rw; if (no && no.includes(e.c.t)) continue; exits.push(e); starts.push({ tile: e.c.t, dir: e.c.dir, mode: 0, cost: e.cost + (roleOf(g, rw) === 'dep' ? 14 : 0) + (open.has(rw) ? (rw.user ? 2 : 0) : 13) + swap(rw) + Math.min(20, windLoss(g, rw, ac.type) * 3) }); }
   if (!starts.length) { if (no) { delete ac.noEx; return wait(ac, 'Taxiway is taken', 'taxi'); } return wait(ac, 'The runway has no taxiway', 'route'); }
-  const plain = new Set(exits.filter(e => !e.back).map(e => e.rw)); for (let i = exits.length - 1; i >= 0; i--) if (exits[i].back && (plain.has(exits[i].rw) || no)) { exits.splice(i, 1); starts.splice(i, 1); } // nobody turns round on a runway that has a way off further on
+  const plain = new Set(exits.filter(e => !e.back).map(e => e.rw)); for (let i = exits.length - 1; i >= 0; i--) if (exits[i].back && (plain.has(exits[i].rw) || no && !ac.noEx.p && g.x.sim - ac.readyT < 24)) { exits.splice(i, 1); starts.splice(i, 1); } // nobody turns round on a runway that has a way off further on, unless those stay blocked for a while
   if (!starts.length) { delete ac.noEx; return wait(ac, 'Taxiway is taken', 'taxi'); }
   const goals = new Map(), at = new Map();
   for (const s of stands) {
@@ -322,7 +326,9 @@ export function tryApproach(g, ac) {
     if (!bay.b) { ac.wtT = g.x.sim + .6; return wait(ac, noGate(ac, S) + ', and no room to wait on the ground', 'stand'); }
   }
   if (!res && cut && !no) { ac.noEx = { t: g.x.sim, l: [-1] }; return wait(ac, 'No taxi route from that runway to a free stand', 'runway'); } // then the other one
+  if (!res && !bay && plain.size && exits.length && g.x.sim - ac.readyT >= 7) { ac.noEx = { t: no ? ac.noEx.t : g.x.sim, l: [...(no || []), ...exits.map(e => e.c.t)], p: 1 }; return wait(ac, 'Taxiway is taken', 'taxi'); } // every way off further on is shut: roll out, turn round and come back
   if (!res && no) { delete ac.noEx; return wait(ac, 'Taxiway is taken', 'taxi'); }
+  if (!res && g._park && g._park.size) { const w = waiters(g).find(a => a.wt); if (w) return wait(ac, w.flight + ' is in the way, waiting for a gate itself', 'taxi'); }
   if (!res) return wait(ac, 'No taxi route from the runway to a free stand', 'route');
   const first = res.steps[0], ex = exits.filter(e => e.c.t === first.t && e.c.dir === first.dir).sort((a, b) => a.cost - b.cost)[0]; if (!open.has(ex.rw)) return wait(ac, why, 'runway'); const last = res.steps[res.steps.length - 1];
   const stand = bay ? null : at.get(res.tile).filter(o => turn8(last.dir, face8(o.s.rot)) < 4).sort((a, b) => a.pen - b.pen)[0].s, out = stand && stand.aircraft ? acById(g, stand.aircraft) : null;
@@ -336,7 +342,7 @@ export function tryApproach(g, ac) {
   let ws = 0; if (onParked$(g, an.claims)) return wait(ac, 'Taxiway is taken by an aircraft waiting for a gate', 'taxi'); if (bay) { ws = c.len - bay.b.m * STEPS[bay.b.d]; if (ws - L / 2 < an.zones[an.zones.length - 1].b + .3) return wait(ac, noGate(ac, S), 'stand'); }
   let end = z0.b; for (let i = 1; i < an.zones.length && an.zones[i].a - end < L + 1.4; i++) end = an.zones[i].b; // no room to stop between two runways: be sure of the far side too
   const pos = arrivalOrder(g, ac, an.claims, end + L + .9);
-  if (!pos.ord) ac.noEx = { t: no ? ac.noEx.t : g.x.sim, l: [...(no || []), first.t] };
+  if (!pos.ord) ac.noEx = { t: no ? ac.noEx.t : g.x.sim, l: [...(no || []), first.t], p: no && ac.noEx.p || 0 };
   if (!pos.ord) return wait(ac, 'Taxiway is taken: ' + pos.blk.flight + ' is on its way out', 'taxi');
   if (out && pos.ord < out.ord) return wait(ac, 'Waiting for ' + out.flight + ' to leave its stand', 'taxi');
   const wh = bay ? [...new Set([...bay.b.run, ...an.claims.filter(k => k.b > ws - L / 2 - .15).map(k => k.t)])] : null; if (bay && wh.some(t => !bay.b.run.includes(t)) && !bayWorks(g, ac, bay.b, later, wh)) { bay.bad.add(bay.b); return wait(ac, noGate(ac, S), 'stand'); } // the long ones cover a tile more behind them

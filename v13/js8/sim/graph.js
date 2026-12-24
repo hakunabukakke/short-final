@@ -133,8 +133,10 @@ const STEP = [1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2], TURN 
 let HEAD = 1.3;
 const manner = r => { let len = 0, over = 0, back = 0; for (let i = 0; i < r.steps.length; i++) { const s = r.steps[i], p = r.steps[i - 1]; if (s.mode) back++; if (!p) continue; const dx = Math.abs(s.t % N - p.t % N), dy = Math.abs(((s.t / N) | 0) - ((p.t / N) | 0)); if (Math.max(dx, dy) > 1) over++; len += Math.hypot(dx, dy); } return { len, over, back }; };
 export function route(g, starts, goals, size, avoid, own = 0) { // own: the aircraft asking, which may cross the pavement it is waiting on itself
-  const a = search(g, starts, goals, size, avoid, own); if (!a || a.steps.length < 8) return a; HEAD = 3.5; const b = search(g, starts, goals, size, avoid, own); HEAD = 1.3; if (!b) return a;
-  const A = manner(a), B = manner(b); return B.over > A.over || B.back !== A.back || B.len > A.len + 26 ? a : { cost: a.cost, tile: b.tile, steps: b.steps };
+  let a = search(g, starts, goals, size, avoid, own); if (!a || a.steps.length < 8) return a; let A = manner(a);
+  if (A.len > 30) { HEAD = 0; const z = search(g, starts, goals, size, avoid, own); HEAD = 1.3; const Z = z && manner(z); if (z && Z.len + 26 < A.len) { a = { cost: z.cost + 12, tile: z.tile, steps: z.steps }; A = Z; } } // never on a grand tour of the field to keep out of the way: wait a moment instead
+  HEAD = 3.5; const b = search(g, starts, goals, size, avoid, own); HEAD = 1.3; if (!b) return a;
+  const B = manner(b); return B.over > A.over || B.back !== A.back || B.len > A.len + 26 ? a : { cost: a.cost, tile: b.tile, steps: b.steps };
 }
 function search(g, starts, goals, size, avoid, own) {
   const P = g._park, shut = t => P && P.has(t) && P.get(t) !== own;
@@ -177,7 +179,7 @@ function search(g, starts, goals, size, avoid, own) {
 }
 function busy(Q, t, m) { // prefer pavement nobody has claimed, avoid head-on claims, keep to the usual direction of travel
   const f = FLOW[t]; let c = f !== undefined && turn8(f, m) > 2 ? .4 : 0; const q = Q.get(t); if (!q) return c;
-  for (const e of q) c += turn8(e.d, m) > 2 ? HEAD : .3;
+  if (!HEAD) return c; for (const e of q) c += turn8(e.d, m) > 2 ? HEAD : .3;
   return Math.min(c, HEAD > 2 ? 9 : 5);
 }
 let FLOW = {};
