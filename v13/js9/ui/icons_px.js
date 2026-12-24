@@ -153,7 +153,7 @@ function car(p, x, y, c) { p.r(x, y + 3, 13, 3, c); p.r(x + 3, y, 7, 3, c); p.r(
 function fir(p, x, y0, y1) { for (let y = y0; y < y1 - 2; y++) { const k = (y - y0), w = 1 + ((k % 6) >> 1) + (k / 6 | 0) * 1.4 | 0; p.r(x - w, y, w, 1, 'e'); p.r(x, y, w + 1, 1, 'E'); } p.r(x - 1, y1 - 2, 2, 2, 'N'); }
 function gear(p, cx, cy, r, c) { p.disc(cx, cy, r - 1.4, c); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; p.disc(cx + Math.cos(a) * (r - 1), cy + Math.sin(a) * (r - 1), 1.5, c); } }
 // Category buttons reuse the clearest item drawing.
-const ALIAS = { ramp_m: 'stand_s', concourse_s: 'concourse', deice: 'snow', airfield: 'runway', stands: 'stand_m', terminal: 'term_m', services: 'tower', landside: 'parking', decor: 'trees' };
+const ALIAS = { ramp_m: 'stand_s', ramp_l: 'stand_s', concourse_s: 'concourse', deice: 'snow', airfield: 'runway', stands: 'stand_m', terminal: 'term_m', services: 'tower', landside: 'parking', decor: 'trees' };
 
 const names = Object.keys(D), COLS = 10, pos = {};
 names.forEach((n, i) => { pos[n] = [i % COLS, Math.floor(i / COLS)]; });

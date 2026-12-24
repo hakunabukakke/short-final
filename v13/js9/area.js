@@ -8,7 +8,7 @@ import { rwPoint, centreOf, isDiag } from './sim/geom.js';
 import { view, pt } from './view.js';
 import { Land } from './render/land.js';
 const SPAN = 300, HALF = SPAN / 2, TD = 5.2, clamp = (v, a, b) => v < a ? a : v > b ? b : v, TAU = Math.PI * 2;
-export const ICAO = { dc3: 'DC3', a321: 'A21N', conc: 'CONC', l1049: 'CONI', sgt: 'SGUP', comet: 'COMT', glf6: 'GLF6', bcs3: 'BCS3', e175: 'E75L' };
+export const ICAO = { dh8f: 'DH8D', b73f: 'B738', b75f: 'B752', cf18: 'F18', f35a: 'F35', ct14: 'CL41', c130: 'C30J', dc3: 'DC3', a321: 'A21N', conc: 'CONC', l1049: 'CONI', sgt: 'SGUP', comet: 'COMT', glf6: 'GLF6', bcs3: 'BCS3', e175: 'E75L' };
 
 // ---- the land -----------------------------------------------------------------------------------
 const hs = (x, y, s) => { let h = (x * 374761393 + y * 668265263 + s * 1274126177) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };

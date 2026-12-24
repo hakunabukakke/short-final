@@ -12,7 +12,7 @@ export const SUN = [-0.42, 0.62, 0.86];
 const SUNX = SUN[0] / SUN[2], SUNY = SUN[1] / SUN[2];
 const STEP = 0.35;                                   // terrain step height in tiles
 const hash = (x, y) => { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return (h ^ (h >>> 16)) >>> 0; };
-const PROPS = { c208: 'S', be20: 'S', b350: 'Q', pc12: 'Q', dhc6: 'S', c172: 'T', l1049: 'C', sgt: 'G', dc3: 'D', dh8d: 'M', b377: 'L' };
+const PROPS = { c208: 'S', be20: 'S', b350: 'Q', pc12: 'Q', dhc6: 'S', c172: 'T', l1049: 'C', sgt: 'G', dc3: 'D', dh8d: 'M', dh8f: 'M', c295: 'M', c130: 'M', b377: 'L' };
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, mod = (a, n) => ((a % n) + n) % n;
 const CELL = 64, RIM = 6;                              // the kept picture is painted in squares of this many pixels; blurred light needs a rim around them
 
@@ -28,11 +28,11 @@ class Batch {                                         // growable instance buffe
   }
 }
 
-const spot = o => (o.type === 'ramp_m' && o.w === 2 && !isDiag(o) ? 'g_ramp2_r' : 'g_' + o.type + '_r') + o.rot; // the smaller private ramp has a picture of its own
+const spot = o => (o.type === 'ramp_m' && o.w === 2 && !isDiag(o) ? 'g_ramp2_r' : 'g_' + (o.type === 'ramp_l' ? 'ramp_m' : o.type) + '_r') + o.rot; // the smaller private ramp has a picture of its own
 // vehicles that share another one's looks
 const LOOK = { amb: 'van', recov: 'pushback' };
 // where the burning engine is, in metres from the middle: forward, right, up
-const REAR = new Set(['c25b', 'crj9', 'glf6', 'c501', 'e50p', 'e55p', 'fa50', 'f900', 'fa7x', 'b722']);
+const REAR = new Set(['c25b', 'crj9', 'glf6', 'c501', 'e50p', 'e55p', 'fa50', 'f900', 'fa7x', 'b722', 'sf50', 'hdjt', 'cf18', 'f16', 'f35a', 'ct14']);
 function engineOf(type, A) { const L = AIRCRAFT[type].len; if (A.prop1 || A.prop0) { const p = [A.prop0, A.prop1, A.prop2, A.prop3].filter(Boolean).sort((a, b) => b[1] - a[1])[0]; return [p[0] - L * .04, p[1], p[2]]; } if (REAR.has(type)) return [-L * .3, L * .07, L * .1]; const n = A.nav_r || [0, L * .45, L * .08], r = Math.abs(n[1]) * .34; return [L * .04, r, Math.max(1.4, n[2] * .5)]; }
 const UNIT = [0, 1, 2, 3, 6, 11, 12, 13]; // where the picture pages sit; number four is the paver's
 export class Renderer {
@@ -220,7 +220,7 @@ export class Renderer {
   // the two colours of a building: what the player chose, else what it came in
   tins(o) { const m = this.atlas.meta[o.type], T = m && m.paint, c = o.c || ['', '']; return T ? [this.col(c[0] || T[0]), this.col(c[1] || T[1])] : [null, null]; }
   // the piece of building in the corner between a straight wing and one at an angle, in the colours of the wing it goes with
-  addLink(st, L, S, sh, tint = 0) { const o = [L.a, L.b].map(i => st.objects[i]).find(o => o && (L.m === 'link' ? o.type === 'concourse' : /_s$/.test(o.type))), n = L.m + '_r' + L.k, [t1, t2] = this.tins({ type: L.m, c: o && o.c }); this.put(S, n, L.x, L.y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', L.x, L.y, 0); }
+  addLink(st, L, S, sh, tint = 0) { const o = [L.a, L.b].map(i => st.objects[i]).find(o => o && (L.m === 'link' ? o.type === 'concourse' : /_s$/.test(o.type))), n = L.m + '_r' + L.k, [t1, t2] = this.tins({ type: L.m, c: o && o.c }); this.put(S, n, L.x, L.y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', L.x, L.y, 0); if (L.s) { const k = L.s.m + '_r' + L.s.r, [a, b] = this.tins({ type: L.s.m, c: o && o.c }); this.put(S, k, L.s.x, L.s.y, 0, a, b, tint ? 0 : 4, tint); if (sh) this.put(sh, k + '~s', L.s.x, L.s.y, 0); } }
   addObject(st, o, g = this.ground, S = this.stat, sh = this.gshadow, tint = 0) {
     if (o.type === 'runway') return this.addRunway(o, g);
     if (isDiag(o)) { const I = ITEMS[o.type]; if (!I) return; if (I.cat === 'stands') { if (g) this.turnedGround(o, g); return; } const [x, y] = centreOf(o), n = o.type + '_r' + o.rot, [t1, t2] = this.tins(o); this.put(S, n, x, y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', x, y, 0); return; }

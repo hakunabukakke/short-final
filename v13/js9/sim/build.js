@@ -2,7 +2,7 @@
 import { N, BORDER, PARCEL, G, DIR, ITEMS, LOOK, LOOK_ON, LEVELS, RWY_UPGRADES, UPGRADES, rwyFt } from '../config.js';
 import { idx, inMap, clamp, money } from './util.js';
 import { graphOf, standEntry, standLinked } from './graph.js';
-import { setTail, AXIS, D8, UNIT, tilesOf, diagTiles, rwLat, rwOrg, rwPoint, rwAlong, isDiag, face8, sizeD, boxD, quartersD, insideD, centreOf, frameOf, ringD, sharesWall, cornerGap, gapStyles, gapTiles } from './geom.js';
+import { setTail, AXIS, D8, UNIT, tilesOf, diagTiles, rwLat, rwOrg, rwPoint, rwAlong, isDiag, face8, sizeD, boxD, quartersD, insideD, centreOf, frameOf, ringD, sharesWall, cornerGap, stubGap, linkPoints, gapStyles, gapTiles } from './geom.js';
 import { nameTaxiways } from './signs.js';
 import { build$ } from './economy.js';
 import { laneOf, laneOk } from './deice.js';
@@ -33,15 +33,15 @@ function takeQuarters(st, skip) { const m = new Map(); for (const id in st.objec
 let MV = 0; // the one that is being moved: where it stands now does not count
 const wings = (g, o) => [...(g._byKind.term || []), ...(g._byKind.concourse || [])].filter(p => p !== o && p.id !== o.id && p.id !== MV);
 function linkOf(st, o, p) {
-  const C = cornerGap(o, p); if (!C) return null; style: for (const L of gapStyles(o, p, C)) {
+  const C = cornerGap(o, p) || stubGap(o, p); if (!C) return null; style: for (const L of gapStyles(o, p, C)) {
     const l = gapTiles(L); for (const [x, y] of l) { if (!inMap(x, y)) continue style; const t = idx(x, y), v = st.ground[t], w = st.occ[t]; if (v !== G.GRASS && v !== G.FIELD && v !== G.APRON && !(w && (w === o.id || w === p.id))) continue style; }
-    for (const id in st.objects) { const q = st.objects[id]; if (q === p || q.id === o.id || q.id === MV || !isDiag(q) || q.x > L.x + 4 || q.y > L.y + 4 || q.x + q.w < L.x - 4 || q.y + q.h < L.y - 4) continue; for (let r = .5; r < L.r; r += .45) for (const t of [.12, .5, .88]) { const a = (L.k + t) * Math.PI / 4; if (insideD(q, L.x + Math.cos(a) * r, L.y + Math.sin(a) * r)) continue style; } }
+    for (const id in st.objects) { const q = st.objects[id]; if (q === p || q.id === o.id || q.id === MV || !isDiag(q) || q.x > L.x + 4 || q.y > L.y + 4 || q.x + q.w < L.x - 4 || q.y + q.h < L.y - 4) continue; for (let r = .5; r < L.r; r += .45) for (const t of [.12, .5, .88]) { const a = (L.k + t) * Math.PI / 4; if (insideD(q, L.x + Math.cos(a) * r, L.y + Math.sin(a) * r)) continue style; } if (L.s) for (const u of [.15, .5, .85]) for (const v of [.1, .4, .7, .9]) { const a = L.s.da + L.s.dA * (L.s.dA > 1 ? v : u), b = L.s.db + L.s.dB * (L.s.dA > 1 ? u : v); if (insideD(q, (a - b) / 2, (a + b) / 2)) continue style; } }
     return { ...L, a: o.id || 0, b: p.id, tiles: l };
   } return null;
 }
 function findLinks(g) {
   const st = g.state, W = [...(g._byKind.term || []), ...(g._byKind.concourse || [])], T = TAKEN.get(st); g._links = []; for (let i = 0; i < W.length; i++) for (let j = i + 1; j < W.length; j++) { const L = linkOf(st, W[i], W[j]); if (L) g._links.push(L); }
-  for (const L of g._links) for (const [x, y] of L.tiles) { L.q ||= new Map(); const t = idx(x, y); if (st.scen[t]) st.scen[t] = 0; let m = 0; for (let r = .1; r < L.r; r += .15) for (let u = .05; u < 1; u += .1) { const a = (L.k + u) * Math.PI / 4, px = L.x + Math.cos(a) * r, py = L.y + Math.sin(a) * r; if (Math.floor(px) === x && Math.floor(py) === y) m |= 1 << ((px + py > x + y + 1 ? 1 : 0) + (py - px > y - x ? 2 : 0)); } L.q.set(t, m); T.set(t, (T.get(t) || 0) | m); }
+  for (const L of g._links) for (const [x, y] of L.tiles) { L.q ||= new Map(); const t = idx(x, y); if (st.scen[t]) st.scen[t] = 0; let m = 0; linkPoints(L, .14, .1, (px, py) => { if (Math.floor(px) === x && Math.floor(py) === y) m |= 1 << ((px + py > x + y + 1 ? 1 : 0) + (py - px > y - x ? 2 : 0)); }); L.q.set(t, m); T.set(t, (T.get(t) || 0) | m); }
 }
 export const normRot = (I, rot) => { rot = int(rot) || 0; const n = I.rots || 1; if (I.diag && rot > 3 && rot < 8) return 4 + (rot - 4) % n; return (rot % n + n) % n; };
 
@@ -193,6 +193,10 @@ function turnedAt(g, item, I, o, free) {
   return { ok: !reason, reason, cost, tiles: strip(tiles), x: o.x, y: o.y, w: o.w, h: o.h, da: o.da, db: o.db, dA: o.dA, dB: o.dB, preview, put, clr, count: 1 };
 }
 function planPlace(g, item, I, x, y, rot, free) {
+  const r = planAt(g, item, I, x, y, rot, free); if (r.ok || !I.concourse || r.preview.connects || r.tiles.some(t => !t.ok)) return r; // one tile off: it means the place next to it where it does join
+  for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) { const q = planAt(g, item, I, x + a, y + b, rot, free); if (q.ok) return q; } return r;
+}
+function planAt(g, item, I, x, y, rot, free) {
   const st = g.state, w = rot & 1 ? I.h : I.w, h = rot & 1 ? I.w : I.h, x0 = x - Math.floor(w / 2), y0 = y - Math.floor(h / 2), tiles = [], put = []; let cost = I.cost;
   const lane = I.lane ? new Set(laneOf({ x: x0, y: y0, rot }).map(([a, b]) => b * N + a)) : null; for (let b = y0; b < y0 + h; b++) for (let a = x0; a < x0 + w; a++) { if (lane && lane.has(b * N + a) && inMap(a, b) && st.ground[idx(a, b)] === G.TAXI && (free || ownedAt(st, a, b))) { tiles.push({ x: a, y: b, ok: true }); continue; } const why = freeTile(st, a, b, free); tiles.push({ x: a, y: b, ok: !why, why }); if (!why) { put.push(idx(a, b)); cost += clearCost(st.scen[idx(a, b)]); } }
   if (!free) { const C = graphOf(g).corner; if (C.size) for (const t of tiles) if (t.ok && C.has(idx(t.x, t.y))) { t.ok = false; t.why = 'Too close to a diagonal taxiway'; } }
