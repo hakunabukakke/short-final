@@ -1,0 +1,268 @@
+// Taxi network: connectivity, runway connections, route search, smooth paths.
+import { N, G, AIRCRAFT } from '../config.js';
+import { idx, inMap, clamp, LEN } from './util.js';
+import { D8, AXIS, dir8, turn8, rwOrg, rwAlong, rwLat, tilesOf, frameOf, face8, ang8 } from './geom.js';
+
+const NN = N * N;
+export const STRIP = 3;         // taxiway tiles this close to a runway end, in line with it, count as runway
+
+// ---- runway geometry ---------------------------------------------------------------------------
+export { rwPoint, rwDir, rwAlong, rwLat, rwAng } from './geom.js';
+export const qToP = (rw, q, act = rw.active) => act ? rw.len - q : q;        // q = distance past the landing threshold
+export const standAng = s => ang8(face8(s.rot));
+
+// ---- which taxiway tiles are joined ------------------------------------------------------------
+// Bit d of links[t] is set when tile t is joined to its neighbour in heading d (0..7). Side by side is always joined. Corner to
+// corner is joined when nothing but grass or concrete lies in the two corners between, or when a diagonal line runs into
+// another taxiway; the short cut then replaces the square step beside it.
+const CORNER = new Set([G.GRASS, G.FIELD, G.APRON, G.RUNWAY, G.STAND]);
+// corner: tile -> quarters of it that a slanting piece runs over. taken: quarters covered by buildings that are turned 45 degrees.
+export function tileLinks(ground, KIND, taken, corner = new Map()) {
+  const links = new Uint8Array(NN), T = (x, y) => inMap(x, y) && ground[idx(x, y)] === KIND, list = [], put = (t, m) => corner.set(t, (corner.get(t) || 0) | m);
+  const open = (t, m) => { const k = ground[t], q = taken && taken.get(t); return CORNER.has(k) ? !(q & m) : k === G.BUILDING && q !== undefined && !(q & m); }, side1 = d => d === 1 ? [12, 3] : [10, 5];
+  for (let i = 0; i < NN; i++) if (ground[i] === KIND) { list.push(i); const x = i % N, y = (i / N) | 0; for (let d = 0; d < 8; d += 2) if (T(x + D8[d][0], y + D8[d][1])) links[i] |= 1 << d; }
+  const side = (x, y, d) => { const [dx, dy] = D8[d]; return [ground[idx(x + dx, y)], ground[idx(x, y + dy)]]; };
+  const pure = (x, y, d) => { if (!T(x, y) || !T(x + D8[d][0], y + D8[d][1])) return false; if (d > 3) { x += D8[d][0]; y += D8[d][1]; d -= 4; } const s = side(x, y, d), q = side1(d); return s[0] !== KIND && s[1] !== KIND && open(idx(x + D8[d][0], y), q[0]) && open(idx(x, y + D8[d][1]), q[1]); };
+  const add = [], cut = [];
+  for (const i of list) {
+    const x = i % N, y = (i / N) | 0;
+    for (const d of [1, 3]) { // each pair once: SE and SW
+      const [dx, dy] = D8[d], nx = x + dx, ny = y + dy; if (!T(nx, ny)) continue;
+      if (pure(x, y, d)) { add.push([x, y, d]); put(idx(nx, y), side1(d)[0]); put(idx(x, ny), side1(d)[1]); continue; }
+      const s = side(x, y, d), a = s[0] === KIND, b = s[1] === KIND, q = side1(d); if (a === b || !(a ? open(idx(x, ny), q[1]) : open(idx(nx, y), q[0]))) continue;
+      const back = pure(x - dx, y - dy, d), on = pure(nx, ny, d); if (!back && !on) continue;
+      add.push([x, y, d]); put(a ? idx(x, ny) : idx(nx, y), a ? q[1] : q[0]); const sx = a ? nx : x, sy = a ? y : ny; if (back && on) { const p = T(2 * sx - x, 2 * sy - y), q = T(2 * sx - nx, 2 * sy - ny); if (p !== q) cut.push(p ? [nx, ny, sx, sy] : [x, y, sx, sy]); } else cut.push(back ? [x, y, sx, sy] : [nx, ny, sx, sy]); // a branch off a slanting line keeps the side it leaves by
+    }
+  }
+  for (const [x, y, d] of add) { links[idx(x, y)] |= 1 << d; links[idx(x + D8[d][0], y + D8[d][1])] |= 1 << (d + 4); }
+  for (const [x, y, a, b] of cut) { const d = dir8(a - x, b - y); links[idx(x, y)] &= ~(1 << d); links[idx(a, b)] &= ~(1 << ((d + 4) & 7)); }
+  return { links, corner, list };
+}
+
+// Where taxiways meet a runway: {t, p, lat, dir (heading leaving the runway), end, main (the taxiway leads straight in)}
+function connsOf(rw, ground, links) {
+  const list = [], T = (x, y) => inMap(x, y) && ground[idx(x, y)] === G.TAXI, A = AXIS[rw.axis], own = new Set(tilesOf(rw).map(([x, y]) => idx(x, y))), seen = new Set(), L = rw.len;
+  for (const [x, y] of tilesOf(rw)) for (let k = 0; k < 8; k++) {
+    const tx = x + D8[k][0], ty = y + D8[k][1]; if (!T(tx, ty)) continue; const t = idx(tx, ty); if (seen.has(t)) continue; seen.add(t);
+    const cx = tx + .5, cy = ty + .5, p = rwAlong(rw, cx, cy), l = rwLat(rw, cx, cy);
+    if (p < 0 || p > L) { // beyond an end: in line with it
+      const e = p < 0 ? 1 : 2, d = (A.d + (e === 1 ? 4 : 0)) & 7, bx = tx - D8[d][0], by = ty - D8[d][1]; if (Math.abs(l) > 1.1 || !inMap(bx, by) || !own.has(idx(bx, by))) { if (rw.axis < 2) continue; } else { list.push({ t, p, lat: rw.axis < 2 ? Math.round(l) : 0, dir: d, end: e, main: true }); continue; }
+    }
+    const c = [];
+    for (let d = 0; d < 8; d++) {
+      const [dx, dy] = D8[d], nx = tx + dx, ny = ty + dy; if (!inMap(nx, ny) || !own.has(idx(nx, ny))) continue;
+      if (d & 1 && !(CORNER.has(ground[idx(nx, ty)]) && CORNER.has(ground[idx(tx, ny)]))) continue;
+      const dv = dx * A.v[0] + dy * A.v[1], du = dx * A.u[0] + dy * A.u[1]; if (dv * l > -1e-6) continue; const n = -l / dv, q = p + du * n; if (q < .45 || q > L - .45) continue;
+      c.push({ t, p: q, lat: 0, dir: (d + 4) & 7, end: 0, main: !!(links[t] >> ((d + 4) & 7) & 1), sq: Math.abs(du) < 1e-6 });
+    }
+    const pick = c.filter(o => o.main); if (!pick.length) { const s = c.find(o => o.sq); if (s) pick.push(s); else if (c.length && links[t]) pick.push(c.find(o => !(o.dir & 1)) || c[0]); } list.push(...pick);
+  }
+  return list.sort((a, b) => a.p - b.p || a.t - b.t);
+}
+
+export function graphOf(g) {
+  const st = g.state;
+  if (g._graph && g._graph.rev === st.mapRev) return g._graph;
+  const { ground, objects } = st, { links, corner, list: taxis } = tileLinks(ground, G.TAXI, g._q4), roads = tileLinks(ground, G.ROAD, g._q4, corner);
+  const gr = g._graph = { rev: st.mapRev, comp: new Int32Array(NN), conns: {}, cross: new Map(), strip: new Map(), links, corner, taxis, roads: roads.links, roadList: roads.list };
+  const rws = []; for (const id in objects) if (objects[id].type === 'runway') rws.push(objects[id]);
+  for (const rw of rws) {
+    const list = gr.conns[rw.id] = connsOf(rw, ground, links), own = new Set(tilesOf(rw).map(([x, y]) => idx(x, y))), at = new Set(list.map(c => c.t * 8 + c.dir));
+    for (const c of list) { // straight over to the other side
+      if (c.end) continue; const d = (c.dir + 4) & 7; let x = c.t % N + D8[d][0], y = ((c.t / N) | 0) + D8[d][1]; while (inMap(x, y) && own.has(idx(x, y))) { x += D8[d][0]; y += D8[d][1]; }
+      if (inMap(x, y) && at.has(idx(x, y) * 8 + d)) gr.cross.set(c.t * 8 + d, { to: idx(x, y), rw: rw.id });
+    }
+    const o = rwOrg(rw), A = AXIS[rw.axis];
+    for (const e of [0, rw.len]) { const cx = o[0] + A.u[0] * e, cy = o[1] + A.u[1] * e; for (let y = Math.floor(cy) - 5; y <= cy + 5; y++) for (let x = Math.floor(cx) - 5; x <= cx + 5; x++) { if (!inMap(x, y) || ground[idx(x, y)] !== G.TAXI) continue; const p = rwAlong(rw, x + .5, y + .5), q = e ? p - rw.len : -p; if (q > 0 && q < STRIP && Math.abs(rwLat(rw, x + .5, y + .5)) < 1.2) gr.strip.set(idx(x, y), rw.id); } }
+  }
+  // components
+  const { comp } = gr; let nc = 0; const stack = [], hasRw = [false];
+  const connTiles = new Set(); for (const id in gr.conns) for (const c of gr.conns[id]) connTiles.add(c.t);
+  for (const i of taxis) {
+    if (comp[i]) continue;
+    comp[i] = ++nc; stack.push(i); hasRw[nc] = false;
+    while (stack.length) {
+      const t = stack.pop(), x = t % N, y = (t / N) | 0, m = links[t]; if (connTiles.has(t)) hasRw[nc] = true;
+      for (let d = 0; d < 8; d++) {
+        let to = -1; if (m >> d & 1) to = idx(x + D8[d][0], y + D8[d][1]); else { const c = gr.cross.get(t * 8 + d); if (c) to = c.to; }
+        if (to >= 0 && !comp[to]) { comp[to] = nc; stack.push(to); }
+      }
+    }
+  }
+  gr.hasRw = hasRw;
+  return gr;
+}
+
+// Middle tile behind the tail of a stand, or -1 when that is off the map.
+export function standEntry(s) {
+  const f = frameOf(s), k = f.n / 2 + f.step, x = Math.floor(f.cx - f.ux * k + 1e-6), y = Math.floor(f.cy - f.uy * k + 1e-6);
+  return inMap(x, y) ? idx(x, y) : -1;
+}
+export function standLinked(g, s) {
+  const gr = graphOf(g), e = standEntry(s);
+  return e >= 0 && g.state.ground[e] === G.TAXI && !!gr.hasRw[gr.comp[e]];
+}
+// Where the aircraft's centre comes to rest.
+export function parkPoint(s, type) {
+  const L = LEN(type), F = frameOf(s), n = F.n; let gap = s.size === 'S' ? .12 : s.size === 'M' ? .35 : .55;
+  if (gap + L > n - .05) gap = (n - L) / 2;
+  const front = n / 2 - gap - L / 2;
+  return [F.cx + F.ux * front, F.cy + F.uy * front];
+}
+
+// ---- route search ------------------------------------------------------------------------------
+// State = tile * 16 + mode * 8 + nose heading (0..7). mode 0 = rolling forward, 1 = being pushed back.
+const SN = NN * 16, dist = new Float64Array(SN), prev = new Int32Array(SN), stamp = new Int32Array(SN); let stampN = 0;
+let hk = new Float64Array(4096), hv = new Int32Array(4096), hn = 0;
+function hpush(k, v) {
+  if (hn >= hk.length) { const a = new Float64Array(hk.length * 2); a.set(hk); hk = a; const b = new Int32Array(hv.length * 2); b.set(hv); hv = b; }
+  let i = hn++; while (i > 0) { const p = (i - 1) >> 1; if (hk[p] <= k) break; hk[i] = hk[p]; hv[i] = hv[p]; i = p; } hk[i] = k; hv[i] = v;
+}
+function hpop() {
+  const v = hv[0], k = hk[--hn], x = hv[hn]; let i = 0;
+  for (;;) { let c = 2 * i + 1; if (c >= hn) break; if (c + 1 < hn && hk[c + 1] < hk[c]) c++; if (hk[c] >= k) break; hk[i] = hk[c]; hv[i] = hv[c]; i = c; }
+  hk[i] = k; hv[i] = x; return v;
+}
+const STEP = [1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2], TURN = [0, .4, 1, 2.6, 9];
+
+/* starts: [{tile, dir, mode, cost}], goals: Map(tile -> fn(dir) => extra cost or -1). Returns {cost, tile, steps:[{t,dir,mode}]} or null.
+   size: S|M|L of the mover (long aircraft need more straight pavement when pushed back). avoid: runway id that may not be crossed. */
+export function route(g, starts, goals, size, avoid, own = 0) { // own: the aircraft asking, which may cross the pavement it is waiting on itself
+  const P = g._park, shut = t => P && P.has(t) && P.get(t) !== own;
+  const gr = graphOf(g), { ground } = g.state, { links } = gr, Q = g._q; FLOW = g.x.flow; stampN++; hn = 0;
+  for (const s of starts) {
+    const k = s.tile * 16 + (s.mode ? 8 : 0) + s.dir;
+    if (stamp[k] === stampN && dist[k] <= s.cost) continue;
+    stamp[k] = stampN; dist[k] = s.cost; prev[k] = -1; hpush(s.cost, k);
+  }
+  const tc = size === 'S' ? 1.2 : 2.6; let best = Infinity, bestK = -1; // corners cost enough that nobody turns round on a two-by-two block of taxiway
+
+  while (hn) {
+    const kk = hk[0], k = hpop(); if (kk > dist[k]) continue; if (kk >= best) break;
+    const t = k >> 4, mode = (k >> 3) & 1, dir = k & 7, x = t % N, y = (t / N) | 0, lk = links[t];
+    if (!mode) { const gf = goals.get(t); if (gf) { const e = gf(dir); if (e >= 0 && kk + e < best) { best = kk + e; bestK = k; } } }
+    const relax = (nk, c) => { if (stamp[nk] !== stampN || dist[nk] > c) { stamp[nk] = stampN; dist[nk] = c; prev[nk] = k; hpush(c, nk); } };
+    if (mode) { // reverse
+      const tail = (dir + 4) & 7;
+      for (let m = 0; m < 8; m++) {
+        const tn = turn8(tail, m); if (tn > 2 || !(lk >> m & 1)) continue; const nx = x + D8[m][0], ny = y + D8[m][1], nt = idx(nx, ny); if (gr.strip.has(nt) || shut(nt)) continue;
+        let over = 0; for (let k = 1; k <= (size === 'L' ? 3 : size === 'M' ? 2 : 1); k++) { const tx = nx + D8[m][0] * k, ty = ny + D8[m][1] * k; if (inMap(tx, ty) && (ground[idx(tx, ty)] === G.RUNWAY || gr.strip.has(idx(tx, ty)))) over = 9; } // keep the tail off the runway
+        relax(nt * 16 + 8 + ((m + 4) & 7), kk + 2.6 * STEP[m] + over + [0, .7, 1.2][tn] + busy(Q, nt, m));
+      }
+      // Start rolling forward from here. Straight ahead is what a crew wants; turning on the spot is a last resort.
+      const came = prev[k] >= 0;
+      if (came && lk >> dir & 1) { const ft = idx(x + D8[dir][0], y + D8[dir][1]); if (!shut(ft)) relax(ft * 16 + dir, kk + 3 + busy(Q, ft, dir)); }
+      for (let d = 0; d < 8; d++) if (d === dir || !(d & 1) || lk >> d & 1) relax(t * 16 + d, kk + (d === dir ? 12 : 17));
+    } else {
+      for (let m = 0; m < 8; m++) {
+        const tn = turn8(dir, m); if (tn > 3) continue; let c = kk + STEP[m] + TURN[tn] * tc, nt;
+        if (!(lk >> m & 1)) { const cr = gr.cross.get(t * 8 + m); if (!cr || cr.rw === avoid) continue; nt = cr.to; c += 11; }
+        else { nt = idx(x + D8[m][0], y + D8[m][1]); if (gr.strip.has(nt)) c += 2.5; }
+        if (!shut(nt)) relax(nt * 16 + m, c + busy(Q, nt, m));
+      }
+    }
+  }
+  if (bestK < 0) return null;
+  const steps = []; for (let k = bestK; k >= 0; k = prev[k]) steps.push({ t: k >> 4, dir: k & 7, mode: (k >> 3) & 1 });
+  steps.reverse(); return { cost: best, tile: bestK >> 4, steps };
+}
+function busy(Q, t, m) { // prefer pavement nobody has claimed, avoid head-on claims, keep to the usual direction of travel
+  const f = FLOW[t]; let c = f !== undefined && turn8(f, m) > 2 ? .4 : 0; const q = Q.get(t); if (!q) return c;
+  for (const e of q) c += turn8(e.d, m) > 2 ? 1.3 : .3;
+  return c > 5 ? 5 : c;
+}
+let FLOW = {};
+
+// ---- smooth paths ------------------------------------------------------------------------------
+// wp: [[x, y, r], ...] corner points with a rounding radius. The sampled path is rebuilt from wp after loading.
+export function compilePath(g, wp, type, rev) {
+  const A = AIRCRAFT[type], taxi = A ? A.taxi : 3.6, dec = A ? 1.25 : 3.5, X = [], Y = [], VG = [], ground = g.state.ground;
+  const P = []; for (const p of wp) { const l = P[P.length - 1]; if (!l || Math.hypot(p[0] - l[0], p[1] - l[1]) > 1e-6) P.push(p); }
+  if (P.length === 1) P.push([P[0][0] + 1e-4, P[0][1], 0]);
+  const put = (x, y, v) => { const n = X.length; if (n && Math.hypot(x - X[n - 1], y - Y[n - 1]) < 1e-7) { VG[n - 1] = Math.min(VG[n - 1], v); return; } X.push(x); Y.push(y); VG.push(v); };
+  const straight = (x0, y0, x1, y1) => {
+    const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.ceil(L / .3));
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * i / n, tx = Math.floor(x), ty = Math.floor(y);
+      const gt = inMap(tx, ty) ? ground[idx(tx, ty)] : 0;
+      put(x, y, rev ? .8 : !A ? (gt === G.GRASS || gt === G.FIELD ? 1.7 : gt === G.RUNWAY ? 4 : taxi) : gt === G.RUNWAY ? 5 : taxi);
+    }
+  };
+  let cx = P[0][0], cy = P[0][1];
+  for (let i = 1; i < P.length - 1; i++) {
+    const p = P[i], a = P[i - 1], b = P[i + 1];
+    let ux = p[0] - a[0], uy = p[1] - a[1], vx = b[0] - p[0], vy = b[1] - p[1]; const lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy); ux /= lu; uy /= lu; vx /= lv; vy /= lv;
+    const th = Math.acos(clamp(ux * vx + uy * vy, -1, 1));
+    if (th < .02 || th > 3.1) { straight(cx, cy, p[0], p[1]); cx = p[0]; cy = p[1]; continue; }
+    const tn = Math.tan(th / 2), lim = Math.min(i === 1 ? lu : lu / 2, i === P.length - 2 ? lv : lv / 2), tl = Math.min((A && !rev && th < .9 ? Math.max(p[2] || .5, 1.2) : p[2] || .5) * tn, lim), r = tl / tn;
+    const x0 = p[0] - ux * tl, y0 = p[1] - uy * tl; straight(cx, cy, x0, y0);
+    const side = Math.sign(ux * vy - uy * vx), ox = x0 - uy * side * r, oy = y0 + ux * side * r, a0 = Math.atan2(y0 - oy, x0 - ox), n = Math.max(2, Math.ceil(th / .16));
+    const v = !A ? 1.6 : rev ? .62 : Math.min(taxi, th < .82 ? taxi : .7 + .85 * r);
+    for (let j = 0; j <= n; j++) { const an = a0 + side * th * j / n; put(ox + Math.cos(an) * r, oy + Math.sin(an) * r, v); }
+    cx = p[0] + vx * tl; cy = p[1] + vy * tl;
+  }
+  straight(cx, cy, P[P.length - 1][0], P[P.length - 1][1]);
+  const n = X.length, S = new Float64Array(n), V = new Float64Array(n);
+  for (let i = 1; i < n; i++) S[i] = S[i - 1] + Math.hypot(X[i] - X[i - 1], Y[i] - Y[i - 1]);
+  // A long aircraft is still turning until its tail is round, so it keeps the corner speed for that long. Big ones sweep wide and need not crawl.
+  if (A && !rev) { const d = A.len / 18 * .4, up = Math.max(0, A.len / 18 - .8) * .2; for (let i = 0; i < n; i++) { let m = VG[i]; for (let j = i - 1; j >= 0 && S[i] - S[j] < d; j--) if (VG[j] < m) m = VG[j]; for (let j = i + 1; j < n && S[j] - S[i] < d; j++) if (VG[j] < m) m = VG[j]; V[i] = m < taxi ? Math.min(taxi, m + up) : VG[i]; } } else V.set(VG);
+  // running integral of the line, for bodyAt
+  const IX = new Float64Array(n), IY = new Float64Array(n); for (let i = 1; i < n; i++) { const h = (S[i] - S[i - 1]) / 2; IX[i] = IX[i - 1] + (X[i] + X[i - 1]) * h; IY[i] = IY[i - 1] + (Y[i] + Y[i - 1]) * h; }
+  V[n - 1] = 0; for (let i = n - 2; i >= 0; i--) V[i] = Math.min(V[i], Math.sqrt(V[i + 1] * V[i + 1] + 2 * dec * (S[i + 1] - S[i])));
+  return { n, X: Float64Array.from(X), Y: Float64Array.from(Y), S, V, IX, IY, len: S[n - 1], i: 0 };
+}
+function seek(c, s) { let i = c.i; while (i > 0 && c.S[i] > s) i--; while (i < c.n - 2 && c.S[i + 1] <= s) i++; return (c.i = i); }
+export function pointAt(c, s, out) { // extrapolates in a straight line past both ends
+  const i = seek(c, s), d = c.S[i + 1] - c.S[i] || 1e-9, f = (s - c.S[i]) / d;
+  out[0] = c.X[i] + (c.X[i + 1] - c.X[i]) * f; out[1] = c.Y[i] + (c.Y[i + 1] - c.Y[i]) * f; return out;
+}
+const Q0 = [0, 0], Q1 = [0, 0], J = [0, 0];
+function integral(c, s, q) { pointAt(c, s, q); const i = c.i, h = (s - c.S[i]) / 2; J[0] = c.IX[i] + (c.X[i] + q[0]) * h; J[1] = c.IY[i] + (c.Y[i] + q[1]) * h; }
+// Where the body of something 2d long is, and which way it points, with its middle at s. The place is the mean of the line under it, and
+// the rate of change of that mean is exactly the chord from end to end: so it always rolls the way it points and never slides sideways.
+export function bodyAt(c, s, d, out) { integral(c, s + d, Q1); const x = J[0], y = J[1]; integral(c, s - d, Q0); out[0] = (x - J[0]) / (2 * d); out[1] = (y - J[1]) / (2 * d); out[2] = Math.atan2(Q1[1] - Q0[1], Q1[0] - Q0[0]); return out; }
+export function speedAt(c, s) { const i = seek(c, clamp(s, 0, c.len)), d = c.S[i + 1] - c.S[i] || 1e-9, f = clamp((s - c.S[i]) / d, 0, 1); return c.V[i] + (c.V[i + 1] - c.V[i]) * f; }
+
+// Turn a list of tile steps into corner waypoints (collinear points dropped).
+export function corners(pts) {
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    if (out.length && Math.hypot(p[0] - out[out.length - 1][0], p[1] - out[out.length - 1][1]) < 1e-6) continue;
+    if (i > 0 && i < pts.length - 1 && out.length) {
+      const a = out[out.length - 1], b = pts[i + 1], c = (p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]), dt = (p[0] - a[0]) * (b[0] - p[0]) + (p[1] - a[1]) * (b[1] - p[1]);
+      if (Math.abs(c) < 1e-9 && dt > 0) continue;
+    }
+    out.push([+p[0].toFixed(4), +p[1].toFixed(4), p[2] || .5]);
+  }
+  return out;
+}
+
+// Which taxi tiles and runways a path covers: claims [{t,a,b,d}] and zones [{r,a,b}] with a..b in path distance.
+const tmp = [0, 0];
+// d > 0: the body of a long aircraft cuts corners by a tile, so those tiles are claimed as well.
+export function annotate(g, c, from, to, d = 0) {
+  const cut = new Map();
+  const gr = graphOf(g), { ground, occ } = g.state, claims = [], zones = []; let lx = NaN, ly = NaN, lt = -1;
+  const n = Math.max(1, Math.ceil((to - from) / .08));
+  for (let k = 0; k <= n; k++) {
+    const s = from + (to - from) * k / n; pointAt(c, s, tmp); const x = Math.floor(tmp[0]), y = Math.floor(tmp[1]);
+    if (!inMap(x, y)) { lt = -1; lx = tmp[0]; ly = tmp[1]; continue; }
+    const t = idx(x, y);
+    if (ground[t] === G.TAXI) {
+      const l = claims[claims.length - 1];
+      const dx = tmp[0] - lx, dy = tmp[1] - ly, d = lx !== lx || (Math.abs(dx) + Math.abs(dy)) < 1e-9 ? -1 : dir8(dx, dy);
+      if (l && l.t === t && t === lt) { l.b = +s.toFixed(3); if (l.d < 0) l.d = d; }
+      else claims.push({ t, a: +s.toFixed(3), b: +s.toFixed(3), d });
+    }
+    let r = 0; if (ground[t] === G.RUNWAY) r = occ[t]; else if (gr.strip.has(t)) r = gr.strip.get(t);
+    if (r) { const z = zones[zones.length - 1]; if (z && z.r === r && s - z.b < .6) z.b = +s.toFixed(3); else zones.push({ r, a: +s.toFixed(3), b: +s.toFixed(3) }); }
+    if (d > .7 && claims.length) {
+      const ax = tmp[0], ay = tmp[1]; pointAt(c, s - d, tmp); const bx = tmp[0], by = tmp[1]; pointAt(c, s + d, tmp); const fx = tmp[0], fy = tmp[1]; tmp[0] = ax; tmp[1] = ay;
+      for (let w = .25; w < .8; w += .25) { const mx = Math.floor(bx + (fx - bx) * w), my = Math.floor(by + (fy - by) * w); if (!inMap(mx, my)) continue; const m = idx(mx, my); if (m !== t && ground[m] === G.TAXI && !(cut.has(m) && cut.get(m).b === +s.toFixed(3))) { const e = cut.get(m); if (e) e.b = +s.toFixed(3); else cut.set(m, { t: m, a: +s.toFixed(3), b: +s.toFixed(3), d: claims[claims.length - 1].d }); } }
+    }
+    lt = t; lx = tmp[0]; ly = tmp[1];
+  }
+  for (const e of cut.values()) if (!claims.some(q => q.t === e.t)) { let k = claims.length; while (k > 0 && claims[k - 1].a > e.a) k--; claims.splice(k, 0, e); }
+  return { claims, zones };
+}
