@@ -5,6 +5,7 @@ import { graphOf, standEntry, standLinked } from './graph.js';
 import { setTail, AXIS, D8, UNIT, tilesOf, diagTiles, rwLat, rwOrg, rwPoint, rwAlong, isDiag, face8, sizeD, boxD, quartersD, insideD, centreOf, frameOf, ringD, sharesWall, cornerGap, gapStyles, gapTiles } from './geom.js';
 import { nameTaxiways } from './signs.js';
 import { build$ } from './economy.js';
+import { laneOf, laneOk } from './deice.js';
 import { findCrossings, mayCross } from './cross.js';
 import { unclear } from './aircraft.js';
 import { sendHome } from './vehicles.js';
@@ -59,8 +60,9 @@ export function refresh(g) {
     if (I.terminal) { const f = touching(o, o.rot); if (!joined(f)) { o.ok = false; o.issue = any(f) ? 'No road to the highway' : 'The front needs a road'; } }
     else if (I.spaces || o.type === 'hotel' || o.type === 'fbo') { const f = touching(o, -1); if (!joined(f)) { o.ok = false; o.issue = any(f) ? 'No road to the highway' : 'Must touch a road'; } }
     else if (I.concourse) { o.ok = false; o.issue = 'Must touch a working terminal'; }
+    else if (I.lane && !laneOk(st, o)) { o.ok = false; o.issue = 'The taxiway has to run on at both ends'; }
   }
-  findLinks(g); const cq = (K.term || []).filter(o => o.ok), take = o => { if (o && !o.ok && ITEMS[o.type] && ITEMS[o.type].concourse) { o.ok = true; o.issue = null; cq.push(o); } };
+  g._iceT = new Set((K.deice || []).flatMap(o => laneOf(o).map(([x, y]) => idx(x, y)))); findLinks(g); const cq = (K.term || []).filter(o => o.ok), take = o => { if (o && !o.ok && ITEMS[o.type] && ITEMS[o.type].concourse) { o.ok = true; o.issue = null; cq.push(o); } };
   for (let i = 0; i < cq.length; i++) { const c = cq[i]; for (const L of g._links) if (L.a === c.id) take(objects[L.b]); else if (L.b === c.id) take(objects[L.a]); if (isDiag(c)) for (const o of K.concourse || []) if (isDiag(o) && sharesWall(o, c)) take(o); for (const t of touching(c, -1)) take(objects[occ[t]]); }
   for (const s of g._stands) { setTail(s, t => ground[t] === G.TAXI, N); s.gate = isGate(st, s, s.kind); s.linked = standLinked(g, s); if (s.kind === 'cargo') { s.ok = !!K.warehouse; s.issue = s.ok ? null : 'Needs a cargo warehouse on the field'; } }
   findCrossings(g); nameRunways(g._rws); codeStands(g); try { nameTaxiways(g); } catch (e) { console.warn('signs', e); g._signs = []; }
@@ -192,12 +194,13 @@ function turnedAt(g, item, I, o, free) {
 }
 function planPlace(g, item, I, x, y, rot, free) {
   const st = g.state, w = rot & 1 ? I.h : I.w, h = rot & 1 ? I.w : I.h, x0 = x - Math.floor(w / 2), y0 = y - Math.floor(h / 2), tiles = [], put = []; let cost = I.cost;
-  for (let b = y0; b < y0 + h; b++) for (let a = x0; a < x0 + w; a++) { const why = freeTile(st, a, b, free); tiles.push({ x: a, y: b, ok: !why, why }); if (!why) { put.push(idx(a, b)); cost += clearCost(st.scen[idx(a, b)]); } }
+  const lane = I.lane ? new Set(laneOf({ x: x0, y: y0, rot }).map(([a, b]) => b * N + a)) : null; for (let b = y0; b < y0 + h; b++) for (let a = x0; a < x0 + w; a++) { if (lane && lane.has(b * N + a) && inMap(a, b) && st.ground[idx(a, b)] === G.TAXI && (free || ownedAt(st, a, b))) { tiles.push({ x: a, y: b, ok: true }); continue; } const why = freeTile(st, a, b, free); tiles.push({ x: a, y: b, ok: !why, why }); if (!why) { put.push(idx(a, b)); cost += clearCost(st.scen[idx(a, b)]); } }
   if (!free) { const C = graphOf(g).corner; if (C.size) for (const t of tiles) if (t.ok && C.has(idx(t.x, t.y))) { t.ok = false; t.why = 'Too close to a diagonal taxiway'; } }
   let reason = sum(tiles); const o = { type: item, x: x0, y: y0, w, h, rot, size: I.size, kind: I.kind }, preview = {};
   if (I.size) { setTail(o, t => st.ground[t] === G.TAXI, N); const e = standEntry(o); preview.gate = isGate(st, o, I.kind); preview.connects = e >= 0 && st.ground[e] === G.TAXI && !!graphOf(g).hasRw[graphOf(g).comp[e]]; preview.entry = e >= 0 ? { x: e % N, y: Math.floor(e / N) } : null; }
   else if (I.terminal) preview.connects = touching(o, rot).some(t => isRoad(st.ground[t])); else if (I.spaces || item === 'hotel' || item === 'fbo') preview.connects = touching(o, -1).some(t => isRoad(st.ground[t]));
   if (I.terminal || I.concourse) for (const p of wings(g, o)) { const L = linkOf(st, o, p); if (L) { preview.link = L; break; } }
+  if (I.lane) { const [p, , q] = laneOf(o), d = rot & 1 ? [0, 1] : [1, 0], T = (a, b) => inMap(a, b) && st.ground[idx(a, b)] === G.TAXI; preview.connects = T(p[0] - d[0], p[1] - d[1]) && T(q[0] + d[0], q[1] + d[1]); }
   if (I.concourse) { preview.connects = !!preview.link || touching(o, -1).some(t => { const q = st.objects[st.occ[t]], J = q && ITEMS[q.type]; return J && (J.terminal || J.concourse); }); if (!reason && !preview.connects) reason = 'A concourse must touch a terminal or another concourse'; }
   return { ok: !reason, reason, cost, tiles: strip(tiles), x: x0, y: y0, w, h, preview, put, count: 1 };
 }
@@ -209,6 +212,7 @@ function grown(g, rw, lo, hi) {
   for (const a of g.state.aircraft) if (a.runway === rw.id) { const k = a.act ? hi : lo; if (!k) continue; if (a.phase === 'approach' || a.phase === 'flare') a.dq = (a.dq || 0) + k; else if (a.phase === 'takeoff') a.u += k; if (a.line !== undefined) a.line += k; if (a.nx && a.nx.line !== undefined) a.nx.line += k; }
   const P = g.x.plough; if (P && P.rw === rw.id && P.c) { P.c[0] += lo; P.c[1] += lo; if (rw.clr) rw.clr = P.c; } else if (rw.clr) { rw.clr[0] += lo; rw.clr[1] += lo; } g._paths && g._paths.clear();
 }
+const layLane = (st, o) => { for (const [x, y] of laneOf(o)) { const t = idx(x, y); if (st.ground[t] !== G.TAXI) st.look[t] = 0; st.ground[t] = G.TAXI; st.occ[t] = 0; st.scen[t] = 0; } };
 export function place(g, item, x, y, rot, x2, y2, free) {
   const r = canPlace(g, item, x, y, rot, x2, y2, free), st = g.state; if (!r.ok) return pub(r); const I = ITEMS[item], rec = { at: g.x.play, item, cost: r.cost, tiles: r.put.concat(r.clr || []).map(t => [t, st.ground[t], st.scen[t], st.look[t]]), obj: 0 }, cost = free ? 0 : r.cost; let id = 0;
   if (I.tool === 'line') { for (const t of r.put) { const same = item === 'taxi_g' || st.ground[t] !== G.TAXI; st.ground[t] = item === 'road' ? G.ROAD : G.TAXI; st.scen[t] = 0; if (same) st.look[t] = LOOK[item] || 0; } for (const t of r.clr) st.scen[t] = 0; }
@@ -220,7 +224,7 @@ export function place(g, item, x, y, rot, x2, y2, free) {
     for (const t of r.put) { st.ground[t] = G.RUNWAY; st.scen[t] = 0; st.occ[t] = id; }
   } else {
     id = newId(g); const o = st.objects[id] = { id, type: item, x: r.x, y: r.y, w: r.w, h: r.h, rot: r.rot, builtAt: Math.floor(st.time), paid: cost }; if (r.rot > 3) Object.assign(o, { da: r.da, db: r.db, dA: r.dA, dB: r.dB }); for (const t of r.clr || []) st.scen[t] = 0; if (I.size) Object.assign(o, { size: I.size, kind: I.kind, gate: false, linked: false, aircraft: 0, bridge: 0, code: '' }); else Object.assign(o, { ok: true, issue: null }); if (st.scheme && canPaint(o)) o.c = st.scheme.slice();
-    for (const t of r.put) { st.ground[t] = I.size ? G.STAND : G.BUILDING; st.scen[t] = 0; st.occ[t] = id; } rec.obj = id;
+    for (const t of r.put) { st.ground[t] = I.size ? G.STAND : G.BUILDING; st.scen[t] = 0; st.occ[t] = id; } rec.obj = id; if (I.lane) layLane(st, o);
   }
   if (!free) { build$(g, cost); g.x.undo.push(rec); if (g.x.undo.length > 12) g.x.undo.shift(); g.emit({ type: 'build', item, x: r.x + r.w / 2, y: r.y + r.h / 2, id, cost }); if (I.tool !== 'line' && I.tool !== 'rect') g.emit({ type: 'cash', amount: -cost, x: r.x + r.w / 2, y: r.y + r.h / 2, label: I.name }); }
   st.mapRev++; if (I.tool !== 'line' && LOOK_ON[LOOK[item]] !== G.APRON && item !== 'apron') blockVehicles(g, r.put); refresh(g); const out = pub(r); out.id = id; return out;
@@ -288,7 +292,7 @@ export function canMove(g, id, x, y, rot) {
 export function move(g, id, x, y, rot) {
   const r = canMove(g, id, x, y, rot), st = g.state; if (!r.ok) return pub(r); const o = st.objects[id], I = ITEMS[o.type], from = tilesOf(o).map(([a, b]) => idx(a, b)), all = [...new Set([...from, ...r.put, ...(r.clr || [])])], spot = p => ({ x: p.x, y: p.y, w: p.w, h: p.h, rot: p.rot, da: p.da, db: p.db, dA: p.dA, dB: p.dB });
   const rec = { at: g.x.play, item: 'move', cost: r.cost, tiles: all.map(t => [t, st.ground[t], st.scen[t], st.occ[t], st.look[t]]), obj: 0, mv: { id: o.id, ...spot(o) } };
-  for (const t of from) { st.ground[t] = G.GRASS; st.occ[t] = 0; } Object.assign(o, spot(r)); for (const t of r.clr || []) st.scen[t] = 0; if (I.size) o.bridge = 0; for (const t of r.put) { st.ground[t] = I.size ? G.STAND : G.BUILDING; st.scen[t] = 0; st.occ[t] = o.id; }
+  for (const t of from) { st.ground[t] = G.GRASS; st.occ[t] = 0; } Object.assign(o, spot(r)); for (const t of r.clr || []) st.scen[t] = 0; if (I.size) o.bridge = 0; for (const t of r.put) { st.ground[t] = I.size ? G.STAND : G.BUILDING; st.scen[t] = 0; st.occ[t] = o.id; } if (I.lane) layLane(st, o);
   build$(g, r.cost); g.x.undo.push(rec); if (g.x.undo.length > 12) g.x.undo.shift(); g.emit({ type: 'build', item: o.type, moved: true, x: r.x + r.w / 2, y: r.y + r.h / 2, id: o.id, cost: r.cost }); g.emit({ type: 'cash', amount: -r.cost, x: r.x + r.w / 2, y: r.y + r.h / 2, label: 'Moving' });
   st.mapRev++; blockVehicles(g, r.put); refresh(g); rehome(g, o.id); const out = pub(r); out.id = o.id; return out;
 }

@@ -3,11 +3,12 @@ import { maybeEmergency, incidentTouchdown } from './incident.js';
 import { N, AIRCRAFT, AIRLINES, SPECIAL_OPERATORS, DESTS, G } from '../config.js';
 import { clamp, rnd, rr, ri, pick, chance, clock, SIZE_N, LEN, money, shortMoney, effLen } from './util.js';
 import { earn, spend, addRating } from './economy.js';
-import { tryDeparture, releaseAll, runwayFits, standFits, sizeOf, fboRamp } from './aircraft.js';
+import { tryDeparture, bayWay, releaseAll, runwayFits, standFits, sizeOf, fboRamp } from './aircraft.js';
 import { dispatch, sendHome, sendFire } from './vehicles.js';
 import { ownParked, ownAirborne, ownGone, ownReadyToBoard, ownCargo } from './airline.js';
 import { news } from './news.js';
 import { shutSpells, shutIn } from './weather.js';
+import { icing, baysOf, sprayed } from './deice.js';
 import { CITY, regionOf } from '../regions.js';
 
 export const flightName = ac => ac.flight;
@@ -194,7 +195,7 @@ export function onTouchdown(g, ac, rw) {
 }
 export function onParked(g, ac) {
   const st = g.state; ac.parkT = st.time; delete ac.nv0; if (ac.late) delete ac.late; else { const k = AIRCRAFT[ac.type].stand, v = st.time - ac.cmtT; g.x.inMin[k] = +((g.x.inMin[k] || 36) * .85 + v * .15).toFixed(2); } ac.eta = Math.round(st.time); ac.delay = Math.max(0, Math.round(st.time - ac.sta)); ac.arrLate = ac.ns ? 0 : ac.delay; ac.gate = AIRCRAFT[ac.type].stand !== 'S' && !!(st.objects[ac.stand] && st.objects[ac.stand].gate); /* the little ones have stairs in the door */ ac.hold = null; ac.svc = svc0(); ac.step = 0; ac.readyT = 0; ac.isReady = false;
-  const T = AIRCRAFT[ac.type], wx = st.weather; ac.fuelNeed = +(T.fuel * rr(g, .75, 1.05)).toFixed(2); ac.fuelGot = 0; ac.fuelWait = 0; ac.deice = (wx.kind === 'snow' || (wx.snowDepth > .15 && wx.temp <= 0)) ? 1 : 0; ac.deiced = 0; if (!ac.std || ac.std < st.time + T.turn * .7) ac.etd = Math.round(st.time + T.turn);
+  const T = AIRCRAFT[ac.type], wx = st.weather; ac.fuelNeed = +(T.fuel * rr(g, .75, 1.05)).toFixed(2); ac.fuelGot = 0; ac.fuelWait = 0; ac.deice = 0; ac.deiced = 0; delete ac.truck; delete ac.asked; delete ac.ds; delete ac.bay; if (!ac.std || ac.std < st.time + T.turn * .7) ac.etd = Math.round(st.time + T.turn);
   if (ac.kind === 'visitor') ac.std = Math.max(ac.std, st.time + T.turn);
   const J = [], S = T.stand; J.push({ k: 'fuel', st: 0, v: 0 });
   if (ac.kind === 'visitor') { if (S !== 'S') J.push({ k: 'cater', st: 0, v: 0 }); } else if (S !== 'S') { if (!T.freighter) { if (!ac.gate) { J.push({ k: 'stairs', st: 0, v: 0 }); if (ac.pax) J.push({ k: 'bus', st: 0, v: 0 }); } J.push({ k: 'cater', st: 0, v: 0 }); J.push({ k: 'tug', st: 0, v: 0 }); if (S === 'L') J.push({ k: 'loader', st: 0, v: 0 }); } else { J.push({ k: 'loader', st: 0, v: 0 }); J.push({ k: 'tug', st: 0, v: 0 }); } }
@@ -238,8 +239,10 @@ export function turnaroundTick(g, ac, dm) { // dm = game minutes since last call
   if (v.deboard > .4) finish(g, ac, 'amb'); if (v.load >= 1) { finish(g, ac, 'tug'); finish(g, ac, 'loader'); } if (v.board >= 1) { finish(g, ac, 'stairs'); finish(g, ac, 'bus'); }
   if (go && !need(ac, 'pushback') && (small || v.unload > (T.freighter ? .9 : .5))) ac.jobs.push({ k: 'pushback', st: 0, v: 0 });
   let ready = go && v.board >= 1 && v.load >= 1 && v.fuel >= 1 && v.unload >= 1;
+  if (!ac.deiced && !ac.truck && go && !ac.asked && Math.min(v.board, v.load) > .4 && baysOf(g).length && icing(g)) { ac.asked = 1; if (!bayWay(g, ac)) ac.truck = 1; }
+  if (!ac.deiced) ac.deice = icing(g) && (ac.truck || !baysOf(g).length) ? 1 : 0; // a bay on the way out does it, if there is one
   if (ac.deice && go && Math.min(v.board, v.load) > .5 && !need(ac, 'deice')) ac.jobs.push({ k: 'deice', st: 0, v: 0 });
-  if (ready && ac.deice && ac.deiced < 1) { ac.deiced = Math.min(1, ac.deiced + (working(ac, 'deice') || 0) * dm / 10); ready = ac.deiced >= 1; if (ready) finish(g, ac, 'deice'); }
+  if (ready && ac.deice && ac.deiced < 1) { ac.deiced = Math.min(1, ac.deiced + (need(ac, 'deice') && need(ac, 'deice').st === 4 ? wx.kind === 'snow' && st.level > 1 ? .22 : .45 : working(ac, 'deice') || 0) * dm / (small ? 9 : T.stand === 'M' ? 14 : 20)); ready = ac.deiced >= 1; if (ready) { const j = need(ac, 'deice'), paid = j && j.st === 2; finish(g, ac, 'deice'); if (paid) sprayed(g, ac); else ac.deiced = 1; } }
   if (stand && stand.gate) { const want = small || T.freighter || v.board >= 1 && ready ? 0 : 1; stand.bridge = clamp(stand.bridge + (want ? 1 : -1) * dm / 9, 0, 1); if (stand.bridge > 0 && !want) ready = false; }
   // What is it waiting for, in plain words.
   if (!ready) { ac.hold = ac.fuelWait > 0 && v.fuel < 1 && ac.fuelGot <= 0 ? 'Waiting for fuel: the tanks are empty' : ac.jobs.some(j => j.st === 0 && j.wait > 14) && v.board < 1 ? 'Waiting for a free ' + VN[ac.jobs.find(j => j.st === 0 && j.wait > 14).k] : ac.deice && v.board >= 1 && ac.deiced < 1 ? 'Being de-iced' : null; }

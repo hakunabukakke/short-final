@@ -129,7 +129,14 @@ const STEP = [1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2], TURN 
 
 /* starts: [{tile, dir, mode, cost}], goals: Map(tile -> fn(dir) => extra cost or -1). Returns {cost, tile, steps:[{t,dir,mode}]} or null.
    size: S|M|L of the mover (long aircraft need more straight pavement when pushed back). avoid: runway id that may not be crossed. */
+// The way there; or another way (or another gate or runway as good), when that is not much longer, crosses no more runways, pushes back the same and meets fewer coming the other way.
+let HEAD = 1.3;
+const manner = r => { let len = 0, over = 0, back = 0; for (let i = 0; i < r.steps.length; i++) { const s = r.steps[i], p = r.steps[i - 1]; if (s.mode) back++; if (!p) continue; const dx = Math.abs(s.t % N - p.t % N), dy = Math.abs(((s.t / N) | 0) - ((p.t / N) | 0)); if (Math.max(dx, dy) > 1) over++; len += Math.hypot(dx, dy); } return { len, over, back }; };
 export function route(g, starts, goals, size, avoid, own = 0) { // own: the aircraft asking, which may cross the pavement it is waiting on itself
+  const a = search(g, starts, goals, size, avoid, own); if (!a || a.steps.length < 8) return a; HEAD = 3.5; const b = search(g, starts, goals, size, avoid, own); HEAD = 1.3; if (!b) return a;
+  const A = manner(a), B = manner(b); return B.over > A.over || B.back !== A.back || B.len > A.len + 26 ? a : { cost: a.cost, tile: b.tile, steps: b.steps };
+}
+function search(g, starts, goals, size, avoid, own) {
   const P = g._park, shut = t => P && P.has(t) && P.get(t) !== own;
   const gr = graphOf(g), { ground } = g.state, { links } = gr, Q = g._q; FLOW = g.x.flow; stampN++; hn = 0;
   for (const s of starts) {
@@ -170,8 +177,8 @@ export function route(g, starts, goals, size, avoid, own = 0) { // own: the airc
 }
 function busy(Q, t, m) { // prefer pavement nobody has claimed, avoid head-on claims, keep to the usual direction of travel
   const f = FLOW[t]; let c = f !== undefined && turn8(f, m) > 2 ? .4 : 0; const q = Q.get(t); if (!q) return c;
-  for (const e of q) c += turn8(e.d, m) > 2 ? 1.3 : .3;
-  return c > 5 ? 5 : c;
+  for (const e of q) c += turn8(e.d, m) > 2 ? HEAD : .3;
+  return Math.min(c, HEAD > 2 ? 9 : 5);
 }
 let FLOW = {};
 
@@ -243,6 +250,14 @@ export function corners(pts) {
 // Which taxi tiles and runways a path covers: claims [{t,a,b,d}] and zones [{r,a,b}] with a..b in path distance.
 const tmp = [0, 0];
 // d > 0: the body of a long aircraft cuts corners by a tile, so those tiles are claimed as well.
+// Where a way leads past the end of a runway without going onto it: [{ r, a, b, q, far }], how many tiles beyond the end, and which end (0 or 1).
+export function endsOf(g, c) {
+  const gr = graphOf(g); if (c.ends && c.endsRev === gr.rev) return c.ends; const out = [], { ground, occ } = g.state; let e = null, last = 0, ls = -9; c.endsRev = gr.rev; c.ends = out; if (!gr.strip.size) return out;
+  for (let s = 0; s <= c.len; s += .08) { pointAt(c, s, tmp); const x = Math.floor(tmp[0]), y = Math.floor(tmp[1]); if (!inMap(x, y)) { e = null; continue; } const t = idx(x, y);
+    if (ground[t] === G.RUNWAY) { if (e && s - e.b < .6) out.pop(); e = null; last = occ[t]; ls = s; continue; } const r = gr.strip.get(t); if (!r) { if (e && s - e.b > .6) e = null; continue; } if (last === r && s - ls < .6) { ls = s; continue; } // the way on or off the end itself
+    const rw = g.state.objects[r]; if (!rw) continue; const p = rwAlong(rw, tmp[0], tmp[1]); if (e && e.r === r) { e.b = +s.toFixed(3); e.q = Math.max(e.q, p < 0 ? -p : p - rw.len); } else out.push(e = { r, a: +s.toFixed(3), b: +s.toFixed(3), q: p < 0 ? -p : p - rw.len, far: p > rw.len / 2 ? 1 : 0 }); }
+  return out;
+}
 export function annotate(g, c, from, to, d = 0) {
   const cut = new Map();
   const gr = graphOf(g), { ground, occ } = g.state, claims = [], zones = []; let lx = NaN, ly = NaN, lt = -1;
@@ -257,9 +272,9 @@ export function annotate(g, c, from, to, d = 0) {
       if (l && l.t === t && t === lt) { l.b = +s.toFixed(3); if (l.d < 0) l.d = d; }
       else claims.push({ t, a: +s.toFixed(3), b: +s.toFixed(3), d });
     }
-    let r = 0; if (ground[t] === G.RUNWAY) r = occ[t]; else if (gr.strip.has(t)) r = gr.strip.get(t);
+    let r = 0; const hard = ground[t] === G.RUNWAY; if (hard) r = occ[t]; else if (gr.strip.has(t)) r = gr.strip.get(t);
     if (r) { const z = zones[zones.length - 1], two = gr.both.get(t), near = z && s - z.b < .6; if (near && two && two.includes(z.r)) r = z.r; else if (near && z.x && z.x.includes(r)) { z.r = r; delete z.x; } // on a crossing it is still on the runway it came along
-      if (two && !(near && z.r === r)) { zones.push({ r, a: +s.toFixed(3), b: +s.toFixed(3), x: two }); } else if (z && z.r === r && s - z.b < .6) z.b = +s.toFixed(3); else zones.push({ r, a: +s.toFixed(3), b: +s.toFixed(3) }); }
+      if (two && !(near && z.r === r)) { zones.push({ r, a: +s.toFixed(3), b: +s.toFixed(3), x: two }); } else if (z && z.r === r && s - z.b < .6) z.b = +s.toFixed(3); else zones.push({ r, a: +s.toFixed(3), b: +s.toFixed(3) }); if (hard) zones[zones.length - 1].h = 1; }
     if (d > .7 && claims.length) {
       const ax = tmp[0], ay = tmp[1]; pointAt(c, s - d, tmp); const bx = tmp[0], by = tmp[1]; pointAt(c, s + d, tmp); const fx = tmp[0], fy = tmp[1]; tmp[0] = ax; tmp[1] = ay;
       for (let w = .25; w < .8; w += .25) { const mx = Math.floor(bx + (fx - bx) * w), my = Math.floor(by + (fy - by) * w); if (!inMap(mx, my)) continue; const m = idx(mx, my); if (m !== t && ground[m] === G.TAXI && !(cut.has(m) && cut.get(m).b === +s.toFixed(3))) { const e = cut.get(m); if (e) e.b = +s.toFixed(3); else cut.set(m, { t: m, a: +s.toFixed(3), b: +s.toFixed(3), d: claims[claims.length - 1].d }); } }
@@ -267,5 +282,5 @@ export function annotate(g, c, from, to, d = 0) {
     lt = t; lx = tmp[0]; ly = tmp[1];
   }
   for (const e of cut.values()) if (!claims.some(q => q.t === e.t)) { let k = claims.length; while (k > 0 && claims[k - 1].a > e.a) k--; claims.splice(k, 0, e); }
-  for (const z of zones) delete z.x; return { claims, zones };
+  const real = zones.filter(z => z.h); for (const z of real) { delete z.x; delete z.h; } return { claims, zones: real }; // passing behind the end of a runway is not going onto it: see endsOf
 }
