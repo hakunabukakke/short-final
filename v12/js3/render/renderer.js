@@ -44,9 +44,38 @@ export class Renderer {
     this.rev = -1; this.overlay = { tiles: [], grid: false, ghost: null, sel: null, lines: [] }; this.parts = []; this.time = 0; this.shake = 0; this.flash = 0; this.wx = [];
     this.minS = 0.3; this.maxS = 6; this.ok = false;
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.ok = false; });
-    canvas.addEventListener('webglcontextrestored', () => { this.setup(); this.rev = -1; });
+    canvas.addEventListener('webglcontextrestored', () => this.revive()); this.atlas.fromCard = (...a) => this.fromCard(...a);
   }
-  async load(base, cb) { await this.atlas.load(base, cb); this.paver = new Paver(this.atlas); this.setup(); this.rest = this.atlas.rest(i => { if (this.gl.isContextLost()) return; this.tex[i] = this.upload(this.atlas.images[i]); }); }
+  async load(base, cb) { await this.atlas.load(base, cb); this.paver = new Paver(this.atlas); this.tex = []; for (let i = 0; i < this.atlas.pages.length; i++) if (this.atlas.images[i] && !this.hand(i)) await this.renew(i); this.setup(); this.rest = this.atlas.rest(i => { if (!this.hand(i) && !this.gl.isContextLost()) this.renew(i); }); }
+  // One picture page to the graphics card; the unpacked copy goes, it is sixty megabytes. False when nothing arrived there.
+  hand(i) {
+    const im = this.atlas.images[i], gl = this.gl; if (!im) return false; if (gl.isContextLost()) { this.atlas.drop(i); return false; }
+    const old = this.tex[i]; this.tex[i] = this.upload(im); if (old) gl.deleteTexture(old); if (this.filled(i)) { this.atlas.drop(i); return true; } return false;
+  }
+  fromCard(page, x, y, w, h) {
+    const gl = this.gl, t = this.tex && this.tex[page]; if (!t || gl.isContextLost()) return null; const f = gl.createFramebuffer(), d = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); gl.pixelStorei(gl.PACK_ALIGNMENT, 1); gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); return d;
+  }
+  // Is there really a picture in this page? Looks at the middle of a few of its largest sprites.
+  filled(i) {
+    this.probes = this.probes || []; if (!this.probes[i]) { const L = []; for (const k in this.atlas.sprites) { const s = this.atlas.sprites[k]; if (s.page === i && s.w > 12 && s.h > 12 && !k.endsWith('~s')) L.push(s); } this.probes[i] = L.sort((a, b) => b.w * b.h - a.w * a.h).slice(0, 5); }
+    for (const s of this.probes[i]) { const d = this.fromCard(i, s.x + (s.w >> 1) - 4, s.y + (s.h >> 1) - 4, 8, 8); if (d) for (let k = 0; k < d.length; k += 4) if (d[k] > 1) return true; } return !this.probes[i].length;
+  }
+  async renew(i) { // from the file in memory, a few tries: right after waking up a phone can be short of room
+    for (let k = 0; k < 4; k++) { if (k) await new Promise(r => setTimeout(r, 250 * k)); if (this.gl.isContextLost()) return false; try { const im = await this.atlas.decode(this.atlas.blobs[i]); this.atlas.drop(i); this.atlas.images[i] = im; if (this.hand(i)) return true; } catch (e) { console.warn('picture page', i, e); } } return false;
+  }
+  // The phone took the graphics card away while the game slept: everything on it is made again, the ground and the small aircraft first.
+  async revive() {
+    const me = this.turn = (this.turn || 0) + 1, B = this.atlas.blobs, first = i => !this.atlas.pages[i][4], gone = () => me !== this.turn || this.gl.isContextLost(); this.ok = false; this.tex = []; let good = true;
+    for (const i of B.keys()) if (B[i] && first(i)) { good = await this.renew(i) && good; if (gone()) return; }
+    this.setup(); this.rev = -1; for (const i of B.keys()) if (B[i] && !first(i) && !this.tex[i]) { good = await this.renew(i) && good; if (gone()) return; }
+    this.rev = -1; if (!good && this.onBlank) this.onBlank();
+  }
+  // Back on screen: the card may have kept its place and still lost what was in it
+  async check() {
+    if (!this.ok || this.checking || this.gl.isContextLost()) return; this.checking = true; let good = true; const me = this.turn;
+    try { for (let i = 0; i < this.tex.length; i++) if (this.tex[i] && this.atlas.blobs[i] && !this.filled(i)) { good = await this.renew(i) && good; if (me !== this.turn || !this.ok) return; this.paver.stale = true; this.keep = null; this.rev = -1; } } finally { this.checking = false; }
+    if (!good && this.onBlank) this.onBlank();
+  }
   ready(type) { const s = this.atlas.sprites[type + '@0']; if (s && !this.tex[s.page]) this.atlas.want(s.page); return !s || !!this.tex[s.page]; } // asks for the page if it is one that waits to be asked
   upload(im) {
     const gl = this.gl, t = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -64,7 +93,6 @@ export class Renderer {
   setup() {
     const gl = this.gl; this.fbo = null; this.fw = 0;
     this.P = { g0: this.prog(SH.SPRITE_VS, SH.spriteFS(false, true)), g1: this.prog(SH.SPRITE_VS, SH.spriteFS(true, true)), s0: this.prog(SH.SPRITE_VS, SH.spriteFS(false, false)), s1: this.prog(SH.SPRITE_VS, SH.spriteFS(true, false)), sh: this.prog(SH.SPRITE_VS, SH.SHADOWSPR_FS), shm: this.prog(SH.SHMESH_VS, SH.SHMESH_FS), poly: this.prog(SH.POLY_VS, SH.POLY_FS), glow: this.prog(SH.GLOW_VS, SH.GLOW_FS), sky: this.prog(SH.FULL_VS, SH.SKY_FS), blit: this.prog(SH.FULL_VS, SH.BLIT_FS), ao: this.prog(SH.AO_VS, SH.AO_FS), soft: this.prog(SH.FULL_VS, SH.SOFT_FS), bright: this.prog(SH.FULL_VS, SH.BRIGHT_FS), blur: this.prog(SH.FULL_VS, SH.BLUR_FS), over: this.prog(SH.FULL_VS, SH.OVER_FS), softq: this.prog(SH.PATCH_VS, SH.SOFT_FS) };
-    this.tex = this.atlas.pages.map((_, i) => this.atlas.images[i] ? this.upload(this.atlas.images[i]) : null);
     this.gen = (this.gen || 0) + 1; this.paver.sync(this); const err = gl.getError(); if (err) console.warn('texture upload', err);
     const rows = this.atlas.palettes, pal = new Uint8Array(256 * 4 * rows.length).fill(255); rows.forEach((P, r) => { for (let i = 0; i < P.length / 3; i++) for (let k = 0; k < 3; k++) pal[(r * 256 + i + 2) * 4 + k] = P[i * 3 + k]; });
     this.palTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.palTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, rows.length, 0, gl.RGBA, gl.UNSIGNED_BYTE, pal); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -116,9 +144,26 @@ export class Renderer {
   toStand(st, x, y, d) { // does this taxiway tile lead onto a stand that way?
     const nx = x + DIR[d][0], ny = y + DIR[d][1]; if (nx < 0 || ny < 0 || nx >= N || ny >= N) return false; const o = st.objects[st.occ[ny * N + nx]]; if (!o || !ITEMS[o.type] || ITEMS[o.type].cat !== 'stands') return false; return o.rot === d && (standEntry(o) === y * N + x || isEven(o) && tailTiles(o, N).includes(y * N + x));
   }
+  // Grass squeezed in between concrete and a road or taxiway that runs past at 45 degrees: nobody would leave a triangle of lawn there
+  nooks(st, gr) {
+    const K = this.nook = new Uint8Array(N * N); for (const [list, links] of [[gr.roadList, gr.roads], [gr.taxis, gr.links]]) for (const t of list) if (links[t] & 0xaa) for (const [dx, dy] of DIR) {
+      const x = t % N + dx, y = (t / N | 0) + dy, i = y * N + x; if (x < 1 || y < 1 || x > N - 2 || y > N - 2 || K[i] || st.ground[i] !== G.GRASS || st.scen[i]) continue; let paved = 0, open = 0;
+      for (const [ex, ey] of DIR) { const g = st.ground[(y + ey) * N + x + ex]; if (g === G.APRON || g === G.STAND || g === G.BUILDING) paved++; else if (g !== G.ROAD && g !== G.TAXI) open++; } if (paved && !open) K[i] = 1;
+    }
+  }
+  // For each eighth of a road or taxiway tile, what lies beside it: 'a' apron, 'b' the slabs around a building, '' grass
+  verge(st, x, y, kind, turned) {
+    const at = (nx, ny, k) => { // null: the road or taxiway itself goes on there
+      if (nx < 0 || ny < 0 || nx >= N || ny >= N) return ''; const t = ny * N + nx, g = st.ground[t]; if (this.nook[t]) return 'a'; if (g === kind || kind === G.ROAD && g === G.HIGHWAY) return null; if (g === G.APRON) return 'a'; if (g !== G.STAND && g !== G.BUILDING) return '';
+      if (turned(t)) { for (const [dx, dy] of DIR) if (st.ground[(ny + dy) * N + nx + dx] === G.APRON) return 'a'; return ''; }
+      if (g === G.STAND) return kind === G.TAXI && k >= 0 && this.toStand(st, x, y, k) ? null : 'a'; const o = st.objects[st.occ[t]]; return o && (o.type === 'park' || o.type === 'guardian') ? '' : 'b';
+    };
+    const S = DIR.map(([dx, dy], k) => at(x + dx, y + dy, k)), C = [[1, 1], [-1, 1], [-1, -1], [1, -1]], out = []; let any = false;
+    for (let o = 0; o < 8; o++) { const k = (o + 1 >> 1) & 3, c = o >> 1; let v = S[k]; if (v === null) v = S[k === c ? (c + 1) & 3 : c]; if (v === null) v = at(x + C[c][0], y + C[c][1], -1) || ''; if (v) any = true; out.push(v); } return any ? out : null;
+  }
   isRwy(st, x, y) { const o = st.objects[st.occ[y * N + x]]; return !!o && o.type === 'runway'; }
   rebuild(st, game) {
-    const gr = graphOf(game), pr = this.paver.roads(st, gr), turned = t => { const o = st.objects[st.occ[t]]; return !!o && isDiag(o); };
+    const gr = graphOf(game), pr = this.paver.roads(st, gr); this.nooks(st, gr); const turned = t => { const o = st.objects[st.occ[t]]; return !!o && isDiag(o); };
     const g = this.ground, S = this.stat, sh = this.gshadow, L = this.glowS; g.reset(); S.reset(); sh.reset(); L.reset(); this.poolS.reset(); this.ao.a = []; this.ao.dirty = true;
     const H = (x, y) => st.height[y * (N + 1) + x], own = (x, y) => { const px = Math.floor((x - BORDER) / PARCEL), py = Math.floor((y - BORDER) / PARCEL); return px >= 0 && py >= 0 && px < 5 && py < 5 && st.owned[py * 5 + px]; };
     const road = (x, y) => { if (x < 0 || y < 0 || x >= N || y >= N) return false; const t = st.ground[y * N + x]; return t === G.ROAD || t === G.HIGHWAY; };
@@ -130,13 +175,13 @@ export class Renderer {
       else if (t === G.WATER) { let m = 0; for (let k = 0; k < 4; k++) { const nx = x + DIR[k][0], ny = y + DIR[k][1]; if (nx >= 0 && ny >= 0 && nx < N && ny < N && st.ground[ny * N + nx] !== G.WATER) m |= 1 << k; } this.put(g, 'g_water_' + h % 4, x, y, z, null, null, 5, un); if (m) over.push(['g_shore_' + m, x, y, un, 0]); }
       else if (t === G.FIELD) this.put(g, 'g_field_' + hash(Math.floor(x / 6), Math.floor(y / 5)) % 6, x, y, z, null, null, 6, un);
       else if (t === G.HIGHWAY) this.put(g, y > 0 && st.ground[i - N] === G.ROAD ? 'g_hwy_j' : 'g_hwy_0', x, y, z, null, null, 1, 0);
-      else if (t === G.APRON) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0);
+      else if (t === G.APRON || this.nook[i]) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0);
       else if ((t === G.BUILDING || t === G.STAND) && turned(i)) { let ap = 0; for (let k = 0; k < 4; k++) if (st.ground[(y + DIR[k][1]) * N + x + DIR[k][0]] === G.APRON) ap++; if (ap) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0); else this.put(g, 'g_grass_' + h % 8, x, y, 0, null, null, 0, 0); }
       else if (t === G.BUILDING) this.put(g, 'g_base', x, y, 0, null, null, 1, 0);
       else if (t !== G.STAND) {
-        let base = 'g_grass_' + h % 8, md = 0;
-        if (t === G.TAXI) for (let k = 0; k < 4; k++) { const nx = x + DIR[k][0], ny = y + DIR[k][1], n = st.ground[ny * N + nx]; if (n === G.APRON || n === G.STAND && !turned(ny * N + nx) && !this.toStand(st, x, y, k)) { base = 'g_apron_' + h % 4; md = 1; break; } }
-        this.put(g, base, x, y, z, null, null, md, un);
+        const m = t === G.ROAD || t === G.TAXI ? this.verge(st, x, y, t, turned) : null, k0 = m && m[0], full = k0 && m.every(k => k); // concrete right up to the kerb wherever there is concrete next door
+        if (full) this.put(g, k0 === 'b' ? 'g_base' : 'g_apron_' + h % 4, x, y, z, null, null, 1, un);
+        else { this.put(g, 'g_grass_' + h % 8, x, y, z, null, null, 0, un); if (m) for (let o = 0; o < 8; o++) if (m[o]) this.put(g, 'g_wedge_' + m[o] + o, x, y, z, null, null, 1, un); }
         if (t === G.ROAD && !pr.only.has(i)) { let m = 0; for (let k = 0; k < 4; k++) if (gr.roads[i] >> k * 2 & 1 || roadTo(x, y, k) && st.ground[(y + DIR[k][1]) * N + x + DIR[k][0]] === G.HIGHWAY) m |= 1 << k; over.push(['g_road_' + m, x, y, un, 1]); }
       }
       const s = st.scen[i]; if (s) { const zz = (a + b + c + d) / 4 * STEP, pl = s <= 12 || s >= 43; this.put(S, 's_' + s, x, y, zz, null, null, pl ? 3 : 4, 0); if (zz === 0) this.put(sh, 's_' + s + '~s', x, y, 0); }
@@ -223,10 +268,9 @@ export class Renderer {
   pick(st, cx, cy) {
     const [a, b] = this.toArt(cx, cy); let best = null, bd = -1;
     for (const id in st.objects) {
-      const o = st.objects[id], s = this.atlas.sprites[o.type + '_r' + (o.rot || 0)], [ex, ey] = isDiag(o) ? centreOf(o) : [o.x, o.y], [mx, my] = centreOf(o), fr = 2 * (mx + my); if (!s || !this.atlas.images[s.page] || fr <= bd) continue;
+      const o = st.objects[id], s = this.atlas.sprites[o.type + '_r' + (o.rot || 0)], [ex, ey] = isDiag(o) ? centreOf(o) : [o.x, o.y], [mx, my] = centreOf(o), fr = 2 * (mx + my); if (!s || !this.tex[s.page] || fr <= bd) continue;
       const px = Math.floor(a - (ex - ey) * 48 + s.ox), py = Math.floor(b - (ex + ey) * 24 + s.oy); if (px < 0 || py < 0 || px >= s.w || py >= s.h) continue;
-      if (!this.pk) { const c = document.createElement('canvas'); c.width = c.height = 1; this.pk = c.getContext('2d', { willReadFrequently: true }); }
-      this.pk.clearRect(0, 0, 1, 1); this.pk.drawImage(this.atlas.images[s.page], s.x + px, s.y + py, 1, 1, 0, 0, 1, 1); if (this.pk.getImageData(0, 0, 1, 1).data[0] < 2) continue; best = o; bd = fr;
+      const d = this.atlas.read(s.page, s.x + px, s.y + py, 1, 1); if (!d || d[0] < 2) continue; best = o; bd = fr;
     }
     return best;
   }

@@ -18,11 +18,11 @@ const P = {
 function plan(g, from, t) { // next spell of weather
   const C = clim(g), T = meanTemp(t, g), sd = seasonDay(t), early = t < 1440 * 1.6, hr = (t % 1440) / 60, w = { clear: C.t > 10 ? 7 : 5, cloud: 4 }; if (regionOf(g.state.region) === REGIONS.wcan) w.chinook = T < 9 ? 1.3 : .3;
   if (!early) { w.overcast = 2.2; if (T > 1.5) w.rain = 2.4; if (T < 6) w.snow = T < 0 ? 3.4 : .9; if (T < 0 && t - (g.x.wx && g.x.wx.lastSnow || 0) > 2200) w.snow *= 2.5; if (w.snow) w.snow *= C.snow; if (hr > 21 || hr < 7) w.fog = sd > 240 && sd < 330 ? 1.3 : .6; if (sd > 140 && sd < 270 && hr > 11 && hr < 20) w.storm = 2.2; }
-  if (from === 'clear' || from === 'chinook') { w.rain = (w.rain || 0) * .4; w.snow = (w.snow || 0) * .4; } if (from === 'overcast') { w.rain = (w.rain || 0) * 2; w.snow = (w.snow || 0) * 2; } w[from] = 0;
+  if (from === 'clear' || from === 'chinook') { w.rain = (w.rain || 0) * .4; w.snow = (w.snow || 0) * .4; } if (from === 'overcast') { w.rain = (w.rain || 0) * 2; w.snow = (w.snow || 0) * 2; } if (from === 'storm' && w.rain) w.rain *= 4; w[from] = 0;
   let s = 0; for (const k in w) s += w[k]; let r = rnd(g) * s, kind = 'clear'; for (const k in w) { r -= w[k]; if (r <= 0) { kind = k; break; } }
-  const p = P[kind], dur = kind === 'fog' ? rr(g, 90, 260) : kind === 'storm' ? rr(g, 90, 200) : kind === 'clear' || kind === 'cloud' ? rr(g, 360, 1100) : rr(g, 200, 620);
+  const p = P[kind], dur = kind === 'fog' ? rr(g, 90, 260) : kind === 'storm' ? rr(g, 40, 80) : kind === 'clear' || kind === 'cloud' ? rr(g, 360, 1100) : rr(g, 200, 620);
   const heavy = rnd(g), wind = rr(g, p.wind[0], p.wind[1]);
-  return { kind, until: t + dur, heavy, dir: rr(g, p.dirs[0], p.dirs[1]), wind, gust: kind === 'chinook' || kind === 'storm' ? wind * rr(g, 1.35, 1.7) : wind > 11 && chance(g, .55) ? wind * rr(g, 1.3, 1.55) : wind,
+  return { kind, until: Math.ceil((t + dur) / 10) * 10, heavy, dir: rr(g, p.dirs[0], p.dirs[1]), wind, gust: kind === 'chinook' || kind === 'storm' ? wind * rr(g, 1.35, 1.7) : wind > 11 && chance(g, .55) ? wind * rr(g, 1.3, 1.55) : wind,
     vis: kind === 'snow' ? lerp(4, .5, heavy * heavy) : kind === 'rain' ? lerp(9, 3, heavy) : kind === 'fog' ? lerp(.75, .125, heavy) : p.vis,
     ceil: kind === 'clear' ? 0 : kind === 'cloud' ? rr(g, 4500, 9000) : kind === 'chinook' ? rr(g, 14000, 20000) : kind === 'overcast' ? rr(g, 1400, 4200) : kind === 'rain' ? rr(g, 900, 2800) : kind === 'snow' ? lerp(2400, 400, heavy) : kind === 'fog' ? lerp(300, 100, heavy) : rr(g, 2500, 4500),
     alt: kind === 'clear' ? rr(g, 30.0, 30.35) : kind === 'cloud' ? rr(g, 29.85, 30.15) : kind === 'chinook' ? rr(g, 29.35, 29.65) : rr(g, 29.5, 29.9),
@@ -37,7 +37,8 @@ export function initWeather(g) {
 const diurnal = t => -6 * Math.cos(((t % 1440) / 60 - 4) / 24 * Math.PI * 2);
 export function weatherTick(g, mins) { // every ten game minutes
   const X = g.x.wx, w = g.state.weather, t = g.state.time; let changed = false;
-  if (t >= X.cur.until) { X.cur = X.nxt; X.nxt = plan(g, X.cur.kind, X.cur.until); changed = true; if (X.cur.kind === 'storm') X.cell = t + rr(g, 25, 60); }
+  if (t >= X.cur.until) { X.cur = X.nxt; X.nxt = plan(g, X.cur.kind, X.cur.until); changed = true; if (X.cur.kind === 'fog') { X.vis = X.cur.vis; X.ce = X.cur.ceil; } } // fog is as thick as it looks from the first minute
+  if (X.cur.kind === 'storm' && X.cur.until > t + 80) X.cur.until = X.nxt ? Math.ceil((t + 80) / 10) * 10 : X.cur.until; X.cell = X.cur.kind === 'storm' ? X.cur.until : 0; tellAhead(g, X, t);
   const c = X.cur, a = clamp(mins / 70, 0, 1), dirNow = w.windDir + angDiff(w.windDir * Math.PI / 180, (c.dir + 12 * Math.sin(t / 173)) * Math.PI / 180) * 180 / Math.PI * a;
   X.kt = lerp(X.kt === undefined ? w.windKt : X.kt, c.wind + 2.5 * Math.sin(t / 97), a); X.gu = lerp(X.gu === undefined ? w.gust : X.gu, c.gust + 2.5 * Math.sin(t / 97), a);
   w.windDir = ((dirNow % 360) + 360) % 360; w.windDir = +w.windDir.toFixed(1); w.windKt = Math.max(0, Math.round(X.kt)); w.gust = Math.max(w.windKt, Math.round(X.gu));
@@ -53,9 +54,24 @@ export function weatherTick(g, mins) { // every ten game minutes
   }
   if (shut) { g.log('bad', 'Runway ' + shut.names.join('/') + ' is closed by snow. It needs ploughing.'); g.emit({ type: 'alert', text: 'Runway ' + shut.names.join('/') + ' is closed by snow. It needs ploughing.', id: shut.id }); }
   w.snowDepth = +w.snowDepth.toFixed(4);
-  if (changed && w.kind !== kindOut) { w.kind = kindOut; report(g); g.emit({ type: 'weather', kind: kindOut }); return kindOut; }
+  if (changed && w.kind !== kindOut) { const was = w.kind; w.kind = kindOut; report(g); g.emit({ type: 'weather', kind: kindOut, text: notice(g, kindOut, was) }); return kindOut; }
   if (changed) report(g); else if (Math.floor(t / 60) !== X.hr) report(g); return null;
 }
+// What the weather means for the runways, in words, before it comes, when it does, and when it is over.
+const ilsNames = g => g._rws.filter(r => r.ils && !r.closed).map(r => r.names.join('/')), low = c => c.vis < 1 || c.ceil > 0 && c.ceil < 400;
+function notice(g, kind, was) {
+  const L = ilsNames(g); if (kind === 'storm') return 'Thunderstorm over the field. Nothing lands or takes off until it has passed.';
+  if (kind === 'fog') return low(g.x.wx.cur) ? L.length ? 'Fog on the field. Only runway ' + L.join(' and ') + ', with an ILS, can take landings.' : 'Fog on the field and no runway has an ILS. No landings until it lifts.' : 'Fog rolling in.';
+  if (was === 'storm') return 'The storm has passed. Traffic is moving again.'; if (was === 'fog' && !L.length) return 'The fog has lifted. Landings can start again.'; return '';
+}
+function tellAhead(g, X, t) {
+  const n = X.nxt, left = X.cur.until - t; if (!n || left > 30 || left < 5 || X.told === X.cur.until) return; X.told = X.cur.until; const m = Math.round(left / 5) * 5;
+  if (n.kind === 'storm') g.emit({ type: 'weather', kind: 'storm', soon: m, text: 'Thunderstorm ' + m + ' minutes out. The field will close while it passes.' }); else if (n.kind === 'fog' && low(n) && !ilsNames(g).length) g.emit({ type: 'weather', kind: 'fog', soon: m, text: 'Fog in about ' + m + ' minutes. Without an ILS, landings will have to stop.' });
+}
+// The spells known so far in which nobody can land: { from, to, kind }, storm for everybody, low for a runway without an ILS.
+export function shutSpells(g) { const { cur, nxt } = g.x.wx, t = g.state.time, L = [], add = (c, from, next) => { const k = c.kind === 'storm' ? 'storm' : low(c) ? 'low' : ''; if (k && from !== undefined) L.push({ from, to: c.until, kind: k, fog: c.kind === 'fog', next }); }; add(cur, t); if (nxt) add(nxt, cur.until, true); return L; }
+// Will it be shut that many minutes from now? Asked before anybody is sent on its way.
+export function shutIn(g, mins, ils) { const at = g.state.time + mins; for (const s of shutSpells(g)) if (at >= s.from - 2 && at < s.to && s.next && (s.kind === 'storm' || s.fog && !ils)) return s.kind; return null; }
 export const SHUT = .5;                                    // snow at which a runway closes
 const VIS = [.125, .25, .375, .5, .625, .75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15];
 const visStep = v => { let b = VIS[0]; for (const k of VIS) if (Math.abs(k - v) < Math.abs(b - v)) b = k; return b; };
@@ -85,6 +101,6 @@ const MIN = { closed: null, ils: false, spacing: false, storm: false };
 export function landingMinima(g) {
   const w = g.state.weather, m = MIN; m.closed = null; m.storm = false; m.ils = (w.ceiling != null && w.ceiling < 400) || w.visSM < 1;
   m.spacing = (w.visSM < 1 || (w.ceiling != null && w.ceiling < 400)) && !(g._byKind.tower_l && g._byKind.tower_l.length);
-  if (g.x.wx.cell > g.state.time) { m.closed = 'Thunderstorm over the field'; m.storm = true; }
+  if (w.kind === 'storm') { m.closed = 'Thunderstorm over the field'; m.storm = true; }
   return m;
 }

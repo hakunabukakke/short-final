@@ -65,7 +65,11 @@ async function boot() {
     if (fps === 30 && ++frames > 60 && real < .5) { slow = slow * .97 + real * 30 * .03; if (slow > 1.4 && app.renderer.q > .35 && frames > 240) { // it cannot even manage thirty
       app.renderer.q *= .7; if (app.renderer.q < .5) app.renderer.dprCap = Math.max(1.5, app.renderer.dprCap - .5); slow = 1; frames = 60; } }
   };
-  requestAnimationFrame(loop); setInterval(() => app.save(), 20000); addEventListener('visibilitychange', () => { if (document.hidden) app.save(); }); addEventListener('pagehide', () => app.save()); cloud();
+  requestAnimationFrame(loop); setInterval(() => app.save(), 20000); addEventListener('visibilitychange', () => { if (document.hidden) app.save(); else wake(); }); addEventListener('pageshow', e => { if (e.persisted) wake(); });
+  // Back from the background. If the pictures cannot be brought back the page starts over from the save made on the way out, at most once a minute.
+  const R = app.renderer, again = () => { const t = +store.get(KEY + '.re') || 0; if (document.hidden || Date.now() - t < 60000) return; store.set(KEY + '.re', String(Date.now())); app.save(); location.reload(); };
+  const watch = () => { setTimeout(() => { if (R.gl.isContextLost()) again(); }, 5000); setTimeout(() => { if (!R.ok) again(); }, 20000); }, wake = () => { touched = performance.now(); R.check(); if (!R.ok || R.gl.isContextLost()) watch(); }; R.onBlank = again; cv.addEventListener('webglcontextlost', watch);
+  addEventListener('pagehide', () => app.save()); cloud();
 }
 
 // The whole airport as one line of text, to carry it to another browser or a fresh Home Screen icon.

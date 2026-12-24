@@ -7,6 +7,7 @@ import { tryDeparture, releaseAll, runwayFits, standFits, sizeOf, fboRamp } from
 import { dispatch, sendHome, sendFire } from './vehicles.js';
 import { ownParked, ownAirborne, ownGone, ownReadyToBoard, ownCargo } from './airline.js';
 import { news } from './news.js';
+import { shutSpells, shutIn } from './weather.js';
 import { CITY, regionOf } from '../regions.js';
 
 export const flightName = ac => ac.flight;
@@ -30,7 +31,12 @@ export function newAircraft(g, o) {
     stand: 0, runway: 0, from: o.from, to: o.to, pax: o.pax || 0, paxOn: o.pax || 0, cargo: o.cargo || 0, eta: Math.round(o.sta), etd: Math.round(o.std), delay: 0, hold: null, svc: svc0(), lights: { beacon: true, nav: true, strobe: true, landing: true }, visible: false,
     sta: o.sta, std: o.std, cid: o.cid || 0, pid: o.pid || 0, ga: 0, freight: !!T.freighter || !!o.freight, outF: o.outF || o.flight, outPax: o.outPax || 0, outCargo: o.outCargo || 0, readyT: x.sim + Math.max(0, (o.sta - g.state.time - flyIn(g, o.type)) / 2), kind: o.kind || 'contract', emerg: false, stuck: 0, gas: 0, ord: 0, t: 0, cg: 0, cr: 0, zg: 0, zr: 0, dep: false,
   };
-  ac.due = o.due ?? Math.round(g.state.time + (ac.readyT - x.sim) * 2 + WHEELS); g.state.aircraft.push(ac); g._ac.set(ac.id, ac); return ac;
+  ac.due = o.due ?? Math.round(g.state.time + (ac.readyT - x.sim) * 2 + WHEELS); g.state.aircraft.push(ac); g._ac.set(ac.id, ac); if (o.kind !== 'visitor' && o.kind !== 'special') flowControl(g, ac); return ac;
+}
+// Bad weather here when it would land: it waits at the airport it comes from instead of overhead. Its timetable moves with it, so nobody is blamed.
+function flowControl(g, ac) {
+  const ils = g._rws.some(r => r.ils && runwayFits(r, ac.type)); let to = 0, fog = false; for (const s of shutSpells(g)) if (ac.due + to > s.from - 6 && ac.due + to < s.to + 4 && (s.kind === 'storm' || !ils)) { to = s.to + rr(g, 8, 40) - ac.due; fog = s.kind !== 'storm'; }
+  if (to < 6) return; to = Math.min(280, Math.round(to)); ac.readyT += to / 2; ac.sta += to; ac.std += to; ac.eta = Math.round(ac.sta); ac.etd = Math.round(ac.std); ac.hold = 'Held on the ground at ' + destName(ac.from) + ': ' + (fog ? 'fog' : 'a thunderstorm') + ' here'; ac.held = to; g.log('info', ac.flight + ' leaves ' + destName(ac.from) + ' ' + to + ' minutes later because of the weather here.');
 }
 
 // ---- capacity and offers -----------------------------------------------------------------------
@@ -152,7 +158,7 @@ const BIGJETS = ['fa50', 'f900', 'fa7x', 'glf6'], isBig = t => BIGJETS.includes(
 const PAINT = [['#e9e6da', '#2f5d8a'], ['#f2efe6', '#8a2f2f'], ['#dfe4e8', '#2f6b4a'], ['#ece7d8', '#3b3b46'], ['#e8ecef', '#b0772a'], ['#1f3350', '#d9c27a'], ['#c9ced3', '#a3262a'], ['#f0ead6', '#5a3f7a']];
 function visitor(g) { // private aircraft dropping in
   const st = g.state, hr = st.time % 1440 / 60, fbo = (g._byKind.fbo || []).filter(o => o.ok !== false).length, own = g._stands.some(s => s.kind === 'ga' && s.linked && !s.aircraft) ? 1 : 0; g.x.nextGA = st.time + rr(g, 70, 170) / (1 + st.level * .1 + Math.min(2, fbo) * .55 + own * .3);
-  if (hr < 7 || hr > 19.5 || g._visBad || st.aircraft.filter(a => a.phase === 'hold').length > (fbo ? 1 : 0) || g._rws.every(r => r.snowed)) return;
+  if (hr < 7 || hr > 19.5 || g._visBad || shutIn(g, 58, false) || st.aircraft.filter(a => a.phase === 'hold').length > (fbo ? 1 : 0) || g._rws.every(r => r.snowed)) return;
   if (st.level >= 2 && !g._stands.some(s => s.kind === 'ga') && g._rws.some(r => runwayFits(r, 'fa50')) && st.time > (g.x.rampTip || 0) && chance(g, .4)) { g.x.rampTip = st.time + 1440 * 5; g.emit({ type: 'incident', ok: false, text: 'A Gulfstream wanted to stop by, but you have no private ramp for it.' }); g.log('info', 'A Gulfstream wanted to stop by. Big private jets need a private ramp, not a gate.'); }
   let book = 0; for (const c of st.contracts) book += c.perDay; if (book > 16 * g._rws.length && chance(g, fbo || own ? .5 : .82) || g.x.lateAvg > .45 && chance(g, .75)) return;
   const room = size => { let near = 0; const k = st.time + (size === 'S' ? 110 : 190); for (const c of st.contracts) if (c.size === size) for (const d of c.due) if (d < k) near++; return g._stands.filter(s => s.size === size && s.kind === 'pax' && s.linked && !s.aircraft).length - st.aircraft.filter(a => AIRCRAFT[a.type].stand === size && (a.phase === 'inbound' || a.phase === 'hold')).length - near; };
@@ -164,7 +170,7 @@ function visitor(g) { // private aircraft dropping in
 }
 const FIRST = { dc3: 420 + 330, b377: 0, conc: 0 };
 function specials(g) {
-  const st = g.state, t = st.time, hr = t % 1440 / 60; if (hr < 9 || hr > 17.5 || g._visBad || st.aircraft.some(a => a.kind === 'special')) return;
+  const st = g.state, t = st.time, hr = t % 1440 / 60; if (hr < 9 || hr > 17.5 || g._visBad || shutIn(g, 75, false) || st.aircraft.some(a => a.kind === 'special')) return;
   for (const type of ['a225', 'conc', 'sgt', 'comet', 'l1049', 'b377', 'dc3']) {
     const T = AIRCRAFT[type]; if (st.level < T.lvl) continue; const x = g.x.spec; if (x[type] === undefined) x[type] = type === 'dc3' ? FIRST.dc3 : t + rr(g, 600, 1500) + (type === 'conc' || type === 'a225' ? 1440 : 0); if (t < x[type]) continue;
     if (!g._rws.some(r => runwayFits(r, type))) continue; const fit = g._stands.filter(s => s.linked && standFits(g, s, { type, freight: !!T.freighter })), free = fit.filter(s => !s.aircraft).length;

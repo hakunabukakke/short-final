@@ -71,7 +71,7 @@ const fromPost = (g, i, rw, act) => { const f = frame(rw, act), F = fixAt(i); re
 export function navigate(g, dt) {
   const sim = g.x.sim; for (const a of g.state.aircraft) {
     if (a.phase !== 'inbound') continue; const T = a.readyT - sim; if (T > NAV && !a.nv && !a.dct) continue; const rw = expects(g, a); if (!rw) { delete a.nv; continue; } const act = rw.active, f = frame(rw, act); let n = a.nv;
-    if (!n) { const s = stateOf(g, a, rw, act); if (!s) continue; const i = postOf(g, a), F = fixAt(i); n = a.nv = { x: s[0], y: s[1], h: s[2], st: Math.hypot(s[0], s[1]) < FIXR + 4 || (F[0] - s[0]) * F[0] + (F[1] - s[1]) * F[1] > 0 ? 1 : 0, s: sideOf(f, F), e: rwDir(rw, act), v: VT }; }
+    if (!n) { const s = stateOf(g, a, rw, act); if (!s) continue; if (a.held) { a.hold = null; delete a.held; } const i = postOf(g, a), F = fixAt(i); n = a.nv = { x: s[0], y: s[1], h: s[2], st: Math.hypot(s[0], s[1]) < FIXR + 4 || (F[0] - s[0]) * F[0] + (F[1] - s[1]) * F[1] > 0 ? 1 : 0, s: sideOf(f, F), e: rwDir(rw, act), v: VT }; }
     if (a.dct) n.st = 1;
     if (n.e !== rwDir(rw, act)) { n.e = rwDir(rw, act); n.s = sideOf(f, [n.x, n.y]); if (a.dct) delete a.dct; if (n.st && T > 0) a.readyT = Math.max(a.readyT, sim + inT(Math.max(0, wayLeft(f, [n.x, n.y, n.h], n.s) - TAIL))); } // the wind has changed: round to the other end
     const v = T > 0 ? Math.min(VX, VT + 2 * AC * T) * (1 - Math.min(.35, a.ease || 0)) : VT; n.v = v; let l = v * dt; while (l > 1e-9) { const d = Math.min(l, .5); step(g, a, n, f, T, d); l -= d; }
@@ -118,6 +118,10 @@ export function enRoute(g, a, rw, act, o = 0) {
 // After the clearance: from wherever it is, heading h, round to the beginning of final.
 export function turnIn(rw, act, p, h) {
   const f = frame(rw, act), q = inFrame(f, [p[0], p[1], h]), [X, len] = nearest(q), C = at(q, X), P = [], S = [], n = Math.max(2, Math.ceil(len / .4)); for (let i = 0; i <= n; i++) { const l = len * i / n, s = fly(q, C, l); P.push(f.at(s[0], s[1])); S.push(l); } return { P, S, len };
+}
+// Where somebody is who was cleared but is not on final yet: [x, y, heading].
+export function turnSpot(rw, a) {
+  if (!a.nv0 || a.u0 === undefined) return null; const L = turnIn(rw, a.act, a.nv0, a.nv0[2]), s = L.len * turned(a.type, Math.max(0, Math.min(1, (a.u - a.u0) / (-FAR - a.u0))), L.len), p = along(L, s), q = along(L, Math.min(L.len, s + .3)), o = along(L, Math.max(0, s - .3)); return [+p[0].toFixed(3), +p[1].toFixed(3), +Math.atan2(q[1] - o[1], q[0] - o[0]).toFixed(3)];
 }
 // The climb away from where it left the picture: straight on, then round on course. e.g = { x, y, h, z, t } as it left.
 export function wayOut(g, e) {

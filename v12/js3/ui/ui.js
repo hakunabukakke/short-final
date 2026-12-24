@@ -23,7 +23,7 @@ const HINT = {
   line: 'Drag on the map to lay it', runway: 'Drag it out any way you like, 20 to 72 tiles', rect: 'Drag over an area', place: 'Tap the map to place it',
   demolish: 'Tap or drag over what has to go', land: 'Tap a parcel outside your fence',
 };
-const WX = { rain: 'Rain moving in', snow: 'Snow moving in', fog: 'Fog rolling in', storm: 'Thunderstorm over the field. Departures hold until it passes.' };
+const WX = { rain: 'Rain moving in', snow: 'Snow moving in', fog: 'Fog rolling in', storm: 'Thunderstorm over the field. Nothing lands or takes off until it has passed.' };
 const SEASON_NOTE = { spring: 'Spring. Mud, showers and the odd late snowfall.', summer: 'Summer. Long evenings, afternoon thunderstorms.', autumn: 'Autumn. Fog in the mornings, first snow at the end.', winter: 'Winter. Snow on the runways. Keep a plough handy.' };
 const DEFAULTS = { volume: .5, music: .5, pauseAlerts: false, labels: true, news: true, sideways: false, tips: true, tipsSeen: [], welcomed: false };
 const CATLABEL = { airfield: 'Airfield', stands: 'Stands', terminal: 'Terminal', services: 'Services', landside: 'Landside', decor: 'Scenery' };
@@ -411,7 +411,7 @@ export class UI {
       case 'siren': this.sound('siren', at); break;
       case 'alert': this.sound('error'); if (!/closed by snow/.test(ev.text || '')) this.toast(ev.text, 'warn'); this.autopause(); break;
       case 'goaround': this.sound('radio', at); { const a = (this.game.state.aircraft || []).find(a => a.id === ev.id); this.toast(`${a ? a.flight : 'Aircraft'} is going around`, 'warn'); } break;
-      case 'weather': if (WX[ev.kind]) this.toast(WX[ev.kind], 'wx_' + ev.kind); break;
+      case 'weather': { const text = ev.text || WX[ev.kind]; if (text) this.toast(text, 'wx_' + (ev.kind === 'clear' ? 'cloud' : ev.kind)); break; }
       case 'season': { const q = ev.key; this.sound('paper'); this.toast(SEASON_NOTE[q] || `${ev.name || 'A new season'} begins`, q); break; }
       case 'visitor': this.sound('radio', at); this.toast(ev.text || 'A private aircraft is stopping by', 'visitor'); break;
       case 'unlock': this.unlock(ev); break;

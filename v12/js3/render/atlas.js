@@ -1,7 +1,7 @@
 // Loads the indexed-colour sprite pages. Each texel is data, not colour:
 //   R = index into the model's own palette (0 empty, 1 shadow), G = depth inside the sprite, B = livery shade or night glow.
 export class Atlas {
-  constructor() { this.sprites = {}; this.meta = {}; this.pages = []; this.images = []; this.palettes = []; }
+  constructor() { this.sprites = {}; this.meta = {}; this.pages = []; this.images = []; this.palettes = []; this.blobs = []; }
 
   async load(base, onProgress) {
     const js = await (await fetch(base + 'sprites.json')).json();
@@ -19,12 +19,7 @@ export class Atlas {
         for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got[i] += value.length; !p[4] && onProgress && onProgress(got.reduce((a, b) => a + b, 0) / total); }
         blob = new Blob(parts, { type: 'image/png' });
       } else blob = await r.blob();
-      try { return await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); }
-      catch (e) {
-        const im = new Image(), u = URL.createObjectURL(blob);
-        await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = u; });
-        URL.revokeObjectURL(u); return im;
-      }
+      const im = await this.decode(blob); this.blobs[i] = blob; return im;
     };
     await Promise.all(js.pages.map(async (p, i) => { if (!p[4]) this.images[i] = await get(p, i); }));
     // The big aircraft come along once the game is on screen; three tries before giving up on them.
@@ -34,14 +29,30 @@ export class Atlas {
     this.asked = new Map(); this.want = i => { if (js.pages[i][4] !== 2 || !this.onPage) return null; let p = this.asked.get(i); if (!p) { p = this.fetch(i, this.onPage); this.asked.set(i, p); p.then(ok => { if (!ok) setTimeout(() => this.asked.delete(i), 20000); }); } return p; };
   }
 
+  // The files stay in memory as they came, small; the unpacked pictures live only on the graphics card. A phone that puts the game to sleep
+  // throws unpacked pictures away, and then this makes them anew.
+  async decode(blob) {
+    try { return await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); }
+    catch (e) {
+      const im = new Image(), u = URL.createObjectURL(blob);
+      await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = u; });
+      URL.revokeObjectURL(u); return im;
+    }
+  }
+  drop(i) { const im = this.images[i]; if (im && im.close) im.close(); this.images[i] = null; }
+  // raw texels of one page, from the picture while it is there, else back from the graphics card
+  read(page, x, y, w, h) {
+    const im = this.images[page]; if (!im) return this.fromCard ? this.fromCard(page, x, y, w, h) : null;
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, x, y, w, h, 0, 0, w, h); return g.getImageData(0, 0, w, h).data;
+  }
+
   // Decode one sprite to a normal 2D canvas, for the interface.
   toCanvas(name, c1 = '#c8322b', c2 = '#f4f1e8') {
-    const s = this.sprites[name]; if (!s || !this.images[s.page]) return null;
+    const s = this.sprites[name]; const raw = s && this.read(s.page, s.x, s.y, s.w, s.h); if (!raw) return null;
     const c = document.createElement('canvas'); c.width = s.w; c.height = s.h;
     const g = c.getContext('2d', { willReadFrequently: true });
-    g.drawImage(this.images[s.page], s.x, s.y, s.w, s.h, 0, 0, s.w, s.h);
-    const im = g.getImageData(0, 0, s.w, s.h), d = im.data, L = [hexLin(c1), hexLin(c2)];
-    for (let i = 0; i < d.length; i += 4) {
+    const im = g.createImageData(s.w, s.h), d = im.data, L = [hexLin(c1), hexLin(c2)];
+    d.set(raw); for (let i = 0; i < d.length; i += 4) {
       const idx = d[i], b = d[i + 2];
       if (idx < 2) { d[i + 3] = 0; continue; }
       if (b >= 64) {

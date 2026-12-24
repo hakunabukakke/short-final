@@ -12,11 +12,11 @@ import { isEven, tailPoint, tailTiles, AXIS, D8, turn8, ang8, dir8, rwHdg, face8
 import { onTouchdown, onParked, onAirborne, onDiverted, flightName } from './flights.js';
 import { touches } from './build.js';
 import { attachTug, tugFollow, releaseTug, tugReady, truckInWay } from './vehicles.js';
-import { landingMinima } from './weather.js';
+import { landingMinima, shutIn } from './weather.js';
 import { blocked } from './incident.js';
 import { shareOut, plan, pace, mustHold, giveUp, learnOcc } from './tower.js';
 import { hairpin, setParked, onParked$, waiters, roomToWait, bayGoals, reaches, STEPS } from './wait.js';
-import { leadTime, longFor, toHold, expects, direct, cleared } from './arrive.js';
+import { leadTime, longFor, toHold, expects, direct, cleared, turnSpot } from './arrive.js';
 
 export const TD = 5.2;                       // touchdown point, tiles past the threshold
 const SLOPE = .15, FAR = 46;
@@ -62,17 +62,18 @@ const needsRunway = ac => (ac.zones && ac.zg < ac.zones.length) || !!(ac.nx && a
 
 // First aircraft that would keep us standing on these tiles while itself waiting for a runway, else null.
 function runwayNeederAhead(g, ac, claims, upTo, cut = Infinity) {
-  const seen = new Set([ac.id]), stack = []; let tiles = null; const skip = new Set();
-  const add = (t, before) => { const q = g._q.get(t); if (q) for (const e of q) { if (e.id === ac.id || (before && e.id === before) || ordOf(g, e.id) >= cut) break; if (!seen.has(e.id)) { seen.add(e.id); stack.push(e.id); } } };
+  const seen = new Set([ac.id]), stack = [], walk = new Map(), passed = [], skip = new Set(), others = o => ({ has: t => walk.has(t) && walk.get(t) !== o.id }); // walk: every tile somebody in this chain still has to get
+  const add = (t, before) => { walk.set(t, walk.has(t) && walk.get(t) !== before ? -1 : before); const q = g._q.get(t); if (q) for (const e of q) { if (e.id === ac.id || (before && e.id === before) || ordOf(g, e.id) >= cut) break; if (!seen.has(e.id)) { seen.add(e.id); stack.push(e.id); } } };
   for (const c of claims) if (c.a <= upTo) add(c.t, 0);
   while (stack.length) {
     const o = acById(g, stack.pop()); if (!o || skip.has(o.id)) continue; if (needsRunway(o)) {
-      if (!tiles) { tiles = new Set(); for (const c of claims) if (c.a <= upTo) tiles.add(c.t); } const line = rollsClear(g, o, tiles, skip); if (!line) return o;
+      const line = rollsClear(g, o, others(o), skip); if (!line) return o; passed.push(o);
       for (let i = o.cr; i < o.claims.length && o.claims[i].a < line; i++) add(o.claims[i].t, o.id); continue;
     }
     if (o.claims) for (let i = o.cr; i < o.claims.length; i++) add(o.claims[i].t, o.id);
     if (o.nx) for (const c of o.nx.claims) add(c.t, o.id);
   }
+  for (const o of passed) if (!rollsClear(g, o, others(o), skip)) return o; // it may hold a place beyond its runway that somebody further along is waiting for
   return null;
 }
 // It still has a runway to wait for, but will it stand there well past these tiles, tail and all, even with the queue in front of it? Then nobody need
@@ -229,13 +230,16 @@ export function freeAt(g, rw, me = 0) {
 // Try to clear one arrival for its approach. Sets ac.hold when it has to wait.
 export function tryApproach(g, ac) {
   const st = g.state, T = AIRCRAFT[ac.type], S = T.stand, wx = landingMinima(g);
-  if (wx.closed) return wait(ac, wx.closed);
+  if (wx.closed && !ac.emerg) return wait(ac, wx.closed);
   const long = g._rws.filter(r => runwayFits(r, ac.type));
   if (!long.length) return wait(ac, g._rws.length ? 'The runway is too short: this type needs ' + T.rwy + ' tiles, ' + rwyFt(T.rwy) : 'There is no runway');
   let rws = long; const tod = st.time % 1440; if (g._night || tod > 1240) { // do not start an approach that would end in the dark: the way in from here, with slowing down for others, at two minutes a second
     rws = long.filter(r => r.lights || ac.emerg || !g._night && tod + 2 * (leadTime(g, ac, r, r.active) + (FAR - 3.2) / vOn(ac.type) / SLOW) + 9 < 1320); if (!rws.length) return wait(ac, 'Runway has no lights for a night landing', 'dark'); }
   if (rws.some(r => r.snowed)) { rws = rws.filter(r => !r.snowed || ac.emerg); if (!rws.length) return wait(ac, 'The runway is closed by snow until it is ploughed', 'snow'); }
-  if (wx.ils) { rws = rws.filter(r => r.ils); if (!rws.length) return wait(ac, 'Weather is below minimums without an ILS'); }
+  if (!ac.emerg) { // the weather now, and as it will be when it gets to the runway
+    if (wx.ils) { rws = rws.filter(r => r.ils); if (!rws.length) return wait(ac, 'Weather is below minimums without an ILS'); }
+    const due = r => 2 * (leadTime(g, ac, r, r.active) + (FAR - 3.2) / vOn(ac.type)) + 4; if (rws.some(r => shutIn(g, due(r), true))) return wait(ac, 'A thunderstorm will be over the field first'); if (rws.some(r => shutIn(g, due(r), r.ils))) { rws = rws.filter(r => !shutIn(g, due(r), r.ils)); if (!rws.length) return wait(ac, 'Fog will be down before it could land, and no runway has an ILS'); }
+  }
   const Rv = g.x.reserve; if (Rv && Rv.rws.length && !ac.emerg) { rws = rws.filter(r => !Rv.rws.includes(r.id)); if (!rws.length) return wait(ac, 'Runway is closing for construction', 'build'); }
   const fits = g._stands.filter(s => s.linked && standFits(g, s, ac) && !(Rv && Rv.stands.includes(s.id))); let stands = fits.filter(s => canHave(g, s)), bay = null;
   // No gate, but one that will come free: land anyway and wait for it on the ground, as long as there is somewhere to stand that is in nobody's way.
@@ -382,7 +386,7 @@ function planOut(g, type, stand, X, Y, rws, avoid) { // the push and the taxi fr
 }
 export function tryDeparture(g, ac) {
   const T = AIRCRAFT[ac.type], S = T.stand, st = g.state, stand = st.objects[ac.stand]; if (!stand) return wait(ac, 'Lost its stand', 'route');
-  const wx = landingMinima(g); if (wx.storm) return wait(ac, 'Ground stop: thunderstorm over the field');
+  const wx = landingMinima(g); if (wx.storm) return wait(ac, 'Ground stop: thunderstorm over the field'); if (shutIn(g, 16, true)) return wait(ac, 'Ground stop: a thunderstorm is nearly here');
   if (g._movers >= g._moveCap) return wait(ac, 'Waiting for the tower to call pushback', 'tower');
   const fit = g._rws.filter(r => runwayFits(r, ac.type)); if (!fit.length) return wait(ac, 'The runway is too short to leave from', 'route');
   const Rv = g.x.reserve, open = fit.filter(r => !r.snowed); if (!open.length) return wait(ac, 'The runway is closed by snow until it is ploughed', 'snow'); const able = Rv ? open.filter(r => !Rv.rws.includes(r.id)) : open; if (!able.length) return wait(ac, 'Runway is closing for construction', 'build');
@@ -416,6 +420,7 @@ function tryZone(g, ac, z, dep) {
   const L = LEN(ac.type);
   if (!dep) for (let i = ac.cg; i < ac.claims.length && ac.claims[i].a < z.b + L + .8; i++) if (!atHead(g, ac, ac.claims[i].t)) { ac.hold = 'Holding short of runway ' + rwName(rw) + ': the taxiway beyond is busy'; return false; }
   if (rw.user === ac.id || rw.lu === ac.id) return true;
+  if (dep && (landingMinima(g).storm || shutIn(g, 11, true))) { ac.hold = 'Holding short of runway ' + rwName(rw) + ': thunderstorm over the field'; ac.stuck = Math.min(ac.stuck, 10); return false; }
   const need = dep ? 2 * (takeRoll(ac.type) - .5) / vRot(ac.type) + 1.9 + Math.max(0, pathOf(g, ac).len - ac.s) / 1.5 : (z.b - ac.s + L / 2) / 1.3 + .6;
   // Go in behind traffic that is already past us: a departure lines up, a crosser crosses. Two crossers may share the runway.
   const nx = rw.next ? acById(g, rw.next) : null;
@@ -546,6 +551,14 @@ export function stepAircraft(g, ac, dt) {
 }
 const offMap = ac => ac.x < -26 || ac.y < -26 || ac.x > N + 26 || ac.y > N + 26;
 
+// The weather has gone below what it may land in: whoever is still a good way out breaks off. Close in it carries on.
+function breakOff(g) {
+  const wx = landingMinima(g); if (!wx.closed && !wx.ils) return; for (const a of g.state.aircraft) {
+    if (a.phase !== 'approach' || a.emerg || a.u > -14) continue; const rw = g.state.objects[a.runway]; if (!wx.closed && (!rw || rw.ils)) continue;
+    const far = a.u < -FAR && rw ? turnSpot(rw, a) : null; g.log('warn', a.flight + ' breaks off its approach: ' + (wx.closed ? 'thunderstorm over the field.' : 'the fog is too thick to land without an ILS.'));
+    if (!far) { startGoAround(g, a); continue; } const s = g.state.objects[a.stand]; if (s && s.aircraft === a.id) s.aircraft = 0; noWait(g, a); releaseAll(g, a); a.ord = 0; a.path = null; g._paths.delete(a.id); a.stand = 0; a.runway = 0; a.ga = 0; delete a.nv0; a.phase = 'hold'; a.visible = false; a.speed = 0; a.prio = a.prio || a.readyT; a.readyT = g.x.sim; a.hsT = g.x.sim; a.hfrom = far; wait(a, wx.closed || 'Weather is below minimums without an ILS');
+  }
+}
 function startGoAround(g, ac) {
   const s = g.state.objects[ac.stand]; if (s && s.aircraft === ac.id) s.aircraft = 0; const rw = g.state.objects[ac.runway]; noWait(g, ac);
   releaseAll(g, ac); ac.ord = 0; ac.path = null; g._paths.delete(ac.id); ac.stand = 0; ac.runway = 0; ac.phase = 'goaround'; ac.cl = -.1; ac.ga = 0;
@@ -618,6 +631,7 @@ export function controlTraffic(g) {
   }
   for (const a of st.aircraft) if (heldUp(g, a)) tryOvertake(g, a);
   if (g._park) for (const a of waiters(g).filter(a => a.wt).sort((a, b) => (a.kind === 'visitor' ? 1 : 0) - (b.kind === 'visitor' ? 1 : 0) || a.wt - b.wt || a.id - b.id)) toGate(g, a);
+  breakOff(g);
   // One landing order for the field (tower.js). Those whose turn it could be, in that order.
   const L = plan(g); pace(g, L, sim - (g.x.metT ?? sim)); g.x.metT = sim; const w = L.filter(a => a.readyT <= sim);
   // Quiet, and somebody is coming from the right side anyway: cleared direct to final.

@@ -49,13 +49,19 @@ function joint(S, x, y, a) {
 export class Paver {
   constructor(atlas) {
     this.atlas = atlas; this.page = 4; this.H = 2048; this.data = new Uint8Array(W * this.H * 4); this.slots = new Map(); this.free = []; this.nt = 0; this.sx = 0; this.sy = 0; this.dirty = [];
-    this.tex = asphalt(); this.stale = true; this.ramps();
+    this.tex = asphalt(); this.stale = true; this.ramps(); this.wedges();
   }
   // the private ramp for one jet: the big one's picture, two thirds the size
   ramps() {
     for (let r = 0; r < 4; r++) { const src = this.atlas.toCanvas('g_ramp_m_r' + r); if (!src) return; const w = 192, h = 96, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data, b = new Uint8Array(w * h * 4); for (let i = 0; i < b.length; i += 4) if (d[i + 3] > 110) { b[i] = d[i]; b[i + 1] = d[i + 1]; b[i + 2] = d[i + 2]; b[i + 3] = 1; } const at = [r * 194, this.H - 400]; this.blit(b, w, h, at); this.atlas.sprites['g_ramp2_r' + r] = { page: this.page, x: at[0], y: at[1], w, h, ox: 96, oy: 0, d0: 0, d1: 0 }; }
   }
-  reset() { this.slots.clear(); this.nt = 0; this.sx = 0; this.sy = 0; this.data.fill(0); this.stale = true; this.dirty = []; for (const k in this.atlas.sprites) if (k.startsWith('pv_') || k.startsWith('sg_')) delete this.atlas.sprites[k]; this.ramps(); }
+  // Paving cut into eight wedges, two for each side of a tile: a road or taxiway tile gets concrete only on the sides where there is some next door.
+  wedges() {
+    let n = 0; for (const [k, name] of [['a', 'g_apron_0'], ['b', 'g_base']]) { const src = this.atlas.toCanvas(name); if (!src) return; const w = src.width, h = src.height, d = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+      for (let o = 0; o < 8; o++) { const b = new Uint8Array(w * h * 4); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const q = (j * w + i) * 4; if (d[q + 3] < 110) continue; const u = (i + .5 - w / 2) / 48, v = (j + .5 - h / 2) / 24, a = Math.atan2(v - u, u + v); if (((Math.floor(a / Math.PI * 4) + 8) & 7) !== o) continue; b[q] = d[q]; b[q + 1] = d[q + 1]; b[q + 2] = d[q + 2]; b[q + 3] = 1; }
+        const at = [780 + (n % 12) * 98, this.H - 400 + Math.floor(n / 12) * 48], s = this.atlas.sprites[name]; n++; this.blit(b, w, h, at); this.atlas.sprites['g_wedge_' + k + o] = { page: this.page, x: at[0], y: at[1], w, h, ox: s.ox, oy: s.oy, d0: s.d0, d1: s.d1 }; } }
+  }
+  reset() { this.slots.clear(); this.nt = 0; this.sx = 0; this.sy = 0; this.data.fill(0); this.stale = true; this.dirty = []; for (const k in this.atlas.sprites) if (k.startsWith('pv_') || k.startsWith('sg_')) delete this.atlas.sprites[k]; this.ramps(); this.wedges(); }
   // tiles fill the page from the top, signs from the bottom
   place(w, h, tile) {
     const top = Math.floor(this.nt / 20) * TH; if (tile) { if (top + TH > this.H - 402) return null; const n = this.nt++; return [(n % 20) * 100, top]; }
