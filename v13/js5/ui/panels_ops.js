@@ -1,6 +1,7 @@
 // Flights, contracts, weather and the spotter's log.
 import { AIRCRAFT, DESTS, SEASONS } from '../config.js';
 import { h, set, cls, show, sty, keyed, btn, bar, tabs, toggle, money, moneyS, num, clock, dayOf, dur, pct, plural, p3, wind10, canvas, chips, seasonOf, GROUPS, groupOf } from './dom.js';
+import { icing } from '../sim/deice.js';
 import { view } from '../view.js';
 import { icon, setIcon } from './icons.js';
 import { FlapBoard } from './flap.js';
@@ -151,6 +152,7 @@ export function weather(body, ui) {
       ['Sky', kindName(w.kind)], ['Wind', w.windKt ? `${p3(wind10(w.windDir))}\u00b0 at ${Math.round(w.windKt)} kt${w.gust > w.windKt ? ', gusting ' + Math.round(w.gust) : ''}` : 'Calm'],
       ['Visibility', w.visSM >= 15 ? '15 statute miles or more' : `${+(+w.visSM).toFixed(2)} statute miles`], ['Ceiling', w.ceiling ? num(w.ceiling) + ' ft above ground' : 'None'],
       ['Temperature', `${Math.round(w.temp)}\u00b0C, dew point ${Math.round(w.dew)}\u00b0C`], ['Altimeter', (+w.altim).toFixed(2) + ' inHg']];
+    { const i = icing(ui.game); rows.push(['De-icing', i === 'frost' ? 'Needed: frost' : i ? 'Needed: snow' : 'Not needed']); }
     if (w.snowDepth > .02) rows.push(['Snow on the ground', w.snowDepth > .5 ? 'Deep' : 'Patchy']);
     kv(dl, rows); cond.up(); strip.up();
   };

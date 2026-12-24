@@ -29,7 +29,7 @@ export function bays(g, type) {
   const connT = new Set(); for (const id in gr.conns) for (const c of gr.conns[id]) connT.add(c.t); const known = new Map();
   for (const t of gr.taxis) for (let d = 0; d < 8; d++) {
     const m = Math.max(1, Math.ceil((L / 2 - .4) / STEPS[d])), run = [t]; let ok = !connT.has(t); for (let k = 0; ok && k < 2 * m; k++) { const q = run[run.length - 1]; if (!(gr.links[q] >> d & 1)) { ok = false; break; } run.push(q + D8[d][0] + D8[d][1] * N); }
-    if (!ok || run.some(q => gr.strip.has(q) || P && P.has(q)) || connT.has(run[run.length - 1]) && run.length < 3) continue; const k = run.slice().sort((a, b) => a - b).join(); let v = known.get(k); if (v === undefined) { const shut = new Set(run); if (P) for (const q of P.keys()) shut.add(q); known.set(k, v = joined(g, shut)); } if (v) l.push({ t, d, m, run, v });
+    if (!ok || run.some(q => gr.strip.has(q) || g._iceT && g._iceT.has(q) || P && P.has(q)) || connT.has(run[run.length - 1]) && run.length < 3) continue; const k = run.slice().sort((a, b) => a - b).join(); let v = known.get(k); if (v === undefined) { const shut = new Set(run); if (P) for (const q of P.keys()) shut.add(q); known.set(k, v = joined(g, shut)); } if (v) l.push({ t, d, m, run, v });
   } return l;
 }
 export const roomToWait = (g, type) => waiters(g).length < MOST && bays(g, type).length > 0;

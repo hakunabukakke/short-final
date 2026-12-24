@@ -31,8 +31,8 @@ const find = n => { const I = sheet && sheet.icons; if (!I) return null; for (co
 const img = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
 async function fetchSheet() {
   try {
-    const r = await fetch(base + 'icons.json'); if (!r.ok) throw 0; const j = await r.json();
-    const pic = async n => { for (const f of [j[n + 'File'], n + '.webp', n + '.png']) if (f) try { return await img(base + f); } catch (_) { /* try the next kind */ } throw 0; };
+    const r = await fetch(base + 'icons3.json'); if (!r.ok) throw 0; const j = await r.json();
+    const pic = async n => { for (const f of [n === 'icons' ? 'icons3.webp' : '', n + '.webp', n + '.png']) if (f) try { return await img(base + f); } catch (_) { /* try the next kind */ } throw 0; };
     const i = await pic('icons'); sheet = { url: i.src, size: j.size || [i.naturalWidth, i.naturalHeight], icons: j.icons }; paintAll();
     if (j.tops) pic('tops').then(i => { tops = { img: i, map: j.tops }; }, () => {});
     if (j.sides) { sides = { img: await pic('sides'), map: j.sides }; for (const f of live.splice(0)) f(); }

@@ -1,6 +1,7 @@
 // Weather for a field on the lee side of the Rockies: west winds, chinooks, upslope snow, and a proper METAR.
 import { SEASONS, SEASON_DAYS } from '../config.js';
 import { REGIONS, regionOf } from '../regions.js';
+import { icing } from './deice.js';
 import { clamp, lerp, rnd, rr, chance, pad2, angDiff } from './util.js';
 
 const MON = [30, 31, 30, 31, 31, 30, 31, 30, 31, 31, 28, 31], MNAME = ['April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December', 'January', 'February', 'March'];
@@ -34,6 +35,8 @@ export function initWeather(g) {
   g.state.weather = { kind: 'clear', windDir: 280, windKt: 8, gust: 8, visSM: 15, ceiling: null, temp: 5, dew: -4, altim: 30.12, snowDepth: 0, metar: '', forecast: '' };
   const w = g.state.weather; w.temp = Math.round(meanTemp(t, g) + diurnal(t) + 1); w.dew = w.temp - 9; report(g);
 }
+// Under an open sky the air is driest in the afternoon and dampest before dawn; some nights nearly down to the dew point, others not.
+const damp = t => { const d = Math.floor(t / 1440 - .5), r = Math.sin(d * 12.9898 + 4.1) * 43758.5453, f = r - Math.floor(r); return lerp(.6 + 5 * f, 13, (1 + diurnal(t) / 6) / 2); };
 const diurnal = t => -6 * Math.cos(((t % 1440) / 60 - 4) / 24 * Math.PI * 2);
 export function weatherTick(g, mins) { // every ten game minutes
   const X = g.x.wx, w = g.state.weather, t = g.state.time; let changed = false;
@@ -45,7 +48,8 @@ export function weatherTick(g, mins) { // every ten game minutes
   X.vis = lerp(X.vis === undefined ? 15 : X.vis, c.vis, Math.min(1, a * 1.6)); X.ce = c.ceil ? lerp(X.ce || c.ceil * 1.5, c.ceil, Math.min(1, a * 1.6)) : 0;
   const kindOut = c.kind === 'chinook' ? 'cloud' : c.kind; w.visSM = visStep(X.vis); w.ceiling = c.kind === 'clear' || !X.ce ? null : Math.max(100, Math.round(X.ce / 100) * 100);
   const T = meanTemp(t, g) + c.warm + (c.kind === 'clear' || c.kind === 'chinook' ? 1 : .5) * diurnal(t); X.tp = lerp(X.tp === undefined ? w.temp : X.tp, T, a); if (c.kind === 'snow') X.tp = Math.min(X.tp, .4); if (c.kind === 'rain') X.tp = Math.max(X.tp, 1);
-  X.sp = lerp(X.sp === undefined ? 9 : X.sp, c.spread, a); w.temp = Math.round(X.tp); w.dew = Math.min(w.temp, Math.round(X.tp - X.sp)); w.altim = +lerp(w.altim, c.alt, a * .5).toFixed(2);
+  X.sp = lerp(X.sp === undefined ? 9 : X.sp, c.kind === 'clear' || c.kind === 'cloud' ? damp(t) : c.spread, a); w.temp = Math.round(X.tp); w.dew = Math.min(w.temp, Math.round(X.tp - X.sp)); w.altim = +lerp(w.altim, c.alt, a * .5).toFixed(2);
+  { const ice = icing(g); if (ice === 'frost' && X.ice !== 'frost' && g.state.level > 1) g.emit({ type: 'weather', kind: 'snow', text: 'Frost this morning. Departures need de-icing until it warms up.' }); X.ice = ice; }
   const fall = c.kind === 'snow' ? mins * (.0014 + .0030 * c.heavy) : 0, melt = c.kind === 'snow' ? 0 : mins * (.0005 + Math.max(0, X.tp) * .0006 + (c.kind === 'rain' ? .002 : 0)); if (fall) X.lastSnow = t;
   w.snowDepth = clamp(w.snowDepth + fall - melt, 0, 1); let shut = null;
   for (const rw of g._rws) { // every runway carries its own snow until somebody clears it

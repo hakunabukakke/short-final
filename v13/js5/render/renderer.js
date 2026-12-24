@@ -3,6 +3,7 @@ import { Atlas, hexU8 } from './atlas.js';
 import * as SH from './shaders.js';
 import { view } from '../view.js';
 import { Paver } from './pave.js';
+import { SPRAY } from '../sim/deice.js';
 import { graphOf, standEntry } from '../sim/graph.js';
 import { isEven, tailTiles, rwPoint, rwOrg, rwAlong, rwLat, AXIS, isDiag, centreOf, frameOf } from '../sim/geom.js';
 
@@ -213,20 +214,20 @@ export class Renderer {
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const t = at(x, y); if (t === G.ROAD ? (x + y) % 2 === 0 : t === G.HIGHWAY && y % 2 === 0) this.glow(P, x + .5, y + .5, 0, 74, WARM, t === G.ROAD ? .62 : .70, 2, 37); else if (t === G.APRON && x % 3 === 1 && y % 3 === 1) this.glow(P, x + .5, y + .5, 0, 170, WARM, .5, 2, 85); }
     for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; if (!I || o.type === 'runway') continue; const [x, y] = centreOf(o), dg = isDiag(o), F = dg ? frameOf(o) : null, w = dg ? o.dA * .7071 : o.w, h = dg ? o.dB * .7071 : o.h, stand = I.cat === 'stands';
       if (stand) { const k = Math.max(w, h), r = k * 62; if (k > 1.5) this.glow(P, x, y, 0, r * 1.05, WARM, .24, 2, r * .52); continue; }
-      if (o.type === 'letters') continue; const green = I.green; if (!green) { const c = dg ? Math.SQRT1_2 : 1, s = dg ? Math.SQRT1_2 : 0; this.aoBox(x, y, w / 2 - .06, h / 2 - .06, c, s); }
+      if (o.type === 'letters' || I.lane) continue; const green = I.green; if (!green) { const c = dg ? Math.SQRT1_2 : 1, s = dg ? Math.SQRT1_2 : 0; this.aoBox(x, y, w / 2 - .06, h / 2 - .06, c, s); }
       const r = (w + h) * 48 * .62 + 40; this.glow(P, x, y, 0, r, WARM, green ? .22 : .46, 2, r * .5); }
   }
   // the two colours of a building: what the player chose, else what it came in
   tins(o) { const m = this.atlas.meta[o.type], T = m && m.paint, c = o.c || ['', '']; return T ? [this.col(c[0] || T[0]), this.col(c[1] || T[1])] : [null, null]; }
-  // the piece of building in the corner between a straight wing and one at an angle, in the colours of the concourse beside it
-  addLink(st, L, S, sh, tint = 0) { const o = [L.a, L.b].map(i => st.objects[i]).find(o => o && o.type === 'concourse'), n = 'link_r' + L.k, [t1, t2] = this.tins({ type: 'link', c: o && o.c }); this.put(S, n, L.x, L.y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', L.x, L.y, 0); }
+  // the piece of building in the corner between a straight wing and one at an angle, in the colours of the wing it goes with
+  addLink(st, L, S, sh, tint = 0) { const o = [L.a, L.b].map(i => st.objects[i]).find(o => o && (L.m === 'link' ? o.type === 'concourse' : /_s$/.test(o.type))), n = L.m + '_r' + L.k, [t1, t2] = this.tins({ type: L.m, c: o && o.c }); this.put(S, n, L.x, L.y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', L.x, L.y, 0); }
   addObject(st, o, g = this.ground, S = this.stat, sh = this.gshadow, tint = 0) {
     if (o.type === 'runway') return this.addRunway(o, g);
     if (isDiag(o)) { const I = ITEMS[o.type]; if (!I) return; if (I.cat === 'stands') { if (g) this.turnedGround(o, g); return; } const [x, y] = centreOf(o), n = o.type + '_r' + o.rot, [t1, t2] = this.tins(o); this.put(S, n, x, y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', x, y, 0); return; }
     const it = ITEMS[o.type]; if (!it) return; const r = it.rots === 1 ? 0 : it.rots === 2 ? o.rot % 2 : o.rot;
     if (o.type === 'letters') { const C = o.c && o.c[0] || '#f3f0e6'; for (const [n, x, y] of this.paver.letters(o, st.icao, C)) this.put(g || this.ghostG, n, x, y, 0, null, null, 1, 0); if (!g && this.paver.dirty.length) this.paver.sync(this); return; }
     if (it.cat === 'stands') { this.put(g, spot(o), o.x, o.y, 0, null, null, 1, 0); return; }
-    if (g) for (let j = 0; j < o.h; j++) for (let i = 0; i < o.w; i++) this.put(g, it.green ? 'g_grass_' + (i + j) % 8 : 'g_base', o.x + i, o.y + j, 0, null, null, it.green ? 0 : 1, 0); const [t1, t2] = this.tins(o);
+    if (g) for (let j = 0; j < o.h; j++) for (let i = 0; i < o.w; i++) if (!it.lane || (o.rot & 1 ? i : j) !== 1) this.put(g, it.green ? 'g_grass_' + (i + j) % 8 : 'g_base', o.x + i, o.y + j, 0, null, null, it.green ? 0 : 1, 0); const [t1, t2] = this.tins(o);
     this.put(S, o.type + '_r' + r, o.x, o.y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, o.type + '_r' + r + '~s', o.x, o.y, 0);
   }
   // the ground under something turned 45 degrees: a stand's own paint, or paving that reaches out to the road in front of a terminal
@@ -326,7 +327,7 @@ export class Renderer {
   }
 
   frame(game, dt) {
-    if (!this.ok || !game) return; const gl = this.gl, st = game.state; this.time += dt; this.resize();
+    if (!this.ok || !game) return; const gl = this.gl, st = game.state; this.time += dt; this.simT = game.x.sim; this.resize();
     this.orders = game.x.orders; if (st.mapRev !== this.rev || this.revOf !== game || this.tint !== (st.paintRev || 0) + st.icao) { this.tint = (st.paintRev || 0) + st.icao; this.rebuild(st, game); this.revOf = game; }
     const amb = this.light(st), s = this.cam.s, v = this.view, budget = (this.touch ? 2.1e6 : 5.5e6) * this.q, r = s >= 1 ? 1 : Math.min(1, Math.sqrt(budget / (v.w * v.h))), K = s >= 1 ? 1 : s * r, direct = K === s, sc = s / K, up = K >= 1;
     // K = scene pixels per art pixel. The scene is drawn small and enlarged with crisp edges whenever that is cheaper.
@@ -463,7 +464,8 @@ export class Renderer {
       if (li.landing) { for (const q of [A.land_l, A.land_r]) if (q) { const p = w(q); this.glow(GL, p[0], p[1], p[2], 10 + nt * 8, [255, 246, 214], .55 + .4 * nt, 0, 0, .3); } if (nt > .2 && a.z < 2) { const d = 1.6 + a.z * 2.2; this.glow(this.poolD, a.x + ch * d, a.y + sh * d, 0.02, 70, [255, 238, 190], .8 * nt * (1 - a.z / 2), 2, 35); } }
     }
     const CAR = this.CAR || (this.CAR = ['#c23b32', '#e8e6df', '#2f5f9e', '#3a3d42', '#9aa1a8', '#d9a62e', '#3f7a52', '#7a3f2c'].map(hexU8));
-    for (const v of st.vehicles) { if (!this.seen(v.x, v.y, 0)) continue; const h = ((Math.round(v.hdg / TAU * 16) % 16) + 16) % 16, n = 'v_' + (LOOK[v.kind] || v.kind) + '@' + h; this.put(D, n, v.x, v.y, 0, CAR[v.kind === 'amb' ? 1 : (v.c || 0) & 7], null); if (v.inc || v.kind === 'amb') { const f = (t * 3.2 + v.id * .37) % 1, k = v.kind === 'recov' || v.kind === 'pushback' ? 0 : 1, q = f < .5 ? 1 : -1; this.glow(GL, v.x - Math.sin(v.hdg) * .07 * q, v.y + Math.cos(v.hdg) * .07 * q, .24, k ? 9 : 7, k ? (q > 0 ? [255, 40, 30] : [70, 120, 255]) : [255, 170, 40], f % .5 < .3 ? 1 : .1, 0, 0, .3); } this.put(Sh, n + '~s', v.x, v.y, 0); if (nt > .3) { const x = v.x + Math.cos(v.hdg) * .42, y = v.y + Math.sin(v.hdg) * .42; this.glow(this.poolD, x, y, .03, 20, [255, 236, 190], .7 * nt, 2, 10); } if (v.busy && !v.inc && v.kind !== 'amb' && v.kind !== 'car' && v.kind !== 'taxi' && v.kind !== 'van' && (t * 2 + v.id * .3) % 1 < .25) this.glow(GL, v.x, v.y, .22, 6, [255, 170, 40], .9, 0, 0, .3); }
+    this.iceTrucks(st, D, Sh, nt);
+    for (const v of st.vehicles) { if (!this.seen(v.x, v.y, 0) || this.rigged.has(v.id)) continue; const h = ((Math.round(v.hdg / TAU * 16) % 16) + 16) % 16, n = 'v_' + (LOOK[v.kind] || v.kind) + '@' + h; this.put(D, n, v.x, v.y, 0, CAR[v.kind === 'amb' ? 1 : (v.c || 0) & 7], null); if (v.inc || v.kind === 'amb') { const f = (t * 3.2 + v.id * .37) % 1, k = v.kind === 'recov' || v.kind === 'pushback' ? 0 : 1, q = f < .5 ? 1 : -1; this.glow(GL, v.x - Math.sin(v.hdg) * .07 * q, v.y + Math.cos(v.hdg) * .07 * q, .24, k ? 9 : 7, k ? (q > 0 ? [255, 40, 30] : [70, 120, 255]) : [255, 170, 40], f % .5 < .3 ? 1 : .1, 0, 0, .3); } this.put(Sh, n + '~s', v.x, v.y, 0); if (nt > .3) { const x = v.x + Math.cos(v.hdg) * .42, y = v.y + Math.sin(v.hdg) * .42; this.glow(this.poolD, x, y, .03, 20, [255, 236, 190], .7 * nt, 2, 10); } if (v.busy && !v.inc && v.kind !== 'amb' && v.kind !== 'car' && v.kind !== 'taxi' && v.kind !== 'van' && (t * 2 + v.id * .3) % 1 < .25) this.glow(GL, v.x, v.y, .22, 6, [255, 170, 40], .9, 0, 0, .3); }
     for (const id in st.objects) {
       const o = st.objects[id];
       if (o.type === 'runway') { const Z = this.socks || (this.socks = {}), z = Z[o.id]; let p = z && z.v === this.laid ? z.p : 0; if (p === 0) { p = this.sockAt(st, o); Z[o.id] = { v: this.laid, p }; } if (!p) continue; const wd = st.weather.windDir, to = ((wd + 180 - 90) % 360 + 360) % 360, wob = Math.sin(t * 2.2) * 4 + Math.sin(t * 3.7) * 3; this.put(D, 'windsock@' + ((Math.round((to + wob) / 22.5) % 16) + 16) % 16, p[0], p[1], 0); continue; }
@@ -482,6 +484,20 @@ export class Renderer {
   emit(o) { if (this.parts.length < 500) this.parts.push(o); }
   puff(x, y, z, n, col = [215, 215, 215]) { for (let i = 0; i < n; i++) this.emit({ x: x + (Math.random() - .5) * .2, y: y + (Math.random() - .5) * .2, z: z + .03, vx: (Math.random() - .5) * .5, vy: (Math.random() - .5) * .5, vz: .15 + Math.random() * .25, l: .5 + Math.random() * .7, t: 0, r: 2 + Math.random() * 2, g: 5, c: col, a: .5 }); }
   debris(x, y, w, h) { for (let i = 0; i < 10 + w * h * 3; i++) this.emit({ x: x + Math.random() * w, y: y + Math.random() * h, z: .05, vx: (Math.random() - .5) * .8, vy: (Math.random() - .5) * .8, vz: .3 + Math.random() * .6, l: .5 + Math.random() * .6, t: 0, r: 1.5 + Math.random() * 3, g: 4, c: [168 + Math.random() * 40, 148 + Math.random() * 30, 116], a: .7 }); }
+  // De-ice trucks at work: two wait in every bay and work down either side of whoever stops there; at a stand the truck drives along the left side.
+  // The rest of the game only knows that the aircraft is being sprayed, and how far along it is.
+  iceTrucks(st, D, Sh, nt) {
+    const I = this.ice || (this.ice = new Map()), now = this.simT || 0, last = this.iceAt ?? now, dt = Math.max(0, Math.min(.25, now - last)); this.iceAt = now; const live = new Set(); this.rigged = new Set();
+    const rig = (k, home, to, a, p) => { // home and to: [x, y, heading]
+      live.add(k); let r = I.get(k); if (!r) I.set(k, r = { x: home[0], y: home[1], h: home[2], b: 0 }); r.a = a; r.p = p; const t = to || home, dx = t[0] - r.x, dy = t[1] - r.y, d = Math.hypot(dx, dy); r.on = !!to && p > 0;
+      if (to || r.b <= 0) { const m = Math.min(d, (r.b > 0 && to ? .9 : 1.7) * dt); if (d > 1e-6) { r.x += dx / d * m; r.y += dy / d * m; } let q = t[2] - r.h; q -= TAU * Math.round(q / TAU); r.h += Math.max(-4 * dt, Math.min(4 * dt, q)); } r.b = Math.max(0, Math.min(1, r.b + (to && d < .3 ? dt / .45 : -dt / .4))); r.far = d; return r; };
+    const show = r => { if (!this.seen(r.x, r.y, 0)) return; const h = ((Math.round(r.h / TAU * 16) % 16) + 16) % 16, n = 'v_deice' + (r.b > .66 ? 'R' : r.b > .2 ? 'M' : '') + '@' + h; this.put(D, n, r.x, r.y, 0, null, null); this.put(Sh, n + '~s', r.x, r.y, 0); if (nt > .3) this.glow(this.poolD, r.x + Math.cos(r.h) * .42, r.y + Math.sin(r.h) * .42, .03, 20, [255, 236, 190], .7 * nt, 2, 10); if (r.a && (this.time * 2) % 1 < .25) this.glow(this.glowD, r.x, r.y, .22, 6, [255, 170, 40], .9, 0, 0, .3); };
+    for (const id in st.objects) { const o = st.objects[id]; if (o.type !== 'deice') continue; const cx = o.x + 1.5, cy = o.y + 1.5, u = o.rot & 1 ? [0, 1] : [1, 0], v = [-u[1], u[0]]; let a = null; for (const q of st.aircraft) if (q.bay === o.id && q.ds !== undefined && q.ds - q.s < 2.6) a = q;
+      for (const e of [-1, 1]) { const at = (f, l) => [cx + u[0] * f * e + v[0] * l * e, cy + u[1] * f * e + v[1] * l * e, Math.atan2(-u[1] * e, -u[0] * e)], L = a ? AIRCRAFT[a.type].len / 18 : 0, p = a ? (a.dz || 0) / SPRAY[AIRCRAFT[a.type].stand] : 0, lat = a && AIRCRAFT[a.type].stand === 'S' ? .78 : .93, f0 = Math.min(1.25, L * .44 + .16), f1 = L * .12 + .16; show(rig(o.id * 2 + (e > 0 ? 1 : 0), at(.72, .93), a ? at(f0 + (f1 - f0) * Math.min(1, p * 1.1), lat) : null, a, p)); } }
+    for (const w of st.vehicles) if (w.kind === 'deice') { const a = w.busy && w.job && st.aircraft.find(q => q.id === w.job.ac), k = -w.id; if (!a && !I.has(k)) { continue; } let to = null, p = 0; if (a) { const L = AIRCRAFT[a.type].len / 18, S = AIRCRAFT[a.type].stand === 'S', f = -L * .36 + L * .62 * Math.min(1, a.deiced || 0), l = S ? -.62 : -.93; p = a.deiced > 0 ? Math.max(.01, a.deiced) : 0; to = [a.x + Math.cos(a.hdg) * f - Math.sin(a.hdg) * l, a.y + Math.sin(a.hdg) * f + Math.cos(a.hdg) * l, a.hdg]; }
+      const r = rig(k, [w.x, w.y, w.hdg], to, a || null, p); if (!a && r.b <= 0 && r.far < .12) { I.delete(k); live.delete(k); continue; } this.rigged.add(w.id); show(r); }
+    for (const k of I.keys()) if (!live.has(k)) I.delete(k);
+  }
   // an engine on fire, sparks from bare rims, foam from the trucks
   trouble(st, dt) {
     const R = Math.random;
@@ -490,6 +506,11 @@ export class Renderer {
         if (R() < dt * 34) this.emit({ x, y, z, vx: -c * v * .5 + (R() - .5) * .25, vy: -s * v * .5 + (R() - .5) * .25, vz: .35 + R() * .3, l: .35 + R() * .3, t: 0, r: 2.6 * sc * k, g: 1, c: R() < .5 ? [255, 150, 40] : [255, 96, 24], a: .85 }); if (R() < dt * 32) this.emit({ x, y, z: z + .06, vx: -c * v * .35 + (R() - .5) * .2 + .14, vy: -s * v * .35 + (R() - .5) * .2, vz: .5 + R() * .35, l: 1.5 + R() * 1.4, t: 0, r: 4 * sc * k, g: 17 * sc, c: [46, 44, 46], a: .9 * k }); }
       else if (a.foam > 0 && a.speed < .1 && R() < dt * 5) { const [x, y, z] = at(...E); this.emit({ x, y, z, vx: .1, vy: 0, vz: .3, l: 1.6, t: 0, r: 3, g: 9, c: [225, 228, 232], a: .3 }); }
       if (a.flat && a.z < .05 && a.speed > .4) { const fast = Math.min(1, a.speed / 3), [x, y] = at(-AIRCRAFT[a.type].len * .04, (R() < .5 ? -1 : 1) * AIRCRAFT[a.type].len * .06, 0); if (R() < dt * 40 * fast) this.emit({ x, y, z: .03, vx: -c * a.speed * .3 + (R() - .5) * .8, vy: -s * a.speed * .3 + (R() - .5) * .8, vz: .2 + R() * .3, l: .25 + R() * .25, t: 0, r: 1.1, g: 0, c: [255, 214, 110], a: 1 }); if (R() < dt * 16 * fast) this.emit({ x, y, z: .04, vx: (R() - .5) * .3, vy: (R() - .5) * .3, vz: .15, l: 1 + R() * .6, t: 0, r: 3, g: 9, c: [70, 68, 70], a: .32 }); } }
+    for (const r of (this.ice || new Map()).values()) if (r.on && r.b > .9 && r.a && this.seen(r.x, r.y, 0)) { // warm fluid out of the cab on the boom, and the steam that comes off the skin. First orange, then green
+      const a = r.a, L = AIRCRAFT[a.type].len / 18, c = Math.cos(r.h), s = Math.sin(r.h), x = r.x + c * .24 - s * .56, y = r.y + s * .24 + c * .56, ca = Math.cos(a.hdg), sa = Math.sin(a.hdg), u = (x - a.x) * ca + (y - a.y) * sa, col = r.p > .6 ? [150, 214, 150] : [240, 172, 96];
+      for (let n = dt * 80; n > 0; n--) if (n >= 1 || R() < n) { const f = Math.max(-L / 2, Math.min(L / 2, u + (R() - .5) * .5)), o = (R() - .5) * Math.min(.5, L * .22), T = .34; this.emit({ x, y, z: .47, vx: (a.x + ca * f - sa * o - x) / T, vy: (a.y + sa * f + ca * o - y) / T, vz: -.85, l: T, t: 0, r: 1.5, g: 9, c: col, a: .7 }); }
+      for (let n = dt * 26; n > 0; n--) if (n >= 1 || R() < n) { const f = Math.max(-L / 2, Math.min(L / 2, u + (R() - .5) * .7)), o = (R() - .5) * .4; this.emit({ x: a.x + ca * f - sa * o, y: a.y + sa * f + ca * o, z: .28, vx: .12, vy: 0, vz: .3 + R() * .25, l: 1.6 + R() * 1.2, t: 0, r: 4 + R() * 3, g: 16, c: [238, 242, 244], a: .36 }); }
+    }
     for (const v of st.vehicles) if (v.spray) { const a = st.aircraft.find(a => a.burn > 0 || a.foam > 0); if (!a) continue; const m = this.atlas.meta[a.type], E = m ? engineOf(a.type, m.anchors) : [0, 0, 2], c = Math.cos(a.hdg), s = Math.sin(a.hdg), tx = a.x + (c * E[0] - s * E[1]) / 18, ty = a.y + (s * E[0] + c * E[1]) / 18, T = .5; for (let n = dt * 60; n > 0; n--) if (n >= 1 || R() < n) this.emit({ x: v.x, y: v.y, z: .2, vx: (tx - v.x) / T + (R() - .5) * .2, vy: (ty - v.y) / T + (R() - .5) * .2, vz: .5, l: T, t: 0, r: 1.5, g: 2.5, c: [240, 246, 250], a: .75 }); }
   }
   particles(st, dt) {
