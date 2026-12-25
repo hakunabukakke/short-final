@@ -170,6 +170,16 @@ function goFirst(g, b) {
   if (!kept.length) return false; for (const [t, m] of at) if (m.t <= tB + 1.5) { const qq = g._q.get(t); if (qq) for (const e of qq) { if (e.id === b.id) break; if (!set.has(e.id)) { const y = acById(g, e.id); if (!y || y.speed < .5 || y.phase !== 'taxi_in' && y.phase !== 'taxi_out' || turn8(e.d, m.d) > 1) return false; } } } // behind somebody who is on the move the same way is fine
   if (!moveUp(g, b, lo, at, back)) return false; for (const x of kept) x.yl = (x.yl || 0) + 1; g.debug.first = (g.debug.first || 0) + 1; return true;
 }
+// Ready to push, but the tug has not moved yet: whoever is already out on the taxiways goes first, and it falls in behind them. It stands on nothing
+// but its own stand, so going to the back of the line locks nothing up, unless somebody is going to stop on its way to wait for a gate: never behind that one.
+// Not for ever, either: every so often it keeps its turn for a moment.
+function stepBack(g, b) {
+  if (b.phase === 'pushback' || b.ghost || b.wt || b.halt !== undefined || b.towed) return false; const q0 = blockedAt(g, b), q = q0 && g._q.get(q0.t); if (!q) return false; const L = [];
+  for (const e of q) { if (e.id === b.id) break; const x = acById(g, e.id); if (x && x.phase === 'pushback' && x.stage === 0 && !x.ghost && x.nx && x.stand !== b.stand && (g.x.sim - (x.psT ?? g.x.sim)) % (PATIENT + TURN) < PATIENT && !overWaiter(g, x)) L.push(x); } if (!L.length) return false;
+  for (const x of L.sort((a, c) => a.ord - c.ord)) { const C = x.claims.concat(x.nx.claims), D = C.map(c => { const e = (g._q.get(c.t) || []).find(e => e.id === x.id); return { t: c.t, d: e ? e.d : c.d }; }); for (const c of C) releaseTile(g, x, c.t); x.ord = ++g.x.ord; enqueue(g, x, D); } g.debug.back = (g.debug.back || 0) + 1; return true;
+}
+const PATIENT = 75, TURN = 12; // seconds
+const overWaiter = (g, x) => g.state.aircraft.some(a => a.wh && a !== x && (x.claims.some(c => a.wh.includes(c.t)) || x.nx.claims.some(c => a.wh.includes(c.t))));
 function moveUp(g, b, lo, at, back) {
   const no = between(g, lo); if (!no) return false; b.ord = no; for (const [x, i] of back) x.cg = Math.min(x.cg, i); // told to expect it, and far enough off to stop: it asks for those tiles again when it gets there
   for (const t of at.keys()) { const qq = g._q.get(t); if (!qq) continue; const i = qq.findIndex(e => e.id === b.id); if (i <= 0) continue; const [e] = qq.splice(i, 1); let k = 0; while (k < qq.length && (acById(g, qq[k].id) || { ord: 0 }).ord < b.ord) k++; qq.splice(k, 0, e); } return true;
@@ -471,7 +481,7 @@ export function tryDeparture(g, ac) {
   if (g._arrWait && !ac.emerg && g.x.sim - ac.readyT < 14) { // an arrival has been waiting for the taxiway: do not push out in front of it
     const mine = new Set(a2.claims.map(c => c.t)); if (g._arrWait.some(t => mine.has(t))) return wait(ac, 'Holding at the stand for an arrival', 'taxi');
   }
-  ac.hold = null; ac.path = { wp: wp1, rev: true }; ac.s = 0; ac.claims = a1.claims; ac.zones = a1.zones; ac.cg = ac.cr = ac.zg = ac.zr = 0; ac.ord = ++g.x.ord; ac.chg = 0; delete ac.yl; ac.fix = null;
+  ac.hold = null; ac.path = { wp: wp1, rev: true }; ac.s = 0; ac.claims = a1.claims; ac.zones = a1.zones; ac.cg = ac.cr = ac.zg = ac.zr = 0; ac.ord = ++g.x.ord; ac.psT = g.x.sim; ac.chg = 0; delete ac.yl; ac.fix = null;
   ac.nx = { wp: wp2, claims: a2.claims, zones: a2.zones, line: ent.back ? Math.max(ent.line, ent.q) : ent.line }; delete ac.ds; delete ac.dz; delete ac.bay; if (bay) { ac.nx.ds = +plan.ds.toFixed(3); ac.bay = bay.id; } ac.db = !!ent.back; enqueue(g, ac, a1.claims); enqueue(g, ac, a2.claims); flow(g, a2.claims);
   ac.runway = ent.rw.id; ac.act = ent.rw.active; ac.phase = 'pushback'; ac.stage = 0; ac.t = 0; ac.stuck = 0; ac.speed = 0;
   g._depLoad.set(ent.rw.id, (g._depLoad.get(ent.rw.id) || 0) + 1);
@@ -660,7 +670,10 @@ function toGate(g, ac) {
   const res = route(g, [{ tile: ac.we, dir: ac.wd, mode: 0, cost: 0 }], goals, S, Rv ? Rv.rws[0] || 0 : 0, ac.id); if (!res || hairpin(res, ac.wd, L)) return false; const last = res.steps[res.steps.length - 1], stand = at.get(res.tile).filter(o => turn8(last.dir, face8(o.s.rot)) < 4).sort((a, b) => a.pen - b.pen)[0].s;
   const ux = Math.cos(ac.hdg), uy = Math.sin(ac.hdg), s0 = h + .9, R = RAD[S], pts = [[ac.x - ux * s0, ac.y - uy * s0]]; for (const k of res.steps) pts.push([...tileC(k.t), R]); if (isEven(stand)) pts.splice(pts.length - 1, 1, ...tailIn(stand, last.dir, N).map(p => [...p, R])); pts.push(parkPoint(stand, ac.type));
   const wp = corners(pts), c = compilePath(g, wp, ac.type, false), an = bothTiles(g, stand, annotate(g, c, s0 - h - .1, c.len, wheelbase(ac.type)), c.len, ac.type); if (onParked$(g, an.claims, ac.id) || Rv && touches(Rv, an)) return false;
-  const held = new Set(ac.claims.slice(ac.cr).map(k => k.t)); for (const k of ac.claims) releaseTile(g, ac, k.t); ac.ord = ++g.x.ord; ac.path = { wp, rev: false }; ac.s = s0; ac.claims = an.claims; ac.zones = an.zones; ac.cg = ac.cr = ac.zg = ac.zr = 0; enqueue(g, ac, an.claims); while (ac.cg < ac.claims.length && held.has(ac.claims[ac.cg].t)) ac.cg++;
+  const held = new Set(ac.claims.slice(ac.cr).map(k => k.t));
+  // It keeps its place in the line if it can. Somebody may be queueing for the very ground it stands on, so going to the back of the line would let them drive into it: then it stays where it is a little longer.
+  const way = new Set(an.claims.map(k => k.t)), later = g.state.aircraft.filter(o => o !== ac && o.ord > ac.ord), taken = later.some(o => landingNow(o) && o.claims.some(k => way.has(k.t)) || holdsAny(o, way)), wanted = [...held].some(t => (g._q.get(t) || []).some(e => e.id !== ac.id)); if (taken && wanted) return false;
+  for (const k of ac.claims) releaseTile(g, ac, k.t); if (taken) ac.ord = ++g.x.ord; ac.path = { wp, rev: false }; ac.s = s0; ac.claims = an.claims; ac.zones = an.zones; ac.cg = ac.cr = ac.zg = ac.zr = 0; enqueue(g, ac, an.claims); while (ac.cg < ac.claims.length && held.has(ac.claims[ac.cg].t)) ac.cg++;
   flow(g, an.claims); stand.aircraft = ac.id; ac.stand = stand.id; ac.hold = null; ac.stuck = 0; noWait(g, ac); { const x = ac.x, y = ac.y; ac.fix = null; settle(ac, pathOf(g, ac)); ac.fix = [x - ac.x, y - ac.y, s0]; ac.x = x; ac.y = y; } return true;
 }
 function startTakeoff(g, ac, rw) { ac.phase = 'takeoff'; ac.t = 0; ac.hold = null; ac.u = rw ? alongQ(rw, ac.x, ac.y, ac.act) : 0; if (rw) rw.lastUse = g.x.sim; g.emit({ type: 'takeoff', x: ac.x, y: ac.y, id: ac.id }); }
@@ -715,7 +728,7 @@ export function controlTraffic(g) {
     if (rw.user || rw.next || rw.lu) rw.busyT = sim; const u = rw.user ? acById(g, rw.user) : null; if (rw.user && !u && rw.user > 0) freeRunway(g, rw);
     rw.status = !u ? (rw.user ? 'crossing' : 'free') : u.phase === 'approach' || u.phase === 'flare' || u.phase === 'rollout' ? 'landing' : u.phase === 'lineup' || u.phase === 'takeoff' || u.phase === 'climb' ? 'departing' : 'crossing';
   }
-  for (const a of st.aircraft) if (heldUp(g, a)) tryOvertake(g, a) || goFirst(g, a);
+  for (const a of st.aircraft) if (heldUp(g, a)) tryOvertake(g, a) || goFirst(g, a) || stepBack(g, a);
   if (g._park) for (const a of waiters(g).filter(a => a.wt).sort((a, b) => (a.kind === 'visitor' ? 1 : 0) - (b.kind === 'visitor' ? 1 : 0) || a.wt - b.wt || a.id - b.id)) toGate(g, a);
   breakOff(g);
   // One landing order for the field (tower.js). Those whose turn it could be, in that order.

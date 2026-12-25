@@ -46,6 +46,15 @@ function findLinks(g) {
 export const normRot = (I, rot) => { rot = int(rot) || 0; const n = I.rots || 1; if (I.diag && rot > 3 && rot < 8) return 4 + (rot - 4) % n; return (rot % n + n) % n; };
 
 // ---- derived state -----------------------------------------------------------------------------
+const join = (g, s) => { setTail(s, t => g.state.ground[t] === G.TAXI, N); s.gate = isGate(g.state, s, s.kind); return s.linked = standLinked(g, s); };
+// Which way could this stand face so that its tail meets a taxiway to a runway? Its own way first, then a quarter turn, then right round. -1 when none does.
+export function wayOut(g, s) {
+  const r0 = s.rot, base = r0 & 4; let r = -1; for (const k of [0, 1, 3, 2]) { s.rot = base | (r0 + k & 3); if (join(g, s)) { r = s.rot; break; } } s.rot = r0; join(g, s); return r;
+}
+// Light stands and private ramps have no front that matters: one that is empty and cut off, with a taxiway along another side, turns round by itself.
+export function turnRound(g, s) {
+  if (s.linked || s.aircraft || s.gate || s.w !== s.h || !(s.size === 'S' || s.kind === 'ga')) return false; const r = wayOut(g, s); if (r < 0) return false; s.rot = r; join(g, s); return true;
+}
 export function refresh(g) {
   const st = g.state, { ground, occ, objects } = st, K = {}, add = (k, o) => (K[k] || (K[k] = [])).push(o); g._rws = []; g._stands = [];
   for (const id in objects) { const o = objects[id], I = ITEMS[o.type]; if (o.type === 'runway') g._rws.push(o); else if (I.size) g._stands.push(o); else { add(o.type, o); const k = kindOf(o); if (k !== o.type) add(k, o); add('any', o); } }
@@ -64,7 +73,7 @@ export function refresh(g) {
   }
   g._iceT = new Set((K.deice || []).flatMap(o => laneOf(o).map(([x, y]) => idx(x, y)))); findLinks(g); const cq = (K.term || []).filter(o => o.ok), take = o => { if (o && !o.ok && ITEMS[o.type] && ITEMS[o.type].concourse) { o.ok = true; o.issue = null; cq.push(o); } };
   for (let i = 0; i < cq.length; i++) { const c = cq[i]; for (const L of g._links) if (L.a === c.id) take(objects[L.b]); else if (L.b === c.id) take(objects[L.a]); if (isDiag(c)) for (const o of K.concourse || []) if (isDiag(o) && sharesWall(o, c)) take(o); for (const t of touching(c, -1)) take(objects[occ[t]]); }
-  for (const s of g._stands) { setTail(s, t => ground[t] === G.TAXI, N); s.gate = isGate(st, s, s.kind); s.linked = standLinked(g, s); if (s.kind === 'cargo') { s.ok = !!K.warehouse; s.issue = s.ok ? null : 'Needs a cargo warehouse on the field'; } }
+  for (const s of g._stands) { join(g, s); turnRound(g, s); if (s.kind === 'cargo') { s.ok = !!K.warehouse; s.issue = s.ok ? null : 'Needs a cargo warehouse on the field'; } }
   findCrossings(g); nameRunways(g._rws); codeStands(g); try { nameTaxiways(g); } catch (e) { console.warn('signs', e); g._signs = []; }
   const sec = 1 + .2 * (st.upgrades.security || 0); let cap = 0; for (const o of K.term || []) if (o.ok) cap += ITEMS[o.type].cap; for (const o of K.concourse || []) if (o.ok) cap += ITEMS[o.type].cap; g._termCap = Math.round(cap * sec);
   g._spaces = 0; for (const o of K.lot || []) if (o.ok) g._spaces += ITEMS[o.type].spaces; const nt = (K.tower || []).length, nl = (K.tower_l || []).length; g._towers = nt + nl * 2; g._moveCap = 2 + (nt ? 9 + (nt - 1) * 4 : 0) + nl * 14;

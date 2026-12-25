@@ -5,6 +5,7 @@ import { clamp, rnd, rr, chance, money, shortMoney, effLen } from './util.js';
 import { news } from './news.js';
 import { paxPerHourBooked, standBudget, contractDay } from './flights.js';
 import { standEntry } from './graph.js';
+import { refresh, turnRound, wayOut } from './build.js';
 
 export const LOAN_LIMIT = [0, 1000000, 3000000, 8000000, 20000000, 50000000];
 const INTEREST = .0025; // a day
@@ -113,7 +114,12 @@ export function adviceTick(g) {
   if (st.cash < 0) add('cash', 'bad', 'You are out of cash. Building stops until you are back above zero.');
   if (!g._rws.length) add('rwy', 'bad', 'There is no runway.');
   for (const r of g._rws) if (!g.conns(r.id).length) add('rc' + r.id, 'bad', 'Runway ' + r.names.join('/') + ' has no taxiway.', ...mid(r));
-  for (const s of g._stands) if (!s.linked) { const e = standEntry(s); add('st' + s.id, 'warn', e >= 0 && st.ground[e] === G.TAXI ? 'Stand ' + s.code + ' has no taxi route to a runway.' : 'Stand ' + s.code + (s.kind === 'ga' && s.w === 2 ? ' needs taxiway along its whole tail.' : ' needs taxiway behind the tail, at its middle.'), ...(e >= 0 ? [e % N + .5, Math.floor(e / N) + .5] : mid(s))); }
+  let turned = false; for (const s of g._stands) if (turnRound(g, s)) turned = true; if (turned) { st.mapRev++; refresh(g); } // one that has been left empty since
+  for (const s of g._stands) if (!s.linked) {
+    const e = standEntry(s), on = e >= 0 && st.ground[e] === G.TAXI, r = on ? -1 : wayOut(g, s), shut = e < 0 || !!st.occ[e], n = (s.size === 'S' ? 'The small stand ' : s.kind === 'ga' ? 'The private ramp ' : 'Stand ') + s.code;
+    // the ring goes round the place where the taxiway is missing, but round the stand itself when something else stands there
+    add('st' + s.id, 'warn', on ? n + ' has no taxi route to a runway.' : r >= 0 && s.aircraft && (s.size === 'S' || s.kind === 'ga') ? n + ' is cut off behind the tail. It turns to the taxiway once it is empty.' : r >= 0 ? n + ' faces the wrong way: its tail has to point at the taxiway. Move it and turn it.' : shut ? n + ' is blocked behind the tail, where its taxiway has to be.' : n + (s.kind === 'ga' && s.w === 2 ? ' needs taxiway along its whole tail.' : ' needs taxiway behind the tail, at its middle.'), ...(shut || r >= 0 ? mid(s) : [e % N + .5, Math.floor(e / N) + .5]));
+  }
   for (const id in st.objects) { const o = st.objects[id]; if (o.ok === false) add('ok' + o.id, ITEMS[o.type].terminal ? 'bad' : 'warn', ITEMS[o.type].name + ': ' + o.issue + '.', ...mid(o)); }
   if (g._termCap && g._crowd > 1.1) add('crowd', 'warn', 'The terminal is packed. Passengers board slowly. Add terminal space or security lanes.');
   const F = st.fuel, use = Math.max(6, g.x.fuelDay || 0); if (!F.cap) add('nofuel', 'warn', 'No fuel farm. Airlines expect fuel.'); else if (F.tonnes < use * .8) add('fuel', F.tonnes < use * .3 ? 'bad' : 'warn', 'Fuel is below a day of use: ' + Math.round(F.tonnes) + ' tonnes left.');
