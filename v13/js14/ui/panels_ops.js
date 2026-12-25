@@ -1,5 +1,6 @@
 // Flights, contracts, weather and the spotter's log.
 import { AIRCRAFT, DESTS, SEASONS } from '../config.js';
+import { REGIONS } from '../regions.js';
 import { h, set, cls, show, sty, keyed, btn, bar, tabs, toggle, money, moneyS, num, clock, dayOf, dur, pct, plural, p3, wind10, canvas, chips, seasonOf, GROUPS, groupOf } from './dom.js';
 import { icing } from '../sim/deice.js';
 import { view } from '../view.js';
@@ -10,20 +11,21 @@ import { fin, airlineOf, acName, openOffer, openContract, openType, liveryOf } f
 
 const dest = id => DESTS.find(d => d.id === id);
 export const placeName = id => { const d = dest(id); return d ? d.name : id || ''; };
+const durS = m => m < 60 ? Math.round(m) + ' min' : Math.floor(m / 60) + ' h' + (Math.round(m % 60) ? ' ' + Math.round(m % 60) + ' min' : '');
 const statusHot = r => r.late > 14 || /delay|hold|diver|cancel|go.?around/i.test(r.status || '') ? 2 : 1;
 
 export function flights(body, ui) {
   let mode = ui.flightTab || 'arrivals', rows = [];
   const N = 12;
   const hot = r => (r.late > 5 ? 1 : 0);
-  const cols = [{ key: 't', n: 5, label: 'Time', hot }, { key: 'flight', n: 6, label: 'Flight' }, { key: 'place', n: 11, label: 'From' }, { key: 'stand', n: 3, label: 'Std' }, { key: 'status', n: 10, label: 'Status', hot: statusHot }];
+  const cols = [{ key: 't', n: 5, label: 'Time', hot }, { key: 'flight', n: 6, label: 'Flight' }, { key: 'place', n: 11, label: 'From' }, { key: 'stand', n: 3, label: 'Stand' }, { key: 'status', n: 10, label: 'Status', hot: statusHot }];
   const board = new FlapBoard(cols, N);
   const hits = h('div', { class: 'fhits' });
   const wrap = h('div', { class: 'fboard' }, board.el, hits);
   const tb = id => h('button', { type: 'button', role: 'tab', class: 'tab', onclick: () => { mode = ui.flightTab = id; load(); } }, icon(id === 'arrivals' ? 'arrival' : 'departure'), h('span', { text: id === 'arrivals' ? 'Arrivals' : 'Departures' }));
   const T = { arrivals: tb('arrivals'), departures: tb('departures') };
-  const note = h('p', { class: 'hintline' });
-  body.append(h('div', { class: 'tabs', role: 'tablist' }, T.arrivals, T.departures), wrap, note);
+  const note = h('p', { class: 'hintline' }), lateL = h('ul', { class: 'lates' });
+  body.append(h('div', { class: 'tabs', role: 'tablist' }, T.arrivals, T.departures), wrap, note, lateL);
   const btns = [];
   for (let i = 0; i < N; i++) { const b = h('button', { type: 'button', class: 'fhit', onclick: () => rows[i] && ui.followFlight(rows[i]) }); btns.push(b); hits.append(b); }
   const load = () => {
@@ -37,6 +39,7 @@ export function flights(body, ui) {
       board.setRow(i, r ? { t: typeof r.time === 'number' ? clock(r.time) : r.time, flight: r.flight, place: placeName(r.place), stand: r.stand || '-', status: r.status, late: r.late } : null);
       btns[i].disabled = !r; if (r) { const a = `${r.flight} ${placeName(r.place)} ${r.status || ''}`; if (btns[i].__a !== a) { btns[i].__a = a; btns[i].setAttribute('aria-label', a); } }
     }
+    const L = rows.filter(r => r.why && r.late > 10).slice(0, 5); show(lateL, L.length); keyed(lateL, L, r => mode + r.flight, r => h('li', {}, h('b', { text: r.flight }), h('span', { class: 'num' }), h('span', { class: 'grow' })), (n, r) => { set(n.children[1], durS(r.late) + ' late'); set(n.children[2], r.why[0].toUpperCase() + r.why.slice(1)); });
     set(note, rows.length ? 'Tap a flight to see the aircraft.' : 'Nothing on the board. Airlines come with contracts.');
   };
   ui.board = board;
@@ -61,6 +64,10 @@ function contractCard(c, ui) {
   el.up = c => { hb.set(c.happy / 100); ob.set(c.onTime); set(hv, Math.round(c.happy)); set(ov, pct(c.onTime)); cls(hb, 'low', c.happy < 40); cls(ob, 'low', c.onTime < .6); };
   return el;
 }
+const pastList = ui => el => {
+  const box = h('div', { class: 'cards' }), empty = h('div', { class: 'empty' }, h('b', { text: 'Nobody has left yet' }), h('p', { text: 'Contracts that ended are kept here, with what they brought in.' })); el.append(box, empty);
+  return () => { const L = ui.game.state.past || []; show(empty, !L.length); keyed(box, L, p => p.airline + p.type + p.to, p => { const a = airlineOf(p.airline); return h('article', { class: 'card' }, h('div', { class: 'chead' }, fin(a.c1, a.c2), h('span', { class: 'grow' }, h('b', { text: a.name }), h('span', { text: `${acName(p.type)} to ${placeName(p.dest)}` })), h('span', { class: 'fee' }, h('b', { text: moneyS(p.earned) }), h('small', { text: 'in all' }))), h('p', { class: 'mut', text: `${p.why} on day ${dayOf(p.to)}. ${plural(p.flown, 'turn')} flown, happiness ${p.happy}.` })); }, () => {}); };
+};
 export function contracts(body, ui) {
   const list = (key, make, emptyTitle, emptyText) => el => {
     const box = h('div', { class: 'cards' }), empty = h('div', { class: 'empty' }, h('b', { text: emptyTitle }), h('p', { text: emptyText })); el.append(box, empty);
@@ -69,6 +76,7 @@ export function contracts(body, ui) {
   const t = tabs([
     { id: 'offers', label: 'Offers', build: list('offers', offerCard, 'No offers right now', 'Free stands and a good rating bring them in.') },
     { id: 'active', label: 'Active', build: list('contracts', contractCard, 'No airlines yet', 'Accept an offer and they will start flying here.') },
+    { id: 'past', label: 'Past', build: pastList(ui) },
   ], (ui.game.state.offers || []).length ? 'offers' : 'active');
   body.append(t);
   return () => { t.count('offers', (ui.game.state.offers || []).length); t.count('active', (ui.game.state.contracts || []).length); t.update(); };
@@ -97,17 +105,18 @@ function drawRose(k, w, r) {
   }
   if (w.windKt > 0) { // arrow flies with the wind, from the rim inwards
     g.rotate(w.windDir * Math.PI / 180); g.fillStyle = '#c22f26'; g.strokeStyle = '#fbf9f2'; g.lineWidth = 3;
-    g.beginPath(); g.moveTo(-3, -84); g.lineTo(3, -84); g.lineTo(3, -34); g.lineTo(10, -34); g.lineTo(0, -16); g.lineTo(-10, -34); g.lineTo(-3, -34); g.closePath(); g.stroke(); g.fill();
+    g.beginPath(); g.moveTo(-3, -84); g.lineTo(3, -84); g.lineTo(3, -64); g.lineTo(9, -64); g.lineTo(0, -49); g.lineTo(-9, -64); g.lineTo(-3, -64); g.closePath(); g.stroke(); g.fill();
   }
   g.restore();
 }
+const snowy = s => (REGIONS[s.region || 'wcan'].clim || {}).snow > .1, WARM = { spring: 'Warm, with showers.', summer: 'Hot. Thunderstorms build most afternoons and stop departures.', autumn: 'Still warm. Some fog and low cloud in the mornings.', winter: 'Mild and mostly dry. It does not snow here.' };
 const EXPECT = { spring: 'Showers and a thaw. Snow is still possible in the first days.', summer: 'Warm and mostly clear. Thunderstorms build in the afternoon and stop departures.', autumn: 'Fog in the mornings and more low cloud. First snow late in the season.', winter: 'Snow, short days and slow braking. Keep the runways ploughed.' };
 export const braking = c => c >= .5 ? 'Good' : c >= .4 ? 'Good to medium' : c >= .3 ? 'Medium' : c >= .2 ? 'Medium to poor' : 'Poor'; // rough reading of the CRFI
 function seasonStrip(ui) {
   const seg = h('div', { class: 'sstrip' }), note = h('p', {}), B = {};
   for (const S of SEASONS) { const pips = h('span', { class: 'spips' }), el = h('div', { class: 'sseg' }, icon(S.key), h('span', { text: S.name }), pips); B[S.key] = [el, pips]; seg.append(el); }
   const el = h('div', {}, seg, note);
-  el.up = () => { const q = seasonOf(ui.game.state); for (const k in B) { const [e, p] = B[k], on = k === q.key; cls(e, 'on', on); if (p.children.length !== q.days) { p.replaceChildren(...Array.from({ length: q.days }, () => h('i'))); } [...p.children].forEach((c, i) => cls(c, 'on', on && i < q.day)); } set(note, `${q.name} ${q.day} of ${q.days}, year ${q.year}. ${EXPECT[q.key] || ''}`); };
+  el.up = () => { const q = seasonOf(ui.game.state); for (const k in B) { const [e, p] = B[k], on = k === q.key; cls(e, 'on', on); if (p.children.length !== q.days) { p.replaceChildren(...Array.from({ length: q.days }, () => h('i'))); } [...p.children].forEach((c, i) => cls(c, 'on', on && i < q.day)); } set(note, `${q.name} ${q.day} of ${q.days}, year ${q.year}. ${(snowy(ui.game.state) ? EXPECT : WARM)[q.key] || ''}`); };
   return el;
 }
 function runwayTable(ui) {
@@ -124,7 +133,7 @@ function runwayTable(ui) {
       set(n.stt, p === 'working' ? 'Plough on the runway' : p === 'coming' ? 'Plough on its way' : r.snowed ? 'Closed, snowed in' : r.closed ? 'Closed' : `Open, braking ${braking(c).toLowerCase()}`); cls(n.stt, 'neg', r.snowed && p === 'none');
       set(n.b.lastChild, p === 'working' ? 'Working' : p === 'coming' ? 'Coming' : cost && s >= .08 ? 'Plough ' + moneyS(cost) : 'Plough'); n.b.disabled = p !== 'none' || s < .08; cls(n.b, 'primary', !n.b.disabled && (r.snowed || s > .3));
     });
-    auto.set(own && st.autoPlough !== false); inp.disabled = !own; cls(auto, 'off', !own); set(auto.querySelector('small'), own ? 'Your crews go out as soon as a runway needs it.' : 'Needs Winter operations, under Services.');
+    const cold = snowy(st) || R.some(r => r.snow > .02); show(auto, cold); cls(el, 'warm', !cold); auto.set(own && st.autoPlough !== false); inp.disabled = !own; cls(auto, 'off', !own); set(auto.querySelector('small'), own ? 'Your crews go out as soon as a runway needs it.' : 'Needs Winter operations, under Services.');
   };
   return el;
 }
@@ -152,7 +161,7 @@ export function weather(body, ui) {
       ['Sky', kindName(w.kind)], ['Wind', w.windKt ? `${p3(wind10(w.windDir))}\u00b0 at ${Math.round(w.windKt)} kt${w.gust > w.windKt ? ', gusting ' + Math.round(w.gust) : ''}` : 'Calm'],
       ['Visibility', w.visSM >= 15 ? '15 statute miles or more' : `${+(+w.visSM).toFixed(2)} statute miles`], ['Ceiling', w.ceiling ? num(w.ceiling) + ' ft above ground' : 'None'],
       ['Temperature', `${Math.round(w.temp)}\u00b0C, dew point ${Math.round(w.dew)}\u00b0C`], ['Altimeter', (+w.altim).toFixed(2) + ' inHg']];
-    { const i = icing(ui.game); rows.push(['De-icing', i === 'frost' ? 'Needed: frost' : i ? 'Needed: snow' : 'Not needed']); }
+    { const i = icing(ui.game); rows.push(['De-icing', i === 'frost' ? 'Needed, there is frost' : i ? 'Needed, it is snowing' : 'Not needed']); }
     if (w.snowDepth > .02) rows.push(['Snow on the ground', w.snowDepth > .5 ? 'Deep' : 'Patchy']);
     kv(dl, rows); cond.up(); strip.up();
   };

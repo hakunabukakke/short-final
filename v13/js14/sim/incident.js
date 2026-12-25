@@ -13,6 +13,7 @@ import { pathOf, rwName } from './aircraft.js';
 import { toRunway, sendHome, okTile } from './vehicles.js';
 import { earn, spend, addRating } from './economy.js';
 import { news } from './news.js';
+import { makeReg } from './flights.js';
 const LIMIT = { inbound: 400, roll: 20, fire: 46, hook: 46, tow: 200 }, FOAM = 7;
 const rel = (a, f, r) => { const c = Math.cos(a.hdg), s = Math.sin(a.hdg); return [a.x + c * f - s * r, a.y + s * f + c * r]; };
 const set = (I, st) => { I.st = st; I.t = 0; };
@@ -73,7 +74,7 @@ export function incidentTick(g, dt) {
   if (I.st === 'fire') {
     const F = alive(g, I, 'fire'), near = F.filter(v => v.state === 'ready' && v.leg >= 2); a.hold = F.length ? (near.length ? 'Fire crews are putting it out' : 'Fire crews are on their way') : 'Burning, and there are no fire crews';
     if (near.length && (near.length === F.length || (I.w = (I.w || 0) + dt) > 5)) { I.foam += dt * (near.length > 1 ? 1 : .6); for (const v of near) { v.spray = 1; v.hdg = turnTo(v.hdg, Math.atan2(a.y - v.y, a.x - v.x), 2 * dt); } a.burn = clamp(1 - I.foam / FOAM, 0, 1); a.foam = clamp(I.foam / FOAM, 0, 1); } else if (!F.length && I.t > 13) a.burn = clamp(1 - (I.t - 13) / 12, 0, 1);
-    if (a.burn > 0 && !over) return; I.good = I.foam > 0; a.burn = 0; for (const v of F) v.spray = 0; g.emit({ type: 'incident', ok: I.good, text: I.good ? 'The fire on ' + a.flight + ' is out. A tow is next.' : a.flight + ' has burned itself out. A tow is next.' }); set(I, 'hook');
+    if (a.burn > 0 && !over) return; I.good = I.foam > 0; a.burn = 0; { const c = a.cid && g.state.contracts.find(c => c.id === a.cid); if (c && c.reg === a.reg) c.reg = makeReg(g, c.airline); } /* the airline sends another one tomorrow */ for (const v of F) v.spray = 0; g.emit({ type: 'incident', ok: I.good, text: I.good ? 'The fire on ' + a.flight + ' is out. A tow is next.' : a.flight + ' has burned itself out. A tow is next.' }); set(I, 'hook');
   }
   if (I.st === 'hook') {
     const T = I.tug && veh(g, I.tug); if (!I.left && (I.kind === 'engine' ? I.t > 1.5 : alive(g, I, 'fire').every(v => v.state === 'ready' && v.leg >= 2) && I.t > 5 || I.t > 26)) { I.left = 1; for (const id of I.ids) retire(g, id); I.ids = []; }

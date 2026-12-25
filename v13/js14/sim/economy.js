@@ -9,14 +9,19 @@ import { refresh, turnRound, wayOut } from './build.js';
 
 export const LOAN_LIMIT = [0, 1000000, 3000000, 8000000, 20000000, 50000000];
 const INTEREST = .0025; // a day
-export const freshDay = () => ({ pax: 0, flights: 0, cargo: 0, onTime: 1, onT: 0, movements: 0, cancelled: 0, fuelT: 0, construction: 0, income: {}, expense: {}, incomeTotal: 0, expenseTotal: 0 });
+export const freshDay = () => ({ pax: 0, flights: 0, cargo: 0, onTime: 1, onT: 0, movements: 0, cancelled: 0, fuelT: 0, construction: 0, income: {}, expense: {}, incomeTotal: 0, expenseTotal: 0, flow: {}, pen: [] });
+// Money that is neither earned nor used up today: building, sales, land, aircraft, loans, fuel going into the tanks. v is what it does to the cash.
+export function flow$(g, key, v) { v = Math.round(v); if (!v) return; const D = g.state.stats.today, F = D.flow || (D.flow = {}); g.state.cash += v; F[key] = (F[key] || 0) + v; }
+const book = (g, key, v) => { const st = g.state, D = st.stats.today; D.expense[key] = (D.expense[key] || 0) + v; D.expenseTotal += v; st.stats.expense[key] = (st.stats.expense[key] || 0) + v; };
+// Fuel out of the tanks: paid for when it was bought, a cost now that it is used.
+export function useFuel(g, q) { const F = g.state.fuel, D = g.state.stats.today, v = Math.round(q * F.avgCost), W = D.flow || (D.flow = {}); F.tonnes = +(F.tonnes - q).toFixed(3); book(g, 'fuel', v); W.used = (W.used || 0) + v; }
 
 export function earn(g, key, v, x, y, label) {
   v = Math.round(v); if (!v) return; const st = g.state, D = st.stats.today; st.cash += v; D.income[key] = (D.income[key] || 0) + v; D.incomeTotal += v; st.stats.income[key] = (st.stats.income[key] || 0) + v;
   if (x !== undefined) g.emit({ type: 'cash', amount: v, x, y, label });
 }
-export function spend(g, key, v) { v = Math.round(v); if (!v) return; const st = g.state, D = st.stats.today; st.cash -= v; D.expense[key] = (D.expense[key] || 0) + v; D.expenseTotal += v; st.stats.expense[key] = (st.stats.expense[key] || 0) + v; }
-export function build$(g, v) { const st = g.state; st.cash -= Math.round(v); st.stats.today.construction += Math.round(v); st.stats.construction += Math.round(v); }
+export function spend(g, key, v, why) { v = Math.round(v); if (!v) return; const D = g.state.stats.today; g.state.cash -= v; book(g, key, v); if (why) { const L = D.pen || (D.pen = []); L.push({ t: Math.floor(g.state.time), v, why }); if (L.length > 30) L.shift(); } }
+export function build$(g, v, key = 'build') { const st = g.state; flow$(g, key, -v); st.stats.today.construction += Math.round(v); st.stats.construction += Math.round(v); }
 export function addRating(g, d) { g.x.bump = clamp(g.x.bump + d, -14, 8); }
 
 export function upkeepPerDay(g) {
@@ -36,7 +41,7 @@ export function hourTick(g) {
 function autoFuel(g) { const F = g.state.fuel, day = Math.max(12, g.x.fuelDay || 0); if (F.cap && F.tonnes < Math.min(F.cap * .45, day * 1.1)) { const want = Math.min(F.cap - F.tonnes, Math.max(day * 1.4, F.cap * .35)), can = Math.floor(Math.max(0, g.state.cash * .5) / F.price); const q = Math.floor(Math.min(want, can)); if (q > 0) buyFuel(g, q, true); } }
 export function buyFuel(g, q, quiet) {
   const st = g.state, F = st.fuel; q = Math.floor(+q); if (!(q > 0)) return { ok: false, reason: 'Pick an amount' }; if (!F.cap) return { ok: false, reason: 'Build a fuel farm first' }; q = Math.min(q, Math.floor(F.cap - F.tonnes)); if (q <= 0) return { ok: false, reason: 'The tanks are full' };
-  const cost = Math.round(q * F.price); if (cost > st.cash) return { ok: false, reason: 'Not enough cash: ' + money(cost), cost }; F.avgCost = Math.round((F.avgCost * F.tonnes + cost) / (F.tonnes + q)); F.tonnes = +(F.tonnes + q).toFixed(3); spend(g, 'fuel', cost); if (!quiet) g.log('info', 'Bought ' + q + ' tonnes of fuel at ' + money(F.price) + '.'); return { ok: true, cost, tonnes: q };
+  const cost = Math.round(q * F.price); if (cost > st.cash) return { ok: false, reason: 'Not enough cash: ' + money(cost), cost }; F.avgCost = Math.round((F.avgCost * F.tonnes + cost) / (F.tonnes + q)); F.tonnes = +(F.tonnes + q).toFixed(3); flow$(g, 'stock', -cost); if (!quiet) g.log('info', 'Bought ' + q + ' tonnes of fuel at ' + money(F.price) + '.'); return { ok: true, cost, tonnes: q };
 }
 
 // ---- rating ------------------------------------------------------------------------------------
@@ -44,12 +49,12 @@ export function ratingParts(g) {
   const st = g.state, U = st.upgrades, K = g._byKind, avgHappy = st.contracts.length ? st.contracts.reduce((s, c) => s + c.happy, 0) / st.contracts.length : 50, gates = g._stands.filter(s => s.size !== 'S' && s.kind === 'pax'), gs = gates.length ? gates.filter(s => s.gate).length / gates.length : 0;
   return [['Base', 27], ['On-time performance', (1 - g.x.lateAvg) * 24], ['Airline relations', (avgHappy - 50) * .17], ['Terminal space', g._termCap ? clamp((1.05 - g._crowd) * 14, -14, 4) : -10], ['Gates with bridges', gs * 4], ['Shops and lounge', (U.retail || 0) * 1.9 + (U.lounge || 0) * 1.8 + (U.security || 0) * .9], ['Parking', g._spaces ? clamp((g._spaces / Math.max(60, g._paxDay * .22) - .6) * 6, -4, 4) : -4], ['Grounds', g._decor], ['Services', (K.fire ? 1.2 : 0) + (K.snow ? 1 : 0) + (K.hotel ? 1.5 : 0) + (K.station ? 2 : 0) + (g._rws.some(r => r.ils) ? 1.5 : 0) + (g._rws.some(r => r.lights) ? 1 : 0)], ['Recent events', g.x.bump]];
 }
-function ratingHour(g) { const st = g.state; let t = 0; for (const p of ratingParts(g)) t += p[1]; g.x.bump *= .975; st.rating = +clamp(st.rating + (clamp(t, 0, 100) - st.rating) * .055, 0, 100).toFixed(2); }
+function ratingHour(g) { const st = g.state; let t = 0; for (const p of ratingParts(g)) t += p[1]; g.x.bump *= .975; const C = g.x.closed; if (C) t = Math.min(t, st.rating) - (st.time - C.at > 1440 ? 4 : 0); /* nobody thinks better of an airport that is shut */ st.rating = +clamp(st.rating + (clamp(t, 0, 100) - st.rating) * .055, 0, 100).toFixed(2); }
 
 // ---- midnight ----------------------------------------------------------------------------------
 export function dayEnd(g) {
   const st = g.state, S = st.stats, D = S.today, Y = S.yesterday, day = Math.floor(st.time / 1440), net = D.incomeTotal - D.expenseTotal, prev = Y ? { day: day - 1, net: Y.incomeTotal - Y.expenseTotal, pax: Y.pax, flights: Y.flights, income: Y.incomeTotal, expense: Y.expenseTotal, onTime: Y.onTime } : null;
-  g.x.fuelDay = Math.max(D.fuelT, (g.x.fuelDay || 0) * .5); S.history.push({ day, income: D.incomeTotal, expense: D.expenseTotal, pax: D.pax, flights: D.flights, rating: Math.round(st.rating), construction: D.construction, cash: Math.round(st.cash) }); if (S.history.length > 200) S.history.shift();
+  g.x.fuelDay = Math.max(D.fuelT, (g.x.fuelDay || 0) * .5); S.history.push({ day, income: D.incomeTotal, expense: D.expenseTotal, pax: D.pax, flights: D.flights, rating: Math.round(st.rating), construction: D.construction, grants: D.income.grants || 0, cash: Math.round(st.cash) }); if (S.history.length > 200) S.history.shift();
   const top = Object.entries(D.income).sort((a, b) => b[1] - a[1])[0]; let advice = st.advice.length ? st.advice[0].text : D.onTime < .75 && D.flights > 3 ? 'Too many flights ran late. More ground crews or stands would help.' : st.offers.some(o => o.needs.every(n => n.ok)) ? 'An airline is waiting for your answer.' : 'A clean day.';
   g.emit({ type: 'dayend', report: { day, income: { ...D.income }, expense: { ...D.expense }, incomeTotal: D.incomeTotal, expenseTotal: D.expenseTotal, construction: D.construction, net, pax: D.pax, flights: D.flights, cargo: +D.cargo.toFixed(1), onTime: D.onTime, cancelled: D.cancelled, rating: Math.round(st.rating), cash: Math.round(st.cash), best: top ? top[0] : null, prev, note: advice } });
   if (D.pax > S.best && day > 1) { if (S.best > 0) news(g, 'record', { pax: D.pax.toLocaleString('en-CA') }); S.best = D.pax; } else if (net < -20000) news(g, 'loss', { amount: shortMoney(-net) }); else if (net > 60000 * st.level * st.level && chance(g, .4)) news(g, 'profit', { amount: shortMoney(net) }); else if (chance(g, .45)) news(g, 'quiet'); if (day === 1) S.best = D.pax;
@@ -57,10 +62,10 @@ export function dayEnd(g) {
   if (st.cash < 0) { g.x.red++; if (g.x.red >= 3) rescue(g); } else g.x.red = 0;
 }
 function rescue(g) { // nobody goes bankrupt: the province steps in, at a price
-  const st = g.state, v = Math.ceil((-st.cash + 250000) / 50000) * 50000; st.loan += Math.round(v * 1.05); st.cash += v; g.x.red = 0; addRating(g, -2); g.emit({ type: 'alert', text: 'The province lent you ' + money(v) + ' to keep the lights on. It is on your loan, with 5% on top.' }); g.log('bad', 'Emergency loan of ' + money(v) + '.');
+  const st = g.state, v = Math.ceil((-st.cash + 250000) / 50000) * 50000; st.loan += Math.round(v * 1.05); flow$(g, 'loan', v); g.x.red = 0; addRating(g, -2); g.emit({ type: 'alert', text: 'The province lent you ' + money(v) + ' to keep the lights on. It is on your loan, with 5% on top.' }); g.log('bad', 'Emergency loan of ' + money(v) + '.');
 }
-export function borrow(g, a) { const st = g.state, lim = LOAN_LIMIT[st.level]; a = Math.round(+a); if (!(a > 0)) return { ok: false, reason: 'Pick an amount' }; if (st.loan + a > lim) return { ok: false, reason: 'The bank will lend you ' + money(lim) + ' in total at this level' }; st.loan += a; st.cash += a; return { ok: true }; }
-export function repay(g, a) { const st = g.state; a = Math.min(Math.round(+a), st.loan); if (!(a > 0)) return { ok: false, reason: st.loan ? 'Pick an amount' : 'You have no loan' }; if (a > st.cash) return { ok: false, reason: 'Not enough cash' }; st.loan -= a; st.cash -= a; return { ok: true }; }
+export function borrow(g, a) { const st = g.state, lim = LOAN_LIMIT[st.level]; a = Math.round(+a); if (!(a > 0)) return { ok: false, reason: 'Pick an amount' }; if (st.loan + a > lim) return { ok: false, reason: 'The bank will lend you ' + money(lim) + ' in total at this level' }; st.loan += a; flow$(g, 'loan', a); return { ok: true }; }
+export function repay(g, a) { const st = g.state; a = Math.min(Math.round(+a), st.loan); if (!(a > 0)) return { ok: false, reason: st.loan ? 'Pick an amount' : 'You have no loan' }; if (a > st.cash) return { ok: false, reason: 'Not enough cash' }; st.loan -= a; flow$(g, 'loan', -a); return { ok: true }; }
 
 export function levelCheck(g) {
   const st = g.state, L = LEVELS[st.level + 1]; if (!L) return; const t = st.stats.total; if (t.pax < L.need.pax || t.flights < L.need.flights || st.rating < L.need.rating) return;
@@ -73,7 +78,7 @@ const TUT = [
   ['contract', 'Sign a second airline contract', g => g.state.contracts.length + g.x.signed >= 3 || g.state.contracts.length >= 2],
   ['stand', 'Build another standard stand beside the terminal', g => g._stands.filter(s => s.size !== 'S').length >= 2],
   ['link', 'Connect every stand to the runway with taxiway', g => { const m = g._stands.filter(s => s.size !== 'S'); return m.length >= 2 && g._stands.every(s => s.linked); }],
-  ['exits', 'Give the runway a second taxiway connection', g => g._rws.some(r => g.conns(r.id).length >= 2)],
+  ['exits', 'Give the runway a second taxiway connection', g => g._rws.some(r => g.exits(r.id) >= 2)],
   ['lights', 'Light the runway for night flights', g => g._rws.some(r => r.lights)],
   ['fuel', 'Fill the tanks past half', g => g.state.fuel.cap > 0 && g.state.fuel.tonnes >= g.state.fuel.cap * .5],
   ['three', 'Hold three airline contracts at once', g => g.state.contracts.length >= 3],
@@ -121,8 +126,10 @@ export function adviceTick(g) {
     add('st' + s.id, 'warn', on ? n + ' has no taxi route to a runway.' : r >= 0 && s.aircraft && (s.size === 'S' || s.kind === 'ga') ? n + ' is cut off behind the tail. It turns to the taxiway once it is empty.' : r >= 0 ? n + ' faces the wrong way: its tail has to point at the taxiway. Move it and turn it.' : shut ? n + ' is blocked behind the tail, where its taxiway has to be.' : n + (s.kind === 'ga' && s.w === 2 ? ' needs taxiway along its whole tail.' : ' needs taxiway behind the tail, at its middle.'), ...(shut || r >= 0 ? mid(s) : [e % N + .5, Math.floor(e / N) + .5]));
   }
   for (const id in st.objects) { const o = st.objects[id]; if (o.ok === false) add('ok' + o.id, ITEMS[o.type].terminal ? 'bad' : 'warn', ITEMS[o.type].name + ': ' + o.issue + '.', ...mid(o)); }
+  if (!(g._byKind.term || []).length && (st.contracts.length || st.own)) add('noterm', 'bad', 'There is no terminal. Passengers have nowhere to go, and the airlines notice.');
+  { const h = st.time % 1440 / 60; if (h > 18.5 && h < 22 && g._rws.length && !g._rws.some(r => r.lights)) add('dusk', 'warn', 'It is getting dark and no runway has lights. From half past nine nothing can land until morning.', ...mid(g._rws[0])); }
   if (g._termCap && g._crowd > 1.1) add('crowd', 'warn', 'The terminal is packed. Passengers board slowly. Add terminal space or security lanes.');
-  const F = st.fuel, use = Math.max(6, g.x.fuelDay || 0); if (!F.cap) add('nofuel', 'warn', 'No fuel farm. Airlines expect fuel.'); else if (F.tonnes < use * .8) add('fuel', F.tonnes < use * .3 ? 'bad' : 'warn', 'Fuel is below a day of use: ' + Math.round(F.tonnes) + ' tonnes left.');
+  const F = st.fuel, use = Math.max(6, g.x.fuelDay || 0); if (!F.cap) add('nofuel', 'warn', 'No fuel farm. Airlines expect fuel.'); else if (F.tonnes < use * .8) add('fuel', F.tonnes < use * .3 ? 'bad' : 'warn', 'Fuel is below a day of use: ' + (F.tonnes < 1 ? 'the tanks are empty.' : Math.round(F.tonnes) + (Math.round(F.tonnes) === 1 ? ' tonne left.' : ' tonnes left.')) + (use * .8 > F.cap ? ' You use more in a day than the tanks hold: build another fuel farm.' : ''));
   let noStand = 0, late = 0; for (const a of st.aircraft) if (a.phase === 'hold' || a.wt) { if (a.why === 'stand') noStand++; if (a.why === 'taxi') late++; }
   if (noStand) add('hold', 'warn', noStand + (noStand > 1 ? ' arrivals are' : ' arrival is') + ' waiting for a stand. Build more, or cut the schedule.');
   if (g.x.block > 5) { const r = st.objects[g.x.blockRw], on = r && r.names; add('para', 'warn', 'Arrivals' + (on ? ' for runway ' + r.names[r.active] : '') + ' are kept in the air: the taxiway off the runway is blocked by traffic coming the other way. Add a parallel taxiway or another exit.', ...(on ? mid(r) : [])); }
@@ -133,5 +140,5 @@ export function adviceTick(g) {
   if (!g._rws.some(r => r.ils) && g.x.wx.nxt && (g.x.wx.nxt.kind === 'fog') && st.level > 1) add('ils', 'warn', 'Fog is in the forecast and no runway has an ILS.');
   if (st.contracts.some(c => c.happy < 35)) { const c = st.contracts.reduce((m, c) => c.happy < m.happy ? c : m); add('hap', 'warn', AIRLINES[c.airline].name + ' is unhappy and may leave.'); }
   if (g._byKind.tower === undefined && g._byKind.tower_l === undefined) add('tower', 'warn', 'No control tower. Only two aircraft can move at once.');
-  A.sort((a, b) => (a.sev === 'bad' ? 0 : 1) - (b.sev === 'bad' ? 0 : 1)); st.advice = A.slice(0, 8);
+  A.sort((a, b) => (a.sev === 'bad' ? 0 : 1) - (b.sev === 'bad' ? 0 : 1)); st.advice = A.slice(0, 14);
 }

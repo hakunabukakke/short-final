@@ -188,6 +188,16 @@ export const SEASONS = [ // six game days each
   { key: 'spring', name: 'Spring' }, { key: 'summer', name: 'Summer' }, { key: 'autumn', name: 'Autumn' }, { key: 'winter', name: 'Winter' },
 ];
 export const SEASON_DAYS = 6;
+// Who flies the military visitors, in the colours they really wear, and what is painted on the tail.
+export const MILITARY = {
+  cf18: { name: 'Royal Canadian Air Force', c1: '#5f676d', c2: '#c9ced2', reg: [188701, 188938] },
+  ct14: { name: 'RCAF Snowbirds', c1: '#c4252b', c2: '#23408a', reg: [114001, 114190] },
+  c295: { name: 'Royal Canadian Air Force', c1: '#c4252b', c2: '#e9e4d6', reg: [295501, 295516] },
+  c130: { name: 'Royal Canadian Air Force', us: 'US Air Force', c1: '#5f676d', c2: '#c9ced2', reg: [130601, 130617], usreg: ['04-31', '07-46', '08-31'] },
+  c17:  { name: 'Royal Canadian Air Force', us: 'US Air Force', c1: '#5f676d', c2: '#c9ced2', reg: [177701, 177705], usreg: ['03-31', '05-51', '08-81'] },
+  f16:  { name: 'US Air Force', us: 'US Air Force', c1: '#5f676d', c2: '#c9ced2', usreg: ['88-04', '90-07', '91-03'] },
+  f35a: { name: 'US Air Force', us: 'US Air Force', c1: '#6a7278', c2: '#aeb5ba', usreg: ['17-52', '19-54', '20-55'] },
+};
 export const SPECIAL_OPERATORS = {
   l1049:{ name: 'Triple Tail Society', call: 'CONNIE', c1: '#a3262a', c2: '#e6dfcc' },
   comet:{ name: 'First Jet Society', call: 'JETAGE', c1: '#1b2f5b', c2: '#c9a24a' },

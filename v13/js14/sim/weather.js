@@ -82,17 +82,20 @@ const visStep = v => { let b = VIS[0]; for (const k of VIS) if (Math.abs(k - v) 
 const FR = { .125: '1/8', .25: '1/4', .375: '3/8', .5: '1/2', .625: '5/8', .75: '3/4' };
 export function visText(v) { const w = Math.floor(v), f = v - w; return (w ? w : '') + (w && f ? ' ' : '') + (f ? FR[f] : w ? '' : '0') + 'SM'; }
 export function report(g) {
-  const w = g.state.weather, X = g.x.wx, t = g.state.time; X.hr = Math.floor(t / 60); w.metar = metar(g.state.icao, w, t, X.cur); w.forecast = forecast(g);
+  const w = g.state.weather, X = g.x.wx, t = g.state.time; X.hr = Math.floor(t / 60); ZR = ZULU[g.state.region] ? g.state.region : 'wcan'; w.metar = metar(g.state.icao, w, t, X.cur); w.forecast = forecast(g);
 }
+// Hours to add for UTC, by region and time of year: daylight time from the second week of March to the first of November.
+const ZULU = { wcan: 6, ccan: 4, ecan: 3, usnw: 7, ussw: 7, ussc: 5, usmw: 5, usse: 4, usne: 4 }; let ZR = 'wcan';
+const zulu = t => { const d = dateOf(Math.floor(t / 1440) + 1), m = MNAME.indexOf(d.month), dst = m > 2 && m < 10 || m === 2 && d.d > 10; return ZULU[ZR] + (dst || ZR === 'ussw' ? 0 : 1); };
 export function metar(icao, w, t, c) {
-  const z = Math.floor(t) + 360, dt = dateOf(Math.floor(z / 1440) + 1), hh = Math.floor(z / 60) % 24, onHour = z % 60 < 10, mm = onHour ? 0 : z % 60;
+  const z = Math.floor(t) + zulu(t) * 60, dt = dateOf(Math.floor(z / 1440) + 1), hh = Math.floor(z / 60) % 24, onHour = z % 60 < 10, mm = onHour ? 0 : z % 60;
   const dir10 = Math.round(w.windDir / 10) % 36 || 36, wind = w.windKt < 1 ? '00000KT' : pad2(dir10).padStart(2, '0') + '0' + pad2(w.windKt) + (w.gust - w.windKt >= 5 ? 'G' + pad2(w.gust) : '') + 'KT';
   const v = w.visSM, k = w.kind; let wx = '', sky;
   if (k === 'rain') wx = v <= 3 ? 'RA' : '-RA'; else if (k === 'snow') wx = v <= .5 ? '+SN' : v <= 1.5 ? 'SN' : '-SN'; else if (k === 'fog') wx = v < .625 ? (w.temp < 0 ? 'FZFG' : 'FG') : v <= 6 ? 'BR' : ''; else if (k === 'storm') wx = 'TSRA';
   if ((k === 'rain' || k === 'overcast') && !wx && v < 7) wx = 'BR';
   if (k !== 'fog' && k !== 'snow' && k !== 'rain' && k !== 'storm' && v < 7) wx = v >= .625 ? 'BR' : 'FG';
   const h = ft => String(ft > 10000 ? Math.round(ft / 1000) * 10 : Math.round(ft / 100)).padStart(3, '0'), ce = w.ceiling;
-  if (ce == null) sky = 'FEW' + (w.windKt > 12 ? '060' : '040'); else if (k === 'fog' && ce <= 300 && v < .625) sky = 'VV' + h(ce); else if (k === 'storm') sky = 'BKN' + h(ce) + 'CB OVC' + h(ce + 5000); else if (k === 'cloud') sky = ce > 12000 ? 'FEW090 BKN' + h(ce) : 'SCT' + h(ce * .6) + ' BKN' + h(ce); else sky = (ce > 1500 ? 'SCT' + h(ce * .5) + ' ' : '') + 'OVC' + h(ce);
+  if (ce == null) sky = 'SKC'; else if (k === 'fog' && ce <= 300 && v < .625) sky = 'VV' + h(ce); else if (k === 'storm') sky = 'BKN' + h(ce) + 'CB OVC' + h(ce + 5000); else if (k === 'cloud') sky = ce > 12000 ? 'FEW090 BKN' + h(ce) : 'SCT' + h(ce * .6) + ' BKN' + h(ce); else sky = (ce > 1500 ? 'SCT' + h(ce * .5) + ' ' : '') + 'OVC' + h(ce);
   const tt = n => (n < 0 ? 'M' : '') + pad2(Math.abs(n)); return ['METAR', icao, pad2(dt.d) + pad2(hh) + pad2(mm) + 'Z', wind, visText(v), wx, sky, tt(w.temp) + '/' + tt(w.dew), 'A' + String(Math.round(w.altim * 100)).padStart(4, '0')].filter(Boolean).join(' ');
 }
 const SAY = { clear: 'clear skies', cloud: 'some cloud', chinook: 'a warm, gusty chinook', overcast: 'low grey overcast', rain: 'rain', snow: 'snow', fog: 'fog', storm: 'thunderstorms' };

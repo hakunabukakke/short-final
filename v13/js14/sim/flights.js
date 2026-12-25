@@ -1,14 +1,15 @@
 // Contracts, offers, schedules, visitors and what happens to an aircraft between touchdown and takeoff.
 import { maybeEmergency, incidentTouchdown } from './incident.js';
-import { N, AIRCRAFT, AIRLINES, SPECIAL_OPERATORS, DESTS, G } from '../config.js';
-import { clamp, rnd, rr, ri, pick, chance, clock, SIZE_N, LEN, money, shortMoney, effLen } from './util.js';
-import { earn, spend, addRating } from './economy.js';
-import { regate, tryDeparture, bayWay, releaseAll, runwayFits, standFits, sizeOf, fboRamp } from './aircraft.js';
+import { N, AIRCRAFT, AIRLINES, SPECIAL_OPERATORS, MILITARY, DESTS, G } from '../config.js';
+import { clamp, rnd, rr, ri, pick, chance, clock, SIZE_N, LEN, money, shortMoney, effLen, opName, pad2 } from './util.js';
+import { useFuel, earn, spend, addRating } from './economy.js';
+import { spareRamps, regate, tryDeparture, bayWay, releaseAll, runwayFits, standFits, sizeOf, fboRamp } from './aircraft.js';
 import { dispatch, sendHome, sendFire } from './vehicles.js';
 import { ownParked, ownAirborne, ownGone, ownReadyToBoard, ownCargo } from './airline.js';
 import { news } from './news.js';
 import { shutSpells, shutIn } from './weather.js';
 import { icing, baysOf, sprayed } from './deice.js';
+import { mark, past, renewFee } from './extras.js';
 import { CITY, regionOf } from '../regions.js';
 
 export const flightName = ac => ac.flight;
@@ -45,7 +46,7 @@ function flowControl(g, ac) {
 const standBusyMin = (g, t) => AIRCRAFT[t].turn * 1.1 + 48 + (g.x.inMin[AIRCRAFT[t].stand] || 36);
 export function standBudget(g, size, freight) { // {have, used} in stand-minutes a day, bigger stands help smaller sizes
   const st = g.state; let have = 0, used = 0;
-  for (const s of g._stands) if (s.linked && s.kind !== 'ga' && (s.kind === 'cargo') === freight && (size === 'S' ? s.size === 'S' : SIZE_N[s.size] >= SIZE_N[size])) have += 780;
+  for (const s of g._stands) if (s.linked && !s.shut && s.kind !== 'ga' && (s.kind === 'cargo') === freight && (size === 'S' ? s.size === 'S' : SIZE_N[s.size] >= SIZE_N[size])) have += 780;
   for (const c of st.contracts) { const T = AIRCRAFT[c.type]; const f = !!T.freighter; if (f === freight && (size === 'S' ? T.stand === 'S' : SIZE_N[T.stand] >= SIZE_N[size])) used += c.perDay * standBusyMin(g, c.type); }
   if (st.own && !freight) for (const p of st.own.planes) { const T = AIRCRAFT[p.type]; if (size === 'S' ? T.stand === 'S' : SIZE_N[T.stand] >= SIZE_N[size]) used += 480; }
   return { have, used };
@@ -53,15 +54,15 @@ export function standBudget(g, size, freight) { // {have, used} in stand-minutes
 const isJetBig = t => AIRCRAFT[t].stand !== 'S' && AIRCRAFT[t].rwy >= 38;
 export function needsFor(g, o) {
   const T = AIRCRAFT[o.type], n = [], st = g.state, frt = !!T.freighter, sz = T.stand;
-  const best = g._rws.reduce((m, r) => Math.max(m, effLen(r)), 0); n.push({ text: 'Runway of ' + T.rwy + ' tiles' + (best < T.rwy ? ' (yours is ' + best + ')' : ''), ok: best >= T.rwy });
+  const best = g._rws.reduce((m, r) => Math.max(m, effLen(r)), 0); n.push({ text: 'Runway of ' + T.rwy + ' tiles' + (best < T.rwy ? ' (yours is ' + Math.floor(best) + ')' : ''), ok: best >= T.rwy });
   const b = standBudget(g, sz, frt), nm = frt ? (sz === 'L' ? 'heavy cargo stand' : 'cargo stand') : sz === 'S' ? 'light stand' : sz === 'M' ? 'standard stand' : 'heavy stand';
   const count = g._stands.filter(s => s.linked && standFits(g, s, { type: o.type, freight: frt })).length, room = b.have - b.used >= o.perDay * standBusyMin(g, o.type) * .9;
   n.push({ text: !count ? 'A ' + nm + ' with a taxi route' : room ? 'Room on a ' + nm : 'One more ' + nm + ' (yours are fully booked)', ok: count > 0 && room });
   if (T.pax >= 20 && !frt) { const cap = g._termCap, need = T.pax * .75; n.push({ text: 'Terminal space for ' + Math.round(need) + ' passengers an hour', ok: cap >= need * .85 && cap > 0 && paxPerHourBooked(g) + o.perDay * T.pax * 1.6 / 14 <= cap * 1.15 }); }
-  const fit = g._rws.filter(r => effLen(r) >= T.rwy); if (fit.length) { let cap = 0, used = 0; for (const r of g._rws) cap += g.conns(r.id).length >= 2 ? 22 : g.conns(r.id).length ? 13 : 0; for (const c of st.contracts) used += c.perDay; if (st.own) used += st.own.planes.length * 4; if (used + o.perDay > cap) n.push({ text: g._rws.some(r => g.conns(r.id).length < 2) ? 'Runway time: a second taxiway exit frees some up' : 'Runway time: all of it is booked, so another runway', ok: false }); }
+  const fit = g._rws.filter(r => effLen(r) >= T.rwy); if (fit.length) { let cap = 0, used = 0; for (const r of g._rws) cap += g.conns(r.id).length >= 2 ? 22 : g.conns(r.id).length ? 13 : 0; for (const c of st.contracts) used += c.perDay; if (st.own) used += st.own.planes.length * 4; if (used + o.perDay > cap) n.push({ text: g._rws.some(r => g.conns(r.id).length < 2) ? 'A second taxiway exit: the runway has no time left' : 'Another runway: this one has no time left', ok: false }); }
   if (isJetBig(o.type)) n.push({ text: 'Emergency services', ok: !!(g._byKind.fire && g._byKind.fire.length) });
   if (frt) n.push({ text: 'Cargo warehouse', ok: !!(g._byKind.warehouse && g._byKind.warehouse.length) });
-  if (o.night || (o.slots && o.slots.some(darkAt))) n.push({ text: 'Runway lights: some flights land after dark', ok: g._rws.some(r => r.lights && effLen(r) >= T.rwy) });
+  if (o.night || (o.slots && o.slots.some(darkAt))) n.push({ text: 'Runway lights, because some flights land after dark', ok: g._rws.some(r => r.lights && effLen(r) >= T.rwy) });
   return n;
 }
 export function paxPerHourBooked(g) { let p = 0; for (const c of g.state.contracts) p += c.perDay * AIRCRAFT[c.type].pax * 1.6; if (g.state.own) for (const q of g.state.own.planes) if (q.dest) p += 5 * AIRCRAFT[q.type].pax * 1.5; return p / 14; }
@@ -78,6 +79,8 @@ export function makeOffer(g, code, type, extra = {}) {
   const o = { id: ++g.x.cid, airline: code, type, dest: extra.dest || destFor(g, type), perDay, slots: makeSlots(g, perDay, night, type), fee: Math.round(baseFee(type) * rr(g, .92, 1.12) * (1 + (st.rating - 50) / 250) / 50) * 50, happy: 60, onTime: 1, flown: 0, cancelled: 0, size: T.stand, cargo: !!T.freighter || code === 'NOR', night, daysLeft: extra.days || ri(g, 14, 30), expires: st.time + rr(g, 600, 1500), needs: [], num: ri(g, 10, 89) * 10 };
   o.needs = needsFor(g, o); return o;
 }
+// What the fees do to who comes: how much longer it takes until the next offer, until the next private visitor, and seats left empty.
+export const offerSlow = f => clamp(1 + (f.landing - 1) * .6 + (f.pax - 1) * .3 + (f.parking - 1) * .2, .45, 3), visitSlow = f => clamp(1 + (f.landing - 1) * .4 + (f.parking - 1) * .7, .4, 3), PAXOFF = .12;
 export function offerTick(g) { // once every game half hour
   const st = g.state, before = st.offers.length; st.offers = st.offers.filter(o => o.expires > st.time);
   for (const o of st.offers) o.needs = needsFor(g, o);
@@ -92,20 +95,20 @@ export function offerTick(g) { // once every game half hour
   // Bigger aircraft are the ones worth writing about.
   let tot = 0; const w = src.map(([, t]) => { const v = Math.sqrt(AIRCRAFT[t].pax * 1 + AIRCRAFT[t].cargo * 5 + 8); tot += v; return v; }); let r = rnd(g) * tot, k = 0; while (k < w.length - 1 && (r -= w[k]) > 0) k++;
   const o = makeOffer(g, src[k][0], src[k][1]); if ((src === can || idle) && !o.needs.every(n => n.ok)) { while (o.perDay > 1 && !o.needs.every(n => n.ok)) { o.perDay--; o.slots = makeSlots(g, o.perDay, o.night, o.type); o.needs = needsFor(g, o); } }
-  st.offers.push(o); x.nextOffer = st.time + rr(g, 150, 330) / (.7 + st.level * .22 + st.rating / 200);
+  st.offers.push(o); x.nextOffer = st.time + rr(g, 150, 330) * offerSlow(st.fees) / (.7 + st.level * .22 + st.rating / 200);
   g.emit({ type: 'offer', id: o.id }); g.log('info', AIRLINES[o.airline].name + ' would like ' + o.perDay + (o.perDay > 1 ? ' flights' : ' flight') + ' a day with the ' + AIRCRAFT[o.type].name + '.');
 }
 export function acceptOffer(g, id) {
   const st = g.state, i = st.offers.findIndex(o => o.id === id); if (i < 0) return { ok: false, reason: 'That offer is no longer open' }; const o = st.offers[i]; o.needs = needsFor(g, o);
   const miss = o.needs.filter(n => !n.ok); if (miss.length) return { ok: false, reason: 'You still need: ' + miss.map(n => n.text[0].toLowerCase() + n.text.slice(1)).join('; ') };
-  st.offers.splice(i, 1); o.slots = makeSlots(g, o.perDay, o.night, o.type); const c = addContract(g, o); g.log('good', AIRLINES[o.airline].name + ' signed for ' + o.perDay + ' a day to ' + destName(o.dest) + '.'); news(g, 'contract', { airline: AIRLINES[o.airline].name, dest: destName(o.dest), n: o.perDay, type: AIRCRAFT[o.type].name }); g.x.nextOffer = Math.min(g.x.nextOffer, st.time + 90); return { ok: true, id: c.id };
+  st.offers.splice(i, 1); const c = addContract(g, o); g.log('good', AIRLINES[o.airline].name + ' signed for ' + o.perDay + ' a day to ' + destName(o.dest) + '.'); news(g, 'contract', { airline: AIRLINES[o.airline].name, dest: destName(o.dest), n: o.perDay, type: AIRCRAFT[o.type].name }); g.x.nextOffer = Math.min(g.x.nextOffer, st.time + 90); return { ok: true, id: c.id };
 }
 export function addContract(g, o) {
-  const c = { ...o }; delete c.expires; delete c.needs; c.due = c.slots.map(s => { const base = Math.floor(g.state.time / 1440) * 1440 + s; return base - LEAD * .6 < g.state.time ? base + 1440 : base; }); c.reg = makeReg(g, c.airline); c.ends = g.state.time + c.daysLeft * 1440; c.streak = 0; g.state.contracts.push(c); return c;
+  const c = { ...o }; delete c.expires; delete c.needs; c.due = c.slots.map(s => { const base = Math.floor(g.state.time / 1440) * 1440 + s; return base - LEAD * .6 < g.state.time ? base + 1440 : base; }); c.reg = makeReg(g, c.airline); c.ends = g.state.time + c.daysLeft * 1440; c.streak = 0; c.began = Math.floor(g.state.time); c.earned = 0; g.state.contracts.push(c); return c;
 }
-export function cancelContract(g, id) {
+export function cancelContract(g, id) { { const c = g.state.contracts.find(c => c.id === id); if (c) past(g, c, 'Ended by you'); }
   const st = g.state, i = st.contracts.findIndex(c => c.id === id); if (i < 0) return { ok: false, reason: 'No such contract' }; const c = st.contracts[i], fee = Math.round(c.fee * 2);
-  st.contracts.splice(i, 1); spend(g, 'penalties', fee); addRating(g, -.8); g.log('warn', 'You ended the contract with ' + AIRLINES[c.airline].name + '. Break fee ' + money(fee) + '.'); return { ok: true, cost: fee };
+  st.contracts.splice(i, 1); spend(g, 'penalties', fee, 'Ending the contract with ' + AIRLINES[c.airline].name); addRating(g, -.8); g.log('warn', 'You ended the contract with ' + AIRLINES[c.airline].name + '. Break fee ' + money(fee) + '.'); return { ok: true, cost: fee };
 }
 export const destName = id => { const d = DESTS.find(d => d.id === id); return d ? d.name : CITY[id] ? CITY[id][0] : id; };
 
@@ -119,7 +122,7 @@ export function scheduleTick(g) { // every game minute
   const st = g.state, t = st.time;
   if (g.x.closed) return closedTick(g);
   for (const c of st.contracts.slice()) for (let i = 0; i < c.due.length; i++) if (t >= c.due[i] - 72) {
-    const sta = c.due[i]; c.due[i] += 1440; if (unlit(g, c.type) && darkAt(sta)) { c.cancelled++; c.happy = Math.max(0, c.happy - 3); st.stats.today.cancelled++; g.log('bad', c.airline + (c.num + i * 2) + ' is cancelled: it lands after dark and the runway has no lights.'); continue; } const A = AIRLINES[c.airline], T = AIRCRAFT[c.type], lf = clamp(rr(g, .66, .95) - (st.fees.pax - 1) * .08, .4, .98), lo = clamp(rr(g, .66, .95) - (st.fees.pax - 1) * .08, .4, .98), num = c.num + i * 2;
+    const sta = c.due[i]; c.due[i] += 1440; if (unlit(g, c.type) && darkAt(sta)) { c.cancelled++; c.happy = Math.max(0, c.happy - 3); mark(g, c, 'dark', -3); st.stats.today.cancelled++; g.log('bad', c.airline + (c.num + i * 2) + ' is cancelled: it lands after dark and the runway has no lights.'); continue; } const A = AIRLINES[c.airline], T = AIRCRAFT[c.type], lf = clamp(rr(g, .66, .95) - (st.fees.pax - 1) * PAXOFF, .4, .98), lo = clamp(rr(g, .66, .95) - (st.fees.pax - 1) * PAXOFF, .4, .98), num = c.num + i * 2;
     const ac = newAircraft(g, { type: c.type, airline: c.airline, c1: A.c1, c2: A.c2, reg: chance(g, .4) ? makeReg(g, c.airline) : c.reg, flight: c.airline + num, outF: c.airline + (num + 1), callsign: A.call + ' ' + num, from: c.dest, to: c.dest, cid: c.id, due: sta, freight: !!T.freighter,
       pax: c.cargo ? 0 : Math.round(T.pax * lf), outPax: c.cargo ? 0 : Math.round(T.pax * lo), cargo: +(T.cargo * (T.freighter ? rr(g, .6, .95) : c.cargo ? rr(g, .7, 1) : rr(g, .15, .6))).toFixed(1), outCargo: +(T.cargo * (T.freighter ? rr(g, .5, .95) : c.cargo ? rr(g, .5, 1) : rr(g, .1, .55))).toFixed(1) });
     nightStop(g, ac, sta); maybeEmergency(g, ac);
@@ -136,14 +139,15 @@ export function setClosed(g, on) {
 }
 function closedTick(g) {
   const st = g.state, t = st.time, C = g.x.closed, sore = t - C.at > GRACE;
-  for (const c of st.contracts) for (let i = 0; i < c.due.length; i++) if (t >= c.due[i] - 72) { c.due[i] += 1440; C.n++; if (sore) c.happy = Math.max(20, c.happy - 1.5); }
+  for (const c of st.contracts) for (let i = 0; i < c.due.length; i++) if (t >= c.due[i] - 72) { c.due[i] += 1440; C.n++; if (sore) { c.happy = Math.max(t - C.at > GRACE * 3 ? 0 : 20, c.happy - 1.5); mark(g, c, 'shut', -1.5); } }
   for (const a of st.aircraft) { if (a.emerg || g.x.inc && g.x.inc.ac === a.id) continue; if (a.phase === 'approach') regate(g, a, true); if (a.phase !== 'inbound' && a.phase !== 'hold') continue; C.n++; g.log('info', a.flight + ' goes to another airport: we are closed.'); if (a.kind === 'own') ownGone(g, a, true); a.gone = true; }
   if (sore && !C.told) { C.told = 1; g.log('warn', 'A whole day closed. The airlines are starting to lose patience.'); }
+  if (t - C.at > GRACE * 3 && C.told < 2) { C.told = 2; g.log('bad', 'Three days closed. Airlines are looking for another airport.'); g.emit({ type: 'alert', text: 'Three days closed. Airlines will start to leave.' }); }
   if (!C.clear && !st.aircraft.some(onField)) { C.clear = t; g.emit({ type: 'closed', clear: true }); }
 }
 export const onField = a => !a.gone && a.visible; // in the hangar is not in the way
 // The airport is closed, or the crews are waiting for this stand: whoever is on it does not sit out its timetable.
-export const hurry = (g, ac) => !!g.x.closed || !!(g.x.reserve && g.x.reserve.orders && g.x.reserve.stands.includes(ac.stand));
+export const hurry = (g, ac) => { if (g.x.closed) return true; const R = g.x.reserve; return !!R && !!R.orders && (R.stands.includes(ac.stand) || R.rws.length > 0 && !g._rws.some(r => !R.rws.includes(r.id) && runwayFits(r, ac.type))); };
 // ---- evening and night ---------------------------------------------------------------------------
 // The last flights of the evening stay the night at the gate and are the first away in the morning, as long as half the stands of their size stay free.
 function nightStop(g, ac, due) {
@@ -151,7 +155,7 @@ function nightStop(g, ac, due) {
   const base = Math.floor(due / 1440) * 1440 + 1440; let best = 0, bd = -1; for (let i = 0; i < 6; i++) { const t = base + 365 + 5 * ri(g, 0, 21), d = Math.min(60, ...L.map(a => Math.abs(a.std - t))); if (d > bd) { bd = d; best = t; } } ac.ns = 1; ac.std = best; ac.etd = best;
 }
 // Now and then a freighter comes in the small hours: a courier with a small turboprop anywhere, a jet where there is a cargo stand for it.
-const FREIGHT = [['c208', ['NOR', 'PRL'], 1, 5], ['dhc6', ['PRL'], 1, 2], ['pc12', ['FOX'], 1, 2], ['dh8f', ['NOR', 'PRL'], 2, 4], ['b73f', ['HBX', 'TIT'], 2, 5], ['b722', ['NOR', 'TIT'], 2, 3], ['b75f', ['HBX', 'NOR'], 3, 3], ['b763', ['HBX', 'NOR', 'TIT'], 3, 5], ['md11', ['HBX', 'TIT'], 4, 4]];
+const FREIGHT = [['c208', ['NOR', 'PRL'], 1, 5], ['dhc6', ['PRL'], 1, 2], ['pc12', ['FOX'], 1, 2], ['dh8f', ['NOR', 'PRL'], 2, 4], ['b73f', ['HBX', 'TIT'], 2, 5], ['b75f', ['HBX', 'NOR'], 3, 3], ['b763', ['HBX', 'NOR', 'TIT'], 3, 5], ['md11', ['HBX', 'TIT'], 4, 4]];
 const freightReady = g => !!(g._byKind.warehouse && g._byKind.warehouse.length) && g._stands.some(s => s.kind === 'cargo' && s.linked);
 function nightFreight(g) {
   const st = g.state, x = g.x, t = st.time, day = Math.floor((t - 720) / 1440); // a night runs from noon to noon
@@ -181,29 +185,33 @@ const PEOPLE = {
 const BIGJETS = ['fa50', 'f900', 'fa7x', 'glf6'], isBig = t => BIGJETS.includes(t);
 const PAINT = [['#e9e6da', '#2f5d8a'], ['#f2efe6', '#8a2f2f'], ['#dfe4e8', '#2f6b4a'], ['#ece7d8', '#3b3b46'], ['#e8ecef', '#b0772a'], ['#1f3350', '#d9c27a'], ['#c9ced3', '#a3262a'], ['#f0ead6', '#5a3f7a']];
 function visitor(g) { // private aircraft dropping in
-  const st = g.state, hr = st.time % 1440 / 60, fbo = (g._byKind.fbo || []).filter(o => o.ok !== false).length, own = g._stands.some(s => s.kind === 'ga' && s.linked && !s.aircraft) ? 1 : 0; g.x.nextGA = st.time + rr(g, 70, 170) / (1 + st.level * .1 + Math.min(2, fbo) * .55 + own * .3);
+  const st = g.state, hr = st.time % 1440 / 60, fbo = (g._byKind.fbo || []).filter(o => o.ok !== false).length, own = g._stands.some(s => s.kind === 'ga' && s.linked && !s.aircraft) ? 1 : 0; g.x.nextGA = st.time + rr(g, 70, 170) * visitSlow(st.fees) / (1 + st.level * .1 + Math.min(2, fbo) * .55 + own * .3);
   if (hr < 7 || hr > 19.5 || g._visBad || shutIn(g, 58, false) || st.aircraft.filter(a => a.phase === 'hold').length > (fbo ? 1 : 0) || g._rws.every(r => r.snowed)) return;
   if (st.level >= 2 && !g._stands.some(s => s.kind === 'ga') && g._rws.some(r => runwayFits(r, 'fa50')) && st.time > (g.x.rampTip || 0) && chance(g, .4)) { g.x.rampTip = st.time + 1440 * 5; g.emit({ type: 'incident', ok: false, text: 'A Gulfstream wanted to stop by, but you have no private ramp for it.' }); g.log('info', 'A Gulfstream wanted to stop by. Big private jets need a private ramp, not a gate.'); }
   let book = 0; for (const c of st.contracts) book += c.perDay; if (book > 16 * g._rws.length && chance(g, fbo || own ? .5 : .82) || g.x.lateAvg > .45 && chance(g, .75)) return;
   const room = size => { let near = 0; const k = st.time + (size === 'S' ? 110 : 190); for (const c of st.contracts) if (c.size === size) for (const d of c.due) if (d < k) near++; return g._stands.filter(s => s.size === size && s.kind === 'pax' && s.linked && !s.aircraft).length - st.aircraft.filter(a => AIRCRAFT[a.type].stand === size && (a.phase === 'inbound' || a.phase === 'hold')).length - near; };
-  const l = room('S') >= 1 ? ['c172', 'c172', 'be20', 'b350', 'b350', 'c501', 'c501', 'pc12', 'c25b', 'dhc6', 'c208', 'e50p', 'e55p', 'e55p', 'sf50', 'sf50', 'hdjt', 'hdjt'] : []; const big = g._stands.filter(s => s.linked && !s.aircraft && standFits(g, s, { type: 'glf6', kind: 'visitor' })), ramps = big.filter(s => s.kind === 'ga').length - st.aircraft.filter(a => isBig(a.type) && a.kind === 'visitor' && (a.phase === 'inbound' || a.phase === 'hold')).length; // a big jet comes for a ramp of its own, or for a stand away from the gates that the airlines leave free
+  const l = room('S') + spareRamps(g) >= 1 ? ['c172', 'c172', 'be20', 'b350', 'b350', 'c501', 'c501', 'pc12', 'c25b', 'dhc6', 'c208', 'e50p', 'e55p', 'e55p', 'sf50', 'sf50', 'hdjt', 'hdjt'] : []; const big = g._stands.filter(s => s.linked && !s.aircraft && standFits(g, s, { type: 'glf6', kind: 'visitor' })), ramps = big.filter(s => s.kind === 'ga').length - st.aircraft.filter(a => isBig(a.type) && a.kind === 'visitor' && (a.phase === 'inbound' || a.phase === 'hold')).length; // a big jet comes for a ramp of its own, or for a stand away from the gates that the airlines leave free
   if (st.level >= 2 && (ramps > 0 || (fbo || chance(g, .3)) && big.some(s => s.kind === 'pax' && s.size === 'M') && room('M') >= 1)) l.push(...BIGJETS, ...(fbo ? BIGJETS : []), ...(ramps > 0 ? [...BIGJETS, ...BIGJETS, 'glf6'] : [])); const can = l.filter(t => g._rws.some(r => runwayFits(r, t))); if (!can.length) return;
   const fresh = can.filter(t => !st.spotted[t]), type = fresh.length && chance(g, .55) ? pick(g, fresh) : pick(g, can), T = AIRCRAFT[type], reg = makeReg(g, ''), from = DESTS.filter(d => d.km < (type === 'c172' ? 700 : isBig(type) ? Math.min(9000, T.range * .8) : 1500)), d = pick(g, from), c = pick(g, PAINT), p = ri(g, 1, Math.max(1, Math.min(7, T.pax)));
   const ac = newAircraft(g, { type, airline: 'SPC', kind: 'visitor', c1: c[0], c2: c[1], reg, flight: reg, callsign: reg.slice(2).split('').map(k => PHON[k]).join(' '), from: d.id, to: pick(g, from).id, sta: st.time + 52, std: st.time + 52 + T.turn + Math.round(ri(g, 15, 70) * (fbo ? 1.4 : 1)), pax: p, outPax: p, cargo: 0, outCargo: 0 });
+  if (hr > 15 && chance(g, .4) && g._stands.some(s => s.kind === 'ga' && s.linked && !s.aircraft && standFits(g, s, ac))) { ac.std = (Math.floor(st.time / 1440) + 1) * 1440 + ri(g, 420, 660); ac.etd = ac.std; ac.night = ac.ns = 1; }
   const who = pick(g, PEOPLE[type]), text = reg + ', a ' + T.name + ' from ' + d.name + ', is stopping by: ' + who + '.'; ac.who = who[0].toUpperCase() + who.slice(1); g.log('info', text); g.emit({ type: 'visitor', id: ac.id, kind: type, text });
 }
 // Now and then the military drops in for fuel: fighters, mostly in pairs, on the small stands (never at a gate), the big ones on a private ramp wide enough for them.
 const MIL = [['cf18', 4, 'HORNET', 2, '#5f676d', '#c9ced2'], ['f16', 2, 'VIPER', 2, '#5f676d', '#c9ced2'], ['f35a', 2, 'BOLT', 2, '#6a7278', '#aeb5ba'], ['ct14', 2, 'SNOWBIRD', 3, '#c4252b', '#23408a'], ['c295', 3, 'RESCUE', 1, '#c4252b', '#e9e4d6'], ['c130', 4, 'HERKY', 1, '#5f676d', '#c9ced2'], ['c17', 2, 'MOOSE', 1, '#5f676d', '#c9ced2']];
-const WHY = { cf18: 'on the way to an exercise up north', f16: 'on a long ferry flight', f35a: 'and nobody will say where from', ct14: 'on the way to an air show', c295: 'between two searches', c130: 'with a load of generators', c17: 'with something large under a tarpaulin' };
+const WHY = { cf18: 'on the way to an exercise', f16: 'on a long ferry flight', f35a: 'and nobody will say where from', ct14: 'on the way to an air show', c295: 'between two searches', c130: 'with a load of generators', c17: 'with something large under a tarpaulin' };
+function tailNo(g, type, i, regs) { // two in a formation are not the same airplane
+  const M = MILITARY[type], us = M.us && (!M.reg || regionOf(g.state.region).country === 'US'); let r; for (let k = 0; k < 9; k++) { r = us ? pick(g, M.usreg) + pad2(ri(g, 0, 99)) : String(ri(g, M.reg[0], M.reg[1])); if (!regs.includes(r)) break; } regs.push(r); return r;
+}
 function military(g) {
   const st = g.state, x = g.x, t = st.time, hr = t % 1440 / 60; if (x.nextMil === undefined) { x.nextMil = t + rr(g, .3, 1.1) * 1440; return; } if (t < x.nextMil || hr < 8 || hr > 17 || g._visBad || shutIn(g, 80, false) || g._rws.every(r => r.snowed) || st.aircraft.some(a => a.mil)) return;
   const spare = type => { const T = AIRCRAFT[type], S = T.stand; let near = 0; if (S === 'S') for (const c of st.contracts) if (c.size === 'S') for (const d of c.due) if (d < t + 130) near++; for (const a of st.aircraft) if ((a.phase === 'inbound' || a.phase === 'hold' || a.wt) && AIRCRAFT[a.type].stand === S && (S === 'S' || a.kind === 'visitor')) near++; return g._stands.filter(s => s.linked && !s.aircraft && standFits(g, s, { type, kind: 'visitor' })).length - near; };
   const L = [], no = []; for (const q of MIL) { const [type, w] = q; if (AIRCRAFT[type].lvl > st.level || !g._rws.some(r => runwayFits(r, type))) continue; const n = spare(type); if (n > 0) for (let i = 0; i < w * (st.spotted[type] ? 1 : 2); i++) L.push([q, n]); else if (AIRCRAFT[type].stand !== 'S' && !g._stands.some(s => s.linked && standFits(g, s, { type, kind: 'visitor' }))) no.push(type); }
   if (no.length && t > (x.milTip || 0) && (!L.length || chance(g, .35))) { x.milTip = t + 1440 * 6; const n = AIRCRAFT[pick(g, no)]; g.log('info', 'The air force asked for fuel for a ' + n.name + ', but there is no ' + (n.span > 36 ? 'large private ramp' : 'private ramp') + ' to put it on.'); g.emit({ type: 'incident', ok: false, text: 'A ' + n.name + ' wanted to stop for fuel, but you have no ' + (n.span > 36 ? 'large private ramp' : 'private ramp') + ' for it.' }); x.nextMil = t + rr(g, .5, 1.2) * 1440; return; }
   if (!L.length) { x.nextMil = t + rr(g, 120, 300); return; }
-  x.nextMil = t + rr(g, 1.4, 3) * 1440; const [[type, , name, most, c1, c2], room] = pick(g, L), T = AIRCRAFT[type], n = Math.min(most, room, chance(g, .75) ? most : 1), d = pick(g, DESTS.filter(d => d.km < T.range * .8 && d.km > 250)), to = pick(g, DESTS.filter(d => d.km < T.range * .8 && d.km > 250)), num = ri(g, 1, 8) * 10; let first = 0;
-  for (let i = 0; i < n; i++) { const sta = t + 56 + i * 5, crew = T.stand === 'S' ? 1 : 5, ac = newAircraft(g, { type, airline: 'SPC', kind: 'visitor', c1, c2, reg: String(ri(g, 101, 188) + 130000), flight: name.slice(0, name.length > 6 ? 4 : 6) + (num + i + 1), callsign: name + ' ' + (num + i + 1), from: d.id, to: to.id, sta, std: sta + T.turn + i * 3, pax: crew, outPax: crew, cargo: 0, outCargo: 0 }); ac.mil = 1; ac.who = T.cls + ', ' + WHY[type]; first ||= ac.id; }
-  const text = (n > 1 ? ['', '', 'Two', 'Three'][n] + ' ' + T.name + 's are' : 'A ' + T.name + ' is') + ' coming in for fuel, ' + WHY[type] + '.'; g.log('good', text); g.emit({ type: 'special', id: first, kind: type, text });
+  x.nextMil = t + rr(g, 1.4, 3) * 1440; const [[type, , name, most, c1, c2], room] = pick(g, L), T = AIRCRAFT[type], n = Math.min(most, room, chance(g, .75) ? most : 1), d = pick(g, DESTS.filter(d => d.km < T.range * .8 && d.km > 250)), to = pick(g, DESTS.filter(d => d.km < T.range * .8 && d.km > 250)), num = ri(g, 1, 8) * 10, regs = []; let first = 0;
+  for (let i = 0; i < n; i++) { const sta = t + 56 + i * 5, crew = T.stand === 'S' ? 1 : 5, ac = newAircraft(g, { type, airline: 'SPC', kind: 'visitor', c1, c2, reg: tailNo(g, type, i, regs), flight: name.slice(0, name.length > 6 ? 4 : 6) + (num + i + 1), callsign: name + ' ' + (num + i + 1), from: d.id, to: to.id, sta, std: sta + T.turn + i * 3, pax: crew, outPax: crew, cargo: 0, outCargo: 0 }); ac.mil = 1; ac.who = T.cls + ', ' + WHY[type]; first ||= ac.id; }
+  const text = (n > 1 ? ['', '', 'Two', 'Three'][n] + ' ' + T.name + 's' : (T.name[0] === 'F' ? 'An ' : 'A ') + T.name) + ' of the ' + opName(g, { type, mil: 1, reg: regs[0] }).replace('RCAF Snowbirds', 'Snowbirds') + (n > 1 ? ' are' : ' is') + ' coming in for fuel, ' + WHY[type] + '.'; g.log('good', text); g.emit({ type: 'special', id: first, kind: type, text });
 }
 const FIRST = { dc3: 420 + 330, b377: 0, conc: 0 };
 function specials(g) {
@@ -230,7 +238,7 @@ export function onTouchdown(g, ac, rw) {
   if (!incidentTouchdown(g, ac, rw) && ac.emerg) { const has = sendFire(g, rw, ac.id); if (has) { earn(g, 'grants', 15000, ac.x, ac.y, 'Safety bonus'); addRating(g, 1.2); g.log('good', ac.flight + ' is down safely. The fire crews met it on the runway.'); news(g, 'emergencyGood', { flight: ac.flight }); } else { addRating(g, -.8); g.log('warn', ac.flight + ' is down safely, but there was no fire crew to meet it.'); news(g, 'emergencyBad', { flight: ac.flight }); } }
 }
 export function onParked(g, ac) {
-  const st = g.state; ac.parkT = st.time; delete ac.nv0; if (ac.late) delete ac.late; else { const k = AIRCRAFT[ac.type].stand, v = st.time - ac.cmtT; g.x.inMin[k] = +((g.x.inMin[k] || 36) * .85 + v * .15).toFixed(2); } ac.eta = Math.round(st.time); ac.delay = Math.max(0, Math.round(st.time - ac.sta)); ac.arrLate = ac.ns ? 0 : ac.delay; ac.gate = AIRCRAFT[ac.type].stand !== 'S' && !!(st.objects[ac.stand] && st.objects[ac.stand].gate); /* the little ones have stairs in the door */ ac.hold = null; ac.svc = svc0(); ac.step = 0; ac.readyT = 0; ac.isReady = false;
+  const st = g.state; ac.parkT = st.time; delete ac.nv0; if (ac.late) delete ac.late; else { const k = AIRCRAFT[ac.type].stand, v = st.time - ac.cmtT; g.x.inMin[k] = +((g.x.inMin[k] || 36) * .85 + v * .15).toFixed(2); } ac.eta = Math.round(st.time); ac.delay = Math.max(0, Math.round(st.time - ac.sta)); ac.arrLate = ac.ns ? 0 : ac.delay; ac.gate = AIRCRAFT[ac.type].stand !== 'S' && ac.type !== 'comet' && !!(st.objects[ac.stand] && st.objects[ac.stand].gate); /* the little ones have stairs in the door */ ac.hold = null; ac.svc = svc0(); ac.step = 0; ac.readyT = 0; ac.isReady = false;
   const T = AIRCRAFT[ac.type], wx = st.weather; ac.fuelNeed = +(T.fuel * rr(g, .75, 1.05)).toFixed(2); ac.fuelGot = 0; ac.fuelWait = 0; ac.deice = 0; ac.deiced = 0; delete ac.truck; delete ac.asked; delete ac.ds; delete ac.bay; if (!ac.std || ac.std < st.time + T.turn * .7) ac.etd = Math.round(st.time + T.turn);
   if (ac.kind === 'visitor') ac.std = Math.max(ac.std, st.time + T.turn);
   const J = [], S = T.stand; J.push({ k: 'fuel', st: 0, v: 0 });
@@ -260,7 +268,7 @@ export function turnaroundTick(g, ac, dm) { // dm = game minutes since last call
   if (v.fuel < 1) {
     if (ac.fuelGot <= 0 && working(ac, 'fuel') > 0) {
       const F = st.fuel, q = ac.fuelNeed;
-      if (F.tonnes >= q && g._byKind.fuel && g._byKind.fuel.length) { F.tonnes = +(F.tonnes - q).toFixed(3); ac.fuelGot = q; ac.fuelAt = 1 + F.markup; }
+      if (F.tonnes >= q && g._byKind.fuel && g._byKind.fuel.length) { useFuel(g, q); ac.fuelGot = q; ac.fuelAt = 1 + F.markup; }
       else if (F.auto && st.cash > 0 && ac.fuelWait > 12) { const cost = Math.round(q * F.price * 1.35); spend(g, 'fuel', cost); ac.fuelGot = q; ac.fuelAt = 1 + F.markup; g.log('warn', 'No fuel in the tanks. A road tanker filled ' + ac.flight + ' for ' + money(cost) + '.'); }
       else { ac.fuelWait += dm; if (ac.fuelWait > 55) { ac.fuelGot = -1; ac.noFuel = true; v.fuel = 1; addRating(g, -.5); g.log('bad', ac.flight + ' gave up waiting for fuel and is leaving on what it had.'); } }
     }
@@ -283,7 +291,7 @@ export function turnaroundTick(g, ac, dm) { // dm = game minutes since last call
   if (!ac.deiced) ac.deice = icing(g) && (ac.truck || !baysOf(g).length) ? 1 : 0; // a bay on the way out does it, if there is one
   if (ac.deice && go && Math.min(v.board, v.load) > .5 && !need(ac, 'deice')) ac.jobs.push({ k: 'deice', st: 0, v: 0 });
   if (ready && ac.deice && ac.deiced < 1) { ac.deiced = Math.min(1, ac.deiced + (need(ac, 'deice') && need(ac, 'deice').st === 4 ? wx.kind === 'snow' && st.level > 1 ? .22 : .45 : working(ac, 'deice') || 0) * dm / (small ? 9 : T.stand === 'M' ? 14 : 20)); ready = ac.deiced >= 1; if (ready) { const j = need(ac, 'deice'), paid = j && j.st === 2; finish(g, ac, 'deice'); if (paid) sprayed(g, ac); else ac.deiced = 1; } }
-  if (stand && stand.gate) { const want = small || frt || v.board >= 1 && ready ? 0 : 1; stand.bridge = clamp(stand.bridge + (want ? 1 : -1) * dm / 9, 0, 1); if (stand.bridge > 0 && !want) ready = false; }
+  if (stand && stand.gate) { const want = small || frt || !ac.gate || v.board >= 1 && ready ? 0 : 1; stand.bridge = clamp(stand.bridge + (want ? 1 : -1) * dm / 9, 0, 1); if (stand.bridge > 0 && !want) ready = false; }
   // What is it waiting for, in plain words.
   if (!ready) { ac.hold = ac.fuelWait > 0 && v.fuel < 1 && ac.fuelGot <= 0 ? 'Waiting for fuel: the tanks are empty' : ac.jobs.some(j => j.st === 0 && j.wait > 14) && v.board < 1 ? 'Waiting for a free ' + VN[ac.jobs.find(j => j.st === 0 && j.wait > 14).k] : ac.deice && v.board >= 1 && ac.deiced < 1 ? 'Being de-iced' : null; }
   if (bed && ac.zz) ac.hold = 'Here for the night. Leaves at ' + clock(ac.std);
@@ -305,10 +313,10 @@ function payTurn(g, ac) { // everything the airport earns from one turnaround, b
   if (!own && T.pax >= 20) e('passengers', pax * 14 * F.pax); else if (!own && !T.freighter) e('passengers', pax * 6 * F.pax);
   if (T.pax >= 20) { e('shops', pax * (1.8 + 2.1 * (st.upgrades.retail || 0) + (st.upgrades.lounge || 0) * .9)); const lots = g._spaces ? clamp(g._spaces / Math.max(60, g._paxDay * .22), 0, 1) : 0; e('carpark', pax * .42 * lots * 7.5); }
   const ramp = ac.kind === 'visitor' && fboRamp(g, st.objects[ac.stand]);
-  if (!own) e('parking', (T.stand === 'S' ? 3 : T.stand === 'M' ? 9 : 22) * (ramp ? 2.5 : 1) * mins * .55 * F.parking * (ac.gate ? 1.35 : 1)); e('cargo', (ac.cargo + ac.outCargo) * (T.freighter || ac.kind === 'freight' ? 62 : 34));
-  if (ac.mil) e('handling', { S: 1800, M: 6500, L: 16000 }[T.stand]); else if (ramp) e('handling', T.stand === 'S' ? 1300 + Math.min(4, T.fuel) * 600 : 11000); else if (ac.kind === 'visitor' && T.stand !== 'S') e('handling', 4500);
+  if (!own) e('parking', (T.stand === 'S' ? 3 : T.stand === 'M' ? 9 : 22) * (ramp ? 2.5 : 1) * (ac.based ? 0 : ac.night ? Math.min(mins, 240) : mins) * .55 * F.parking * (ac.gate ? 1.35 : 1)); e('cargo', (ac.cargo + ac.outCargo) * (T.freighter || ac.kind === 'freight' ? 62 : 34));
+  if (ac.night && st.objects[ac.stand] && st.objects[ac.stand].kind === 'ga') e('overnight', (T.stand === 'S' ? 1600 : 6000) * F.parking); if (ac.based) ; else if (ac.mil) e('handling', { S: 1800, M: 6500, L: 16000 }[T.stand]); else if (ramp) e('handling', T.stand === 'S' ? 1300 + Math.min(4, T.fuel) * 600 : 11000); else if (ac.kind === 'visitor' && T.stand !== 'S') e('handling', 4500);
   if (g._byKind.hotel && g._byKind.hotel.length && T.pax >= 20) e('hotel', pax * .06 * 95 * Math.min(1, g._byKind.hotel.length * 1500 / Math.max(1500, g._paxDay)));
-  if (sum) g.emit({ type: 'cash', amount: sum, x: ac.x, y: ac.y, label: T.freighter || ac.freight ? 'Freight' : ramp ? 'Private ramp' : 'Passengers' }); ac.turnRev = sum + (ac.fee || 0);
+  if (sum) g.emit({ type: 'cash', amount: sum, x: ac.x, y: ac.y, label: T.freighter || ac.freight ? 'Freight' : ramp ? 'Private ramp' : 'Passengers' }); ac.turnRev = sum + (ac.fee || 0); { const c = ac.cid && st.contracts.find(c => c.id === ac.cid); if (c) c.earned = Math.round((c.earned || 0) + ac.turnRev); }
 }
 export function onAirborne(g, ac) {
   { const L = g.x.deps || (g.x.deps = []), rw = g.state.objects[ac.runway]; if (rw) L.push({ id: ac.id, t: g.x.sim, type: ac.type, c1: ac.c1, c2: ac.c2, fl: ac.flight, rw: ac.runway, act: ac.act, to: ac.to }); while (L.length && (L.length > 40 || g.x.sim - L[0].t > 45)) L.shift(); } // still climbing away over the area map
@@ -316,21 +324,21 @@ export function onAirborne(g, ac) {
   if (ac.kind === 'delivery') return; if (ac.kind === 'own') g.x.ownFlown = (g.x.ownFlown || 0) + 1; D.flights++; tot.flights++; D.pax += pax; tot.pax += pax; const cg = ac.cargo + ac.outCargo; D.cargo += cg; tot.cargo += cg; const ok = late <= 30; if (ok) { D.onT++; tot.onT++; } D.onTime = D.onT / D.flights; tot.onTime = tot.onT / tot.flights; ac.delay = Math.max(0, Math.round(late));
   g.x.paxFlow += pax; g.x.lateAvg += ((ok ? 0 : Math.min(1, (late - 20) / 60 + .4)) - g.x.lateAvg) * .08;
   const c = ac.cid && st.contracts.find(c => c.id === ac.cid);
-  if (c) { c.flown++; c.onTime += ((ok ? 1 : 0) - c.onTime) * .15; const F = st.fees, cost = (F.landing + F.pax + F.parking - 3) * 1.4; let d = ok ? 1.5 - cost - (ac.gate || sizeOf(ac.type) === 'S' || ac.freight ? 0 : .5) : -Math.min(6, late / 18); if (ac.noFuel) d -= 5; if (g._crowd > 1.3) d -= .8; c.happy = clamp(c.happy + d * (c.happy > 85 && d > 0 ? .3 : 1), 0, 100); if (late > 45) news(g, 'delay', { flight: ac.flight, min: Math.round(late), airline: AIRLINES[c.airline].name }); }
+  if (c) { c.flown++; c.onTime += ((ok ? 1 : 0) - c.onTime) * .15; const F = st.fees, cost = (F.landing + F.pax + F.parking - 3) * 1.4; let d = ok ? 1.5 - cost - (ac.gate || sizeOf(ac.type) === 'S' || ac.freight ? 0 : .5) : -Math.min(6, late / 18); { const far = ac.gate || sizeOf(ac.type) === 'S' || ac.freight ? 0 : .5; if (ok) { mark(g, c, 'good', 1.5); if (Math.abs(cost) > .01) mark(g, c, 'fees', -cost); if (far) mark(g, c, 'gate', -far); } else mark(g, c, 'late', d); if (ac.noFuel) mark(g, c, 'fuel', -5); if (g._crowd > 1.3) mark(g, c, 'crowd', -.8); } if (ac.noFuel) d -= 5; if (g._crowd > 1.3) d -= .8; c.happy = clamp(c.happy + d * (c.happy > 85 && d > 0 ? .3 : 1), 0, 100); if (late > 45) news(g, 'delay', { flight: ac.flight, min: Math.round(late), airline: AIRLINES[c.airline].name }); }
   if (tot.flights === 1) news(g, 'firstFlight', { flight: ac.flight }); if (ac.kind === 'own') ownAirborne(g, ac);
 }
 // Penalties for a flight that never got a place to land.
 export function onDiverted(g, ac) {
   const st = g.state, c = ac.cid && st.contracts.find(c => c.id === ac.cid), D = st.stats.today; D.cancelled++; const why = ac.hold || 'no space'; const wx = ac.why === 'wx';
-  if (c) { c.cancelled++; c.happy = Math.max(0, c.happy - (wx ? 3 : 8)); if (!wx) spend(g, 'penalties', Math.round(c.fee * .5)); } addRating(g, wx ? -.25 : ac.kind === 'visitor' || ac.kind === 'freight' ? -.1 : -.8);
+  if (c) { c.cancelled++; c.happy = Math.max(0, c.happy - (wx ? 3 : 8)); mark(g, c, 'divert', wx ? -3 : -8); if (!wx) spend(g, 'penalties', Math.round(c.fee * .5), ac.flight + ' diverted: ' + why[0].toLowerCase() + why.slice(1)); } addRating(g, wx ? -.25 : ac.kind === 'visitor' || ac.kind === 'freight' ? -.1 : -.8);
   g.log('bad', ac.flight + ' diverted. ' + why + '.'); if (ac.kind !== 'visitor' && ac.kind !== 'freight') { g.emit({ type: 'alert', text: ac.flight + ' has diverted: ' + why[0].toLowerCase() + why.slice(1) + '.' }); news(g, 'divert', { flight: ac.flight, why }); }
   if (ac.kind === 'own') ownGone(g, ac, true); ac.gone = true;
 }
 export function recover(g, ac) { // cut off from every runway for a day and a half: a road crew takes it away
-  const s = g.state.objects[ac.stand]; if (s && s.aircraft === ac.id) { s.aircraft = 0; s.bridge = 0; } releaseAll(g, ac); for (const j of ac.jobs || []) if (j.v) sendHome(g, j.v); g.debug.recovered++; spend(g, 'penalties', 8000); g.log('bad', ac.flight + ' had no way out and was taken away in pieces by road.'); if (ac.kind === 'own') ownGone(g, ac, true); ac.gone = true;
+  const s = g.state.objects[ac.stand]; if (s && s.aircraft === ac.id) { s.aircraft = 0; s.bridge = 0; } releaseAll(g, ac); for (const j of ac.jobs || []) if (j.v) sendHome(g, j.v); g.debug.recovered++; spend(g, 'penalties', 8000, ac.flight + ' taken away by road'); g.log('bad', ac.flight + ' had no way out and was taken away in pieces by road.'); if (ac.kind === 'own') ownGone(g, ac, true); const c = ac.cid && g.state.contracts.find(c => c.id === ac.cid); if (c) c.reg = makeReg(g, c.airline); ac.gone = true;
 }
 function towOff(g, ac) {
-  const s = g.state.objects[ac.stand]; if (s && s.aircraft === ac.id) { s.aircraft = 0; s.bridge = 0; } releaseAll(g, ac); for (const j of ac.jobs || []) if (j.v) sendHome(g, j.v); spend(g, 'penalties', 2500); g.log('info', ac.flight + ' had no taxiway left and was towed off the field to make room.'); g.emit({ type: 'incident', ok: false, text: ac.flight + ' had no way out and was towed away for ' + money(2500) }); if (ac.kind === 'own') ownGone(g, ac, true); ac.gone = true;
+  const s = g.state.objects[ac.stand]; if (s && s.aircraft === ac.id) { s.aircraft = 0; s.bridge = 0; } releaseAll(g, ac); for (const j of ac.jobs || []) if (j.v) sendHome(g, j.v); spend(g, 'penalties', 2500, ac.flight + ' towed off the field'); g.log('info', ac.flight + ' had no taxiway left and was towed off the field to make room.'); g.emit({ type: 'incident', ok: false, text: ac.flight + ' had no way out and was towed away for ' + money(2500) }); if (ac.kind === 'own') ownGone(g, ac, true); ac.gone = true;
 }
 export function flightTick(g, dm) { // waiting arrivals run out of patience
   for (const a of g.state.aircraft) if (a.wt && (g.x.sim - a.wt) * 2 > 1440) { delete a.wh; recover(g, a); }
@@ -341,8 +349,8 @@ export function contractDay(g) { // midnight review
   const st = g.state;
   for (const c of st.contracts.slice()) {
     c.daysLeft = Math.max(0, Math.ceil((c.ends - st.time) / 1440)); const A = AIRLINES[c.airline].name;
-    if (c.happy < 18) { st.contracts.splice(st.contracts.indexOf(c), 1); g.log('bad', A + ' has pulled out: too many bad days.'); g.emit({ type: 'alert', text: A + ' has cancelled its contract.' }); news(g, 'pullout', { airline: A }); addRating(g, -1.5); }
-    else if (c.daysLeft <= 0) { if (c.happy >= 45) { c.ends = st.time + 20 * 1440; c.daysLeft = 20; c.fee = Math.round(c.fee * (1 + (c.happy - 55) / 500) / 50) * 50; g.log('good', A + ' renewed for 20 days at ' + money(c.fee) + ' a turn.'); } else { st.contracts.splice(st.contracts.indexOf(c), 1); g.log('warn', A + ' did not renew.'); } }
+    if (c.happy < 18) { past(g, c, 'Pulled out'); st.contracts.splice(st.contracts.indexOf(c), 1); g.log('bad', A + ' has pulled out: too many bad days.'); g.emit({ type: 'alert', text: A + ' has cancelled its contract.' }); news(g, 'pullout', { airline: A }); addRating(g, -1.5); }
+    else if (c.daysLeft <= 0) { if (c.happy >= 45) { c.ends = st.time + 20 * 1440; c.daysLeft = 20; c.fee = renewFee(c); c.renewed = (c.renewed || 0) + 1; g.log('good', A + ' renewed for 20 days at ' + money(c.fee) + ' a turn.'); } else { past(g, c, 'Did not renew'); st.contracts.splice(st.contracts.indexOf(c), 1); g.log('warn', A + ' did not renew.'); } }
     else if (c.happy > 84 && ++c.streak >= 3 && c.perDay < (c.size === 'L' ? 4 : 7) && needsFor(g, { type: c.type, perDay: 1, night: c.night }).every(n => n.ok)) { c.streak = 0; c.perDay++; const s = makeSlots(g, 1, c.night, c.type)[0]; c.slots.push(s); c.slots.sort((a, b) => a - b); c.due.push(Math.floor(st.time / 1440) * 1440 + s + (s < 60 ? 1440 : 0)); g.log('good', A + ' is happy here and adds a daily flight.'); news(g, 'more', { airline: A, dest: destName(c.dest) }); }
     else if (c.happy <= 84) c.streak = 0;
   }

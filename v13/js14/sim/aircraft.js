@@ -246,13 +246,20 @@ function departEntry(rw, act, type, c, R) {
 export function runwayFits(rw, type) { return effLen(rw) >= AIRCRAFT[type].rwy && !rw.closed; }
 export function standFits(g, s, ac) {
   const T = AIRCRAFT[ac.type], freight = ac.freight && T.stand !== 'S';
-  if (SIZE_N[s.size] < SIZE_N[T.stand]) return false; if (s.kind === 'ga') return !freight && ac.kind === 'visitor' && T.span <= s.w * 19; if (T.mil && (T.stand !== 'S' || s.size !== 'S')) return false; // the military keeps to the ramps and the small stands
+  if (s.shut || SIZE_N[s.size] < SIZE_N[T.stand] || ac.based && s.kind !== 'ga') return false; if (s.kind === 'ga') return !freight && ac.kind === 'visitor' && T.span <= s.w * 19; if (T.mil && (T.stand !== 'S' || s.size !== 'S')) return false; // the military keeps to the ramps and the small stands
   if (ac.kind === 'visitor' && T.stand !== 'S' && s.gate) return false; // private jets want a ramp, not a jet bridge
   return (s.kind === 'cargo') === freight;
 }
 // Stands close to a private terminal are its ramp: private aircraft go there first and pay for the welcome.
 export const FBO_REACH = 8;
 export function fboRamp(g, s) { if (!s || s.kind === 'cargo' || s.size === 'L') return false; const [x, y] = centreOf(s); return (g._byKind.fbo || []).some(o => o.ok !== false && Math.hypot(o.x + o.w / 2 - x, o.y + o.h / 2 - y) <= FBO_REACH); }
+// Free private ramps a light visitor may have. From class 2 on one is kept for the big private jets.
+export const spareRamps = g => Math.max(0, g._stands.filter(s => s.kind === 'ga' && s.linked && !s.aircraft && s.w < 3).length - (g.state.level >= 2 ? 1 : 0));
+// How much further it may be to a stand that suits better: a gate for an airliner, a ramp for a private aircraft, no stand that is too big.
+function standPen(g, s, ac, S) {
+  if (s.kind === 'ga' && S === 'S' && ac.kind === 'visitor' && !ac.mil) return s.w < 3 && spareRamps(g) > 0 ? -6 : 60;
+  return (SIZE_N[s.size] - SIZE_N[S]) * 60 + (s.gate || S === 'S' || ac.freight || ac.kind === 'visitor' ? 0 : 45) + ((g._byKind.fbo || s.kind === 'ga') && ac.kind !== 'own' ? ((s.kind === 'ga' || fboRamp(g, s)) === (ac.kind === 'visitor') ? 0 : 40) : 0);
+}
 export function freeStands(g, ac) { return g._stands.filter(s => !s.aircraft && standFits(g, s, ac) && s.linked); }
 
 // ---- arrivals ----------------------------------------------------------------------------------
@@ -289,6 +296,7 @@ export function tryApproach(g, ac) {
   if (g.x.closed && !ac.emerg) return wait(ac, 'The airport is closed', 'build');
   if (wx.closed && !ac.emerg) return wait(ac, wx.closed);
   const long = g._rws.filter(r => runwayFits(r, ac.type));
+  if (!long.length && g._rws.some(r => r.closed && effLen(r) >= T.rwy)) return wait(ac, 'The runway it needs is closed', 'build');
   if (!long.length) return wait(ac, g._rws.length ? 'The runway is too short: this type needs ' + T.rwy + ' tiles, ' + rwyFt(T.rwy) : 'There is no runway');
   let rws = long; const tod = st.time % 1440; if (g._night || tod > 1240) { // do not start an approach that would end in the dark: the way in from here, with slowing down for others, at two minutes a second
     rws = long.filter(r => r.lights || ac.emerg || !g._night && tod + 2 * (leadTime(g, ac, r, r.active) + (FAR - 3.2) / vOn(ac.type) / SLOW) + 9 < 1320); if (!rws.length) return wait(ac, 'Runway has no lights for a night landing', 'dark'); }
@@ -328,7 +336,7 @@ export function tryApproach(g, ac) {
   if (!starts.length) { delete ac.noEx; return wait(ac, 'Taxiway is taken', 'taxi'); }
   const goals = new Map(), at = new Map();
   for (const s of stands) {
-    const e = standEntry(s), pen = (SIZE_N[s.size] - SIZE_N[S]) * 60 + (s.gate || S === 'S' ? 0 : 14) + ((g._byKind.fbo || s.kind === 'ga') && ac.kind !== 'own' ? ((s.kind === 'ga' || fboRamp(g, s)) === (ac.kind === 'visitor') ? 0 : 40) : 0), old = at.get(e);
+    const e = standEntry(s), pen = standPen(g, s, ac, S), old = at.get(e);
     if (old) old.push({ s, pen }); else at.set(e, [{ s, pen }]);
   }
   for (const [e, l] of at) goals.set(e, dir => { let b = -1; for (const o of l) { const tn = turn8(dir, face8(o.s.rot)); if (tn > 3) continue; const c = o.pen + [0, .4, .7, 4][tn]; if (b < 0 || c < b) b = c; } return b; });
@@ -467,7 +475,7 @@ export function tryDeparture(g, ac) {
   const T = AIRCRAFT[ac.type], S = T.stand, st = g.state, stand = st.objects[ac.stand]; if (!stand) return wait(ac, 'Lost its stand', 'route');
   const wx = landingMinima(g); if (wx.storm) return wait(ac, 'Ground stop: thunderstorm over the field'); if (shutIn(g, 16, true)) return wait(ac, 'Ground stop: a thunderstorm is nearly here');
   if (g._movers >= g._moveCap) return wait(ac, 'Waiting for the tower to call pushback', 'tower');
-  const fit = g._rws.filter(r => runwayFits(r, ac.type)); if (!fit.length) return wait(ac, 'The runway is too short to leave from', 'route');
+  const fit = g._rws.filter(r => runwayFits(r, ac.type)); if (!fit.length && g._rws.some(r => r.closed && effLen(r) >= T.rwy)) return wait(ac, 'The runway it needs is closed', 'shut'); if (!fit.length) return wait(ac, g._rws.length ? 'The runway is too short to leave from' : 'There is no runway to leave from', 'route');
   const Rv = g.x.reserve, open = fit.filter(r => !r.snowed); if (!open.length) return wait(ac, 'The runway is closed by snow until it is ploughed', 'snow'); let able = Rv ? open.filter(r => !Rv.rws.includes(r.id)) : open; if (!able.length) { if (Rv.orders) able = open; else return wait(ac, 'Runway is closing for construction', 'build'); } // the crews let everybody out who has no other way
   const rws = forUse(g, able, 'dep').filter(r => !r.turning); if (!rws.length) return wait(ac, 'Runway is changing direction with the wind', 'runway');
   if (!standLinked(g, stand)) return wait(ac, 'No taxi route to a runway', 'route');
@@ -672,7 +680,7 @@ function noWait(g, ac) { if (!ac.wh) return; delete ac.wh; delete ac.ws; delete 
 // A gate has come free for somebody standing on a taxiway. It joins the order last, and nobody else has been sent over the pavement it stands on, so it holds nobody up.
 function toGate(g, ac) {
   const S = sizeOf(ac.type), L = LEN(ac.type), h = L / 2, Rv = g.x.reserve, stands = g._stands.filter(s => s.linked && standFits(g, s, ac) && canHave(g, s) && !(Rv && Rv.stands.includes(s.id))); if (!stands.length || (ac.wtT || 0) > g.x.sim) return false; if (ac.claims.slice(ac.cr).some(k => !atHead(g, ac, k.t))) return false; ac.wtT = g.x.sim + 1; // somebody who was here first still has to come past its nose
-  const goals = new Map(), at = new Map(); for (const s of stands) { const e = standEntry(s), pen = (SIZE_N[s.size] - SIZE_N[S]) * 60 + (s.gate || S === 'S' ? 0 : 14) + ((g._byKind.fbo || s.kind === 'ga') && ac.kind !== 'own' ? ((s.kind === 'ga' || fboRamp(g, s)) === (ac.kind === 'visitor') ? 0 : 40) : 0), l = at.get(e); if (l) l.push({ s, pen }); else at.set(e, [{ s, pen }]); }
+  const goals = new Map(), at = new Map(); for (const s of stands) { const e = standEntry(s), pen = standPen(g, s, ac, S), l = at.get(e); if (l) l.push({ s, pen }); else at.set(e, [{ s, pen }]); }
   for (const [e, l] of at) goals.set(e, dir => { let b = -1; for (const o of l) { const tn = turn8(dir, face8(o.s.rot)); if (tn > 3) continue; const c = o.pen + [0, .4, .7, 4][tn]; if (b < 0 || c < b) b = c; } return b; });
   const res = route(g, [{ tile: ac.we, dir: ac.wd, mode: 0, cost: 0 }], goals, S, Rv ? Rv.rws[0] || 0 : 0, ac.id); if (!res || hairpin(res, ac.wd, L)) return false; const last = res.steps[res.steps.length - 1], stand = at.get(res.tile).filter(o => turn8(last.dir, face8(o.s.rot)) < 4).sort((a, b) => a.pen - b.pen)[0].s;
   const ux = Math.cos(ac.hdg), uy = Math.sin(ac.hdg), s0 = h + .9, R = RAD[S], pts = [[ac.x - ux * s0, ac.y - uy * s0]]; for (const k of res.steps) pts.push([...tileC(k.t), R]); if (isEven(stand)) pts.splice(pts.length - 1, 1, ...tailIn(stand, last.dir, N).map(p => [...p, R])); pts.push(parkPoint(stand, ac.type));

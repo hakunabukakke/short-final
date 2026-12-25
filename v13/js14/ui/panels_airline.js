@@ -15,12 +15,12 @@ const go = (k, a, b, right, open) => h('button', { type: 'button', class: 'chead
 const model = p => AIRCRAFT[p.type] || { name: p.type };
 
 function found(body, ui) {
-  let c1 = '#12666b', c2 = '#f0a818', edited = false;
+  const D = ui.game.x.draft || {}; let c1 = D.c1 || '#12666b', c2 = D.c2 || '#f0a818', edited = !!D.code;
   const preview = h('div', { class: 'preview' });
-  const name = h('input', { type: 'text', maxlength: 22, value: '', placeholder: 'Bluebird Regional', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Airline name' });
-  const code = h('input', { type: 'text', maxlength: 3, class: 'code', value: '', placeholder: 'BLU', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-label': 'Three letter code' });
+  const name = h('input', { type: 'text', maxlength: 22, value: D.name || '', placeholder: 'Bluebird Regional', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Airline name' });
+  const code = h('input', { type: 'text', maxlength: 3, class: 'code', value: D.code || '', placeholder: 'BLU', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-label': 'Three letter code' });
   const title = h('b'), sub = h('span', { class: 'mut' });
-  const paint = () => {
+  const paint = () => { ui.game.x.draft = { name: name.value, code: code.value, c1, c2 }; // kept until it is founded
     clear(preview); preview.append(pic('dh8d', { c1, c2 }, 150, 50), h('div', {}, title, sub));
     set(title, name.value.trim() || name.placeholder); set(sub, `Flight ${(code.value || code.placeholder).toUpperCase()}101`);
   };
@@ -34,7 +34,7 @@ function found(body, ui) {
   const early = h('p', { class: 'warnline', text: `Opens at class ${MINLVL}, ${LEVELS[MINLVL].name.toLowerCase()}. You can still pick the paint.` });
   const go = btn('Found the airline for ' + moneyS(COST), () => {
     const r = ui.act('foundAirline', { name: (name.value.trim() || name.placeholder), code: (code.value || code.placeholder).toUpperCase(), c1, c2 });
-    if (r.ok) { ui.sound('fanfare'); ui.reopen('airline'); }
+    if (r.ok) { delete ui.game.x.draft; ui.sound('fanfare'); ui.reopen('airline'); }
   }, { cls: 'primary wide' });
   body.append(h('p', { class: 'lead', text: 'Run your own aircraft beside the contract airlines. Paint one, buy one, pick somewhere to fly it.' }), preview,
     h('label', { class: 'field' }, h('span', { text: 'Name' }), name), h('label', { class: 'field' }, h('span', { text: 'Three letter code' }), code),
@@ -54,7 +54,7 @@ function fleet(ui) {
       };
       return n;
     };
-    return () => { const L = ui.game.state.own.planes; keyed(box, L, p => p.id, make, (n, p) => n.up(p)); show(empty, !L.length); };
+    return () => { const L = ui.game.state.own.planes.filter(p => p.status !== 'sold'); keyed(box, L, p => p.id, make, (n, p) => n.up(p)); show(empty, !L.length); };
   };
 }
 function market(ui) {
@@ -121,7 +121,7 @@ export function airline(body, ui) {
   const o = ui.game.state.own;
   if (!o) { let n = 0; const t = tabs([{ id: 'found', label: 'Found one', build: el => { found(el, ui); return () => found.up(); } }, { id: 'specials', label: 'Specials', build: specials(ui) }], ui.airlineTab === 'specials' ? 'specials' : 'found'); ui.airlineTab = null; tabsRef.w = t; body.append(t); return () => { t.update(); if (ui.game.state.own && !n++) ui.reopen('airline'); }; }
   const pop = bar('hap'), pv = h('span', { class: 'num' }), tot = h('span', { class: 'mut' });
-  const head = h('div', { class: 'cards' }, h('div', { class: 'preview ownhead' }, pic('b738', o, 150, 52), h('div', {}, h('b', { text: o.name }), h('span', { class: 'mut', text: 'Code ' + o.code }), tot)), h('div', { class: 'meters' }, h('span', { text: 'Popularity' }), pop, pv)); body.append(head);
+  const head = h('div', { class: 'cards' }, h('div', { class: 'preview ownhead' }, pic((o.planes.filter(p => p.status !== 'sold').sort((a, b) => AIRCRAFT[b.type].len - AIRCRAFT[a.type].len)[0] || { type: 'dh8d' }).type, o, 150, 52), h('div', {}, h('b', { text: o.name }), h('span', { class: 'mut', text: 'Code ' + o.code }), tot)), h('div', { class: 'meters' }, h('span', { text: 'Popularity' }), pop, pv)); body.append(head);
   const t = tabs([{ id: 'fleet', label: 'Fleet', build: fleet(ui) }, { id: 'buy', label: 'Buy', build: market(ui) }, { id: 'specials', label: 'Specials', build: specials(ui) }], ui.airlineTab || (o.planes.length ? 'fleet' : 'buy')); ui.airlineTab = null; tabsRef.w = t; body.append(t);
-  return () => { const o = ui.game.state.own; if (!o) return; show(head, t.current() === 'fleet'); pop.set(o.pop / 100); set(pv, Math.round(o.pop)); set(tot, `Lifetime profit ${moneyS(o.planes.reduce((a, p) => a + (p.profit || 0), 0))}`); t.count('fleet', o.planes.length); t.update(); };
+  return () => { const o = ui.game.state.own; if (!o) return; show(head, t.current() === 'fleet'); pop.set(o.pop / 100); set(pv, Math.round(o.pop)); set(tot, `Lifetime profit ${moneyS((o.past || 0) + o.planes.reduce((a, p) => a + (p.profit || 0), 0))}`); t.count('fleet', o.planes.filter(p => p.status !== 'sold').length); t.update(); };
 }

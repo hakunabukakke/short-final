@@ -26,9 +26,8 @@ function photo(ui, o, w, hh) {
   const sky = g.createLinearGradient(0, 0, 0, hh); sky.addColorStop(0, o.dark ? '#5a5a5a' : '#a9a9a9'); sky.addColorStop(1, '#fafafa'); g.fillStyle = sky; g.fillRect(0, 0, w, hh);
   g.fillStyle = '#8f8f8f'; g.beginPath(); g.moveTo(0, hh * .72); [.1, .62, .22, .7, .34, .55, .48, .69, .6, .6, .74, .71, .88, .63, 1, .7].forEach((v, i, a) => { if (i % 2 === 0) g.lineTo(v * w, a[i + 1] * hh); }); g.lineTo(w, hh); g.lineTo(0, hh); g.fill();
   g.fillStyle = '#4a4a4a'; g.fillRect(0, hh * .78, w, hh); g.fillStyle = '#d8d8d8'; for (let x = 0; x < w; x += 26) g.fillRect(x, hh * .9, 14, 2);
-  let p = null; try { p = ui.ctx.aircraftIcon && ui.ctx.aircraftIcon(o.type, 224, 120); } catch (_) { p = null; }
-  if (!p) p = drawPlane(o.type, 200, 80, { c1: '#444444', c2: '#dddddd', ground: !o.air });
-  const pw = Math.min(w * .86, 300, hh * .82 * p.width / p.height), ph = pw * p.height / p.width; g.save(); g.translate(w / 2, o.air ? hh * .4 : hh * .86 - ph / 2); if (o.air) g.rotate(-.12); g.drawImage(p, -pw / 2, -ph / 2, pw, ph); g.restore();
+  const p = drawPlane(o.type, 200, 80, { c1: '#444444', c2: '#dddddd', ground: !o.air });
+  const pw = Math.min(w * .86, 300, hh * .82 * p.width / p.height), ph = pw * p.height / p.width; g.save(); g.translate(w / 2, o.air ? hh * .4 : hh * .86 - ph / 2);  g.drawImage(p, -pw / 2, -ph / 2, pw, ph); g.restore();
   if (o.weather === 'snow') { g.fillStyle = '#fff'; for (let i = 0; i < 160; i++) g.fillRect((i * 97) % w, (i * 61) % hh, 2.5, 2.5); }
   if (o.weather === 'rain' || o.weather === 'storm') { g.strokeStyle = '#eee'; for (let i = 0; i < 90; i++) { const x = (i * 89) % w, y = (i * 53) % hh; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 5, y + 14); g.stroke(); } }
   return halftone(k, w, hh, 3);
@@ -67,7 +66,7 @@ export function paper(ui, e) {
   const el = h('div', { class: 'scrim', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Newspaper' });
   const W = land ? Math.min(view.W - 20 - I.l - I.r, 760) : Math.min(view.W - 24, 620), inner = W - 36, wide = W > 520, q = seasonOf(s);
   const cap = e.type && AIRCRAFT[e.type] ? AIRCRAFT[e.type].name + (e.unlock ? '. New owner pending.' : ' at ' + s.name + '.') : pick(['An aircraft, yesterday.', 'Archive photograph. The sky has since been replaced.', 'Seen from the perimeter fence.'], d.day);
-  const date = d.day === dayOf(s.time) ? `${q.name} ${q.day}, year ${q.year}` : 'Day ' + d.day;
+  const qd = d.day === dayOf(s.time) ? q : seasonOf({ ...s, time: (d.day - 1) * 1440 + 720 }), date = `${qd.name} ${qd.day}, year ${qd.year}`;
   const figs = d.figs && h('dl', { class: 'figs' }, d.figs.map(([a, b]) => h('div', {}, h('dt', { text: a }), h('dd', { text: b }))));
   const secs = d.items.map(([t, x]) => h('section', {}, h('h3', { text: t }), h('p', { text: x }))), close = h('button', { type: 'button', class: 'pclose' }, 'Tap to fold it away');
   const mast = h('header', { class: 'mast' }, h('div', { class: 'mname', text: 'The Windsock' }), h('div', { class: 'mline' }, h('span', { text: s.name + ' and district' }), h('span', { text: date }), h('span', { text: '75 cents' })));
