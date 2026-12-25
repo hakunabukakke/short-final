@@ -84,6 +84,20 @@ export function cornerGap(p, q) {
     const a = dir(A, i, (i + 1) & 3), b = dir(B, j, (j + 1) & 3); for (const [x, X, xi, y, Y, yi] of [[a, A, i, b, B, j], [b, B, j, a, A, i]]) if (((x + 3) & 7) === y) return long(X, xi, (xi + 3) & 3) && long(Y, yi, (yi + 1) & 3) ? { x: A[i][0], y: A[i][1], k: (x + 2) & 7 } : null; }
   return null;
 }
+// An angled wing is two and a half quarters of the grid wide, so one corner of each end falls between the tiles, where nothing straight can touch it.
+// Half a tile more of the same wing on that end puts the corner right: the gap as cornerGap has it, and s, the slab that is added.
+export function stubGap(p, q) {
+  const d = isDiag(p) ? p : q, o = d === p ? q : p; if (isDiag(p) === isDiag(q) || !/^concourse/.test(d.type) || d.dA === d.dB) return null; const along = d.dA > d.dB;
+  for (const e of [0, 1]) { const D = { ...d }; if (along) { D.dA++; if (e) D.da--; } else { D.dB++; if (e) D.db--; } const C = cornerGap(o, D); if (!C) continue; const w = C.k & 1 ? C.k : (C.k + 1) & 7; if ((w & 3) !== (along ? 3 : 1)) continue; // only round its end
+    const s = along ? { da: e ? d.da - 1 : d.da + d.dA, db: d.db, dA: 1, dB: d.dB } : { da: d.da, db: e ? d.db - 1 : d.db + d.dB, dA: d.dA, dB: 1 }, a = s.da + s.dA / 2, b = s.db + s.dB / 2, on = cornersOf({ ...s, rot: 4 }).some(([x, y]) => Math.hypot(x - C.x, y - C.y) < .01);
+    if (on) return { ...C, s: { ...s, x: (a - b) / 2, y: (a + b) / 2, r: along ? 1 : 3, m: d.type === 'concourse' ? 'lstub' : 'lstubb' } }; }
+  return null;
+}
+// points all over such a piece, closely spaced
+export function linkPoints(L, dr, dt, fn) {
+  for (let r = dr * .7; r < L.r - .05; r += dr) for (let u = dt / 2; u < 1; u += dt) { const a = (L.k + u) * Math.PI / 4; fn(L.x + Math.cos(a) * r, L.y + Math.sin(a) * r); }
+  if (L.s) for (let a = L.s.da + .06; a < L.s.da + L.s.dA; a += dr) for (let b = L.s.db + .06; b < L.s.db + L.s.dB; b += dr) fn((a - b) / 2, (a + b) / 2);
+}
 // What is built there: m names the art, r is how long its walls are. Regional terminals that both have their front, or both their airside, at the
 // corner carry on round it whole; anything else of brick gets a brick wing, and the rest the glass one.
 const BRICK = t => t === 'term_s' || t === 'concourse_s';
@@ -93,7 +107,7 @@ export function gapStyles(p, q, L) {
 }
 // the tiles it stands on
 export function gapTiles(L) {
-  const out = new Map(), a0 = L.k * Math.PI / 4; for (let r = .15; r < L.r - .1; r += .2) for (let t = .06; t < 1; t += .11) { const a = a0 + t * Math.PI / 4, x = Math.floor(L.x + Math.cos(a) * r), y = Math.floor(L.y + Math.sin(a) * r); out.set(x + ',' + y, [x, y]); } return [...out.values()];
+  const out = new Map(), a0 = L.k * Math.PI / 4; for (let r = .15; r < L.r - .1; r += .2) for (let t = .06; t < 1; t += .11) { const a = a0 + t * Math.PI / 4, x = Math.floor(L.x + Math.cos(a) * r), y = Math.floor(L.y + Math.sin(a) * r); out.set(x + ',' + y, [x, y]); } if (L.s) for (let a = L.s.da + .08; a < L.s.da + L.s.dA; a += .14) for (let b = L.s.db + .08; b < L.s.db + L.s.dB; b += .14) { const x = Math.floor((a - b) / 2), y = Math.floor((a + b) / 2); out.set(x + ',' + y, [x, y]); } return [...out.values()];
 }
 // offset corner points of a line of tiles to one side: o tiles to the right of the way it runs
 export function sideways(pts, o, first = true) {
