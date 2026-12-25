@@ -29,6 +29,8 @@ class Batch {                                         // growable instance buffe
   }
 }
 
+// a hangar is a stand with a roof: the airplane goes in nose first, so the door is behind its tail
+const facing = (o, r = o.rot || 0) => o.type + '_r' + (ITEMS[o.type] && ITEMS[o.type].kind === 'base' ? (r + 2) & 3 : r);
 const spot = o => (o.type === 'ramp_m' && o.w === 2 && !isDiag(o) ? 'g_ramp2_r' : 'g_' + (o.type === 'ramp_l' ? 'ramp_m' : o.type) + '_r') + o.rot; // the smaller private ramp has a picture of its own
 // vehicles that share another one's looks
 const LOOK = { amb: 'van', recov: 'pushback' };
@@ -144,7 +146,7 @@ export class Renderer {
 
   // ---- static world, rebuilt only when the map changes
   toStand(st, x, y, d) { // does this taxiway tile lead onto a stand that way?
-    const nx = x + DIR[d][0], ny = y + DIR[d][1]; if (nx < 0 || ny < 0 || nx >= N || ny >= N) return false; const o = st.objects[st.occ[ny * N + nx]]; if (!o || !ITEMS[o.type] || ITEMS[o.type].cat !== 'stands') return false; return o.rot === d && (standEntry(o) === y * N + x || isEven(o) && tailTiles(o, N).includes(y * N + x));
+    const nx = x + DIR[d][0], ny = y + DIR[d][1]; if (nx < 0 || ny < 0 || nx >= N || ny >= N) return false; const o = st.objects[st.occ[ny * N + nx]]; if (!o || !ITEMS[o.type] || !ITEMS[o.type].size) return false; return o.rot === d && (standEntry(o) === y * N + x || isEven(o) && tailTiles(o, N).includes(y * N + x));
   }
   // Grass squeezed in between concrete and a road or taxiway that runs past at 45 degrees: nobody would leave a triangle of lawn there
   nooks(st, gr) {
@@ -219,7 +221,7 @@ export class Renderer {
       const r = (w + h) * 48 * .62 + 40; this.glow(P, x, y, 0, r, WARM, green ? .22 : .46, 2, r * .5); }
   }
   // the two colours of a building: what the player chose, else what it came in
-  tins(o) { const m = this.atlas.meta[o.type], T = m && m.paint, c = o.c || ['', '']; return T ? [this.col(c[0] || T[0]), this.col(c[1] || T[1])] : [null, null]; }
+  tins(o) { const m = this.atlas.meta[o.type], T = m && m.paint, own = this.own, c = o.c || (own && ITEMS[o.type] && ITEMS[o.type].kind === 'base' ? [own.c1, own.c2] : ['', '']); return T ? [this.col(c[0] || T[0]), this.col(c[1] || T[1])] : [null, null]; }
   // the piece of building in the corner between a straight wing and one at an angle, in the colours of the wing it goes with
   addLink(st, L, S, sh, tint = 0) { const o = [L.a, L.b].map(i => st.objects[i]).find(o => o && (L.m === 'link' ? o.type === 'concourse' : /_s$/.test(o.type))), n = L.m + '_r' + L.k, [t1, t2] = this.tins({ type: L.m, c: o && o.c }); this.put(S, n, L.x, L.y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', L.x, L.y, 0); if (L.s) { const k = L.s.m + '_r' + L.s.r, [a, b] = this.tins({ type: L.s.m, c: o && o.c }); this.put(S, k, L.s.x, L.s.y, 0, a, b, tint ? 0 : 4, tint); if (sh) this.put(sh, k + '~s', L.s.x, L.s.y, 0); } }
   addObject(st, o, g = this.ground, S = this.stat, sh = this.gshadow, tint = 0) {
@@ -229,7 +231,7 @@ export class Renderer {
     if (o.type === 'letters') { const C = o.c && o.c[0] || '#f3f0e6'; for (const [n, x, y] of this.paver.letters(o, st.icao, C)) this.put(g || this.ghostG, n, x, y, 0, null, null, 1, 0); if (!g && this.paver.dirty.length) this.paver.sync(this); return; }
     if (it.cat === 'stands') { this.put(g, spot(o), o.x, o.y, 0, null, null, 1, 0); return; }
     if (g) for (let j = 0; j < o.h; j++) for (let i = 0; i < o.w; i++) if (!it.lane || (o.rot & 1 ? i : j) !== 1) this.put(g, it.green ? 'g_grass_' + (i + j) % 8 : 'g_base', o.x + i, o.y + j, 0, null, null, it.green ? 0 : 1, 0); const [t1, t2] = this.tins(o);
-    this.put(S, o.type + '_r' + r, o.x, o.y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, o.type + '_r' + r + '~s', o.x, o.y, 0);
+    this.put(S, facing(o, r), o.x, o.y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, facing(o, r) + '~s', o.x, o.y, 0);
   }
   // the ground under something turned 45 degrees: a stand's own paint, or paving that reaches out to the road in front of a terminal
   turnedGround(o, g, under) {
@@ -296,7 +298,7 @@ export class Renderer {
   pick(st, cx, cy) {
     const [a, b] = this.toArt(cx, cy); let best = null, bd = -1;
     for (const id in st.objects) {
-      const o = st.objects[id], s = this.atlas.sprites[o.type + '_r' + (o.rot || 0)], [ex, ey] = isDiag(o) ? centreOf(o) : [o.x, o.y], [mx, my] = centreOf(o), fr = 2 * (mx + my); if (!s || !this.tex[s.page] || fr <= bd) continue;
+      const o = st.objects[id], s = this.atlas.sprites[facing(o)], [ex, ey] = isDiag(o) ? centreOf(o) : [o.x, o.y], [mx, my] = centreOf(o), fr = 2 * (mx + my); if (!s || !this.tex[s.page] || fr <= bd) continue;
       const px = Math.floor(a - (ex - ey) * 48 + s.ox), py = Math.floor(b - (ex + ey) * 24 + s.oy); if (px < 0 || py < 0 || px >= s.w || py >= s.h) continue;
       const d = this.atlas.read(s.page, s.x + px, s.y + py, 1, 1); if (!d || d[0] < 2) continue; best = o; bd = fr;
     }
@@ -337,7 +339,7 @@ export class Renderer {
 
   frame(game, dt) {
     if (!this.ok || !game) return; const gl = this.gl, st = game.state; this.time += dt; this.simT = game.x.sim; this.resize();
-    this.orders = game.x.orders; if (st.mapRev !== this.rev || this.revOf !== game || this.tint !== (st.paintRev || 0) + st.icao) { this.tint = (st.paintRev || 0) + st.icao; this.rebuild(st, game); this.revOf = game; }
+    this.orders = game.x.orders; const tint = (st.paintRev || 0) + st.icao + (st.own ? st.own.c1 + st.own.c2 : ''); if (st.mapRev !== this.rev || this.revOf !== game || this.tint !== tint) { this.tint = tint; this.own = st.own; this.rebuild(st, game); this.revOf = game; }
     const amb = this.light(st), s = this.cam.s, v = this.view, budget = (this.touch ? 2.1e6 : 5.5e6) * this.q, r = s >= 1 ? 1 : Math.min(1, Math.sqrt(budget / (v.w * v.h))), K = s >= 1 ? 1 : s * r, direct = K === s, sc = s / K, up = K >= 1;
     // K = scene pixels per art pixel. The scene is drawn small and enlarged with crisp edges whenever that is cheaper.
     const size = x => direct ? x + (x & 1) : Math.ceil((Math.ceil(x / sc) + 3) / 16) * 16; this.target(size(v.w), size(v.h)); const W = this.fw, Hh = this.fh; this.K = K;
@@ -433,11 +435,12 @@ export class Renderer {
     const add = (x0, y0, x1, y1) => { const l = Math.max(0, (x0 - cx) * k + w / 2 - 4), r = Math.min(w, (x1 - cx) * k + w / 2 + 4), t = Math.max(0, h / 2 - (y1 - cy) * k - 4), u = Math.min(h, h / 2 - (y0 - cy) * k + 4); if (r <= l || u <= t) return; if (n < 96) { R[n * 4] = Math.floor(l); R[n * 4 + 1] = Math.floor(t); R[n * 4 + 2] = Math.ceil(r); R[n * 4 + 3] = Math.ceil(u); } n++; };
     const S = this.dshadow; for (let i = 0; i < S.n; i++) { const o = i * 11, q = i * 22, x = S.f[o] - S.i16[q + 14], y = S.f[o + 1] - S.i16[q + 15]; add(x, y, x + S.u16[q + 12], y + S.u16[q + 13]); }
     if (this.night > .08) { const P = this.poolD; for (let i = 0; i < P.n; i++) { const o = i * 8, x = (P.f[o] - P.f[o + 1]) * 48, y = (P.f[o] + P.f[o + 1]) * 24, r = P.f[o + 3], s = P.f[o + 4]; add(x - r, y - s, x + r, y + s); } }
-    const L = this.shL || (this.shL = []); L.length = 0; for (const a of st.aircraft) { if (a.visible === false || a.x === undefined || a.z > 14) continue; const m = this.shm[a.type]; if (!m || !this.ready(a.type) || a.x < -2 || a.y < -2 || a.x - SUNX * a.z > N + 2 || a.y > N + 2) continue; const x = a.x - SUNX * a.z, y = a.y - SUNY * a.z, r = AIRCRAFT[a.type].len / 36 * 1.25 + .4, X = (x - y) * 48, Y = (x + y) * 24, was = n; add(X - r * 68, Y - r * 34, X + r * 68, Y + r * 34); if (n > was) L.push(a, m); }
+    const L = this.shL || (this.shL = []); L.length = 0; for (const a of st.aircraft) { if (a.visible === false || a.x === undefined || a.z > 14 || a.inH || this.indoors(st, a)) continue; const m = this.shm[a.type]; if (!m || !this.ready(a.type) || a.x < -2 || a.y < -2 || a.x - SUNX * a.z > N + 2 || a.y > N + 2) continue; const x = a.x - SUNX * a.z, y = a.y - SUNY * a.z, r = AIRCRAFT[a.type].len / 36 * 1.25 + .4, X = (x - y) * 48, Y = (x + y) * 24, was = n; add(X - r * 68, Y - r * 34, X + r * 68, Y + r * 34); if (n > was) L.push(a, m); }
     this.mv = n; if (!n) return; if (n > 96) { n = 1; R[0] = R[1] = 0; R[2] = w; R[3] = h; }
     this.lightInto(a, w, h, cx, cy, K, false, com => { if (!L.length) return; const M = this.P.shm; com(M); gl.uniform2f(M.u.uSun, SUNX, SUNY); for (let i = 0; i < L.length; i += 2) { const a = L[i], m = L[i + 1]; gl.uniform4f(M.u.uAt, a.x, a.y, a.z, 0); gl.uniform2f(M.u.uHd, Math.cos(a.hdg), Math.sin(a.hdg)); gl.uniform2f(M.u.uPt, Math.cos(this.att(a)), Math.sin(this.att(a))); gl.bindVertexArray(m.v); gl.drawArrays(gl.TRIANGLES, 0, m.n); } });
     const p = this.P.softq; gl.bindFramebuffer(gl.FRAMEBUFFER, b.f); gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.useProgram(p.p); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, a.t); gl.uniform1i(p.u.uSrc, 7); gl.uniform2f(p.u.uPx, 1 / w, 1 / h); gl.uniform2f(p.u.uO, 0, 0); gl.uniform4fv(p.u.uR, R.subarray(0, n * 4)); gl.bindVertexArray(this.emptyVAO); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
   }
+  indoors(st, a) { if (a.z > .1 || !st.own) return false; const x = Math.floor(a.x), y = Math.floor(a.y), o = x >= 0 && y >= 0 && x < N && y < N && st.objects[st.occ[y * N + x]]; return !!o && o.size && ITEMS[o.type].kind === 'base'; }
   polys(st) {
     const o = this.poly, O = this.overlay; o.n = 0; o.dirty = true;
     if (O.land) for (let p = 0; p < 25; p++) { const px = p % 5, py = p / 5 | 0, x = BORDER + px * PARCEL, y = BORDER + py * PARCEL; if (st.owned[p]) this.quad(o, x + .1, y + .1, x + PARCEL - .1, y + PARCEL - .1, [.3, .9, .5, .10]); else this.quad(o, x + .1, y + .1, x + PARCEL - .1, y + PARCEL - .1, O.land === p + 1 ? [1, .85, .2, .42] : [1, .95, .7, .14]); }
@@ -446,6 +449,13 @@ export class Renderer {
     for (let py = 0; py < 5; py++) for (let px = 0; px < 5; px++) if (own(px, py)) { const x = BORDER + px * PARCEL, y = BORDER + py * PARCEL; for (let k = 0; k < PARCEL; k++) { if (!own(px - 1, py)) this.quad(o, x - t, y + k + .1, x + t, y + k + .6, c); if (!own(px + 1, py)) this.quad(o, x + PARCEL - t, y + k + .1, x + PARCEL + t, y + k + .6, c); if (!own(px, py - 1)) this.quad(o, x + k + .1, y - t, x + k + .6, y + t, c); if (!own(px, py + 1)) this.quad(o, x + k + .1, y + PARCEL - t, x + k + .6, y + PARCEL + t, c); } }
     for (const q of O.tiles) this.quad(o, q.x + .03, q.y + .03, q.x + .97, q.y + .97, q.c || (q.ok ? [.35, 1, .5, .42] : [1, .22, .16, .55]));
     if (this.orders && this.orders.length) { const k = .26 + .12 * Math.sin(this.time * 3); for (const w of this.orders) for (const t of w.tiles) { const x = t % N, y = (t / N) | 0; this.quad(o, x + .03, y + .03, x + .97, y + .97, w.item === 'demolish' || w.item === 'move' ? [1, .62, .1, k] : [.3, .75, 1, k]); } } // coming down, and planned
+    { // closed by the player: a cross on the runway, a tint on stands and taxiway
+      const cross = (x, y, r, w, c) => { this.quad(o, x - r, y - w, x + r, y + w, c); this.quad(o, x - w, y - r, x + w, y - w, c); this.quad(o, x - w, y + w, x + w, y + r, c); }; // along the map's own axes, so that it is an X on the screen
+      for (const id in st.objects) { const q = st.objects[id]; if (q.closed && q.type === 'runway') for (const p of q.len > 20 ? [2.2, q.len / 2, q.len - 2.2] : [2.2, q.len - 2.2]) { const [x, y] = rwPoint(q, p); cross(x, y, 1.25, .17, [1, .82, .12, .95]); } else if (q.shut) { const [x, y] = centreOf(q); cross(x, y, Math.min(q.w, q.h) * .36, .09, [1, .82, .12, .9]); } }
+      for (const t of st.shutT || []) { const x = t % N, y = (t / N) | 0; this.quad(o, x + .06, y + .06, x + .94, y + .94, [1, .5, .08, .34]); }
+    }
+    if (O.way) { const P = O.way.p; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy) || 1, nx = -dy / n * .075, ny = dx / n * .075, c = i <= O.way.free ? [.45, 1, .55, .9] : [1, .72, .2, .85]; if (i > O.way.free && i % 2) continue; for (const [x, y] of [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] + nx, a[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]]) this.pv(o, x, y, 0, c); } }
+    if (O.block && O.block.visible && !O.block.gone && O.block.z < 1) { const B = O.block, R = AIRCRAFT[B.type].len / 36 + .25, k = 30; for (let i = 0; i < k; i++) { const a = i / k * TAU, b = (i + 1) / k * TAU, p = (q, r) => [B.x + Math.cos(q) * r, B.y + Math.sin(q) * r], c = [1, .28, .2, .9]; for (const z of [p(a, R), p(b, R), p(b, R + .11), p(a, R), p(b, R + .11), p(a, R + .11)]) this.pv(o, z[0], z[1], 0, c); } }
     for (const q of O.shapes || []) { const p = q.p, c = q.ok ? [.35, 1, .5, .42] : [1, .22, .16, .5]; for (const k of [0, 1, 2, 0, 2, 3]) this.pv(o, p[k][0], p[k][1], 0, c); }
     for (const l of O.lines) { const dx = l[2] - l[0], dy = l[3] - l[1], n = Math.hypot(dx, dy) || 1, nx = -dy / n * .07, ny = dx / n * .07, cc = l[4]; this.pv(o, l[0] + nx, l[1] + ny, 0, cc); this.pv(o, l[2] + nx, l[3] + ny, 0, cc); this.pv(o, l[2] - nx, l[3] - ny, 0, cc); this.pv(o, l[0] + nx, l[1] + ny, 0, cc); this.pv(o, l[2] - nx, l[3] - ny, 0, cc); this.pv(o, l[0] - nx, l[1] - ny, 0, cc); }
     if (O.sel) { const { x, y, r } = O.sel, k = 28, w = .09, ph = this.time * .6; for (let i = 0; i < k; i += 2) { const a = i / k * TAU + ph, b = (i + 1) / k * TAU + ph, p = (q, e) => [x + Math.cos(q) * (r + e), y + Math.sin(q) * (r + e)], A = p(a, 0), B = p(b, 0), C = p(b, w), D = p(a, w), cc = [1, .95, .5, .95]; for (const z of [A, B, C, A, C, D]) this.pv(o, z[0], z[1], 0, cc); } }

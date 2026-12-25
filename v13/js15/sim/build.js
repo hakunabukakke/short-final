@@ -65,6 +65,7 @@ export function refresh(g) {
   g._byKind = K; g._graph = null; g._q4 = takeQuarters(st); g._wall = new Set(); for (const o of K.any || []) if (isDiag(o)) for (const [x, y] of quartersD(o)) if (inMap(x, y) && occ[idx(x, y)] !== o.id) g._wall.add(idx(x, y));
   // Roads joined to the highway
   const RL = graphOf(g).roads;
+  if (st.shutT) { st.shutT = st.shutT.filter(t => ground[t] === G.TAXI); if (!st.shutT.length) st.shutT = undefined; } if (!g.x.orders || !g.x.orders.length) g._rsv = rsv(g);
   const seen = roadsIn(ground, RL);
   const joined = l => l.some(t => seen[t]), any = l => l.some(t => isRoad(ground[t]));
   for (const id in objects) {
@@ -113,7 +114,7 @@ function codeStands(g) {
   const terms = g._byKind.term || []; let letters = g.x.letters || (g.x.letters = {}), used = new Set(g._stands.map(s => s.code).filter(Boolean));
   for (const s of g._stands) {
     if (s.code) continue; let L = 'R', bd = 1e9; for (const t of terms) { const d = Math.abs(t.x + t.w / 2 - s.x - s.w / 2) + Math.abs(t.y + t.h / 2 - s.y - s.h / 2); if (d < bd) { bd = d; if (letters[t.id] === undefined) letters[t.id] = Object.keys(letters).length; L = 'ABCDEFGHJKLMNPQSTUVWXYZ'[letters[t.id] % 23]; } }
-    if (s.kind === 'cargo') L = 'F'; else if (s.kind === 'ga') L = 'P'; let n = 1; while (used.has(L + n)) n++; s.code = L + n; used.add(s.code);
+    if (s.kind === 'cargo') L = 'F'; else if (s.kind === 'ga') L = 'P'; else if (s.kind === 'base') L = 'H'; let n = 1; while (used.has(L + n)) n++; s.code = L + n; used.add(s.code);
   }
 }
 
@@ -131,7 +132,7 @@ export function canPlace(g, item, x, y, rot, x2, y2, free) {
   const st = g.state, I = Object.prototype.hasOwnProperty.call(ITEMS, item) ? ITEMS[item] : null; if (!I) return no('Unknown item'); x = int(x); y = int(y); if (x !== x || y !== y || !inMap(x, y)) return no('Off the map'); x2 = x2 === undefined || x2 === null ? x : int(x2); y2 = y2 === undefined || y2 === null ? y : int(y2); if (x2 !== x2 || y2 !== y2) return no('Off the map');
   x2 = clamp(x2, 0, N - 1); y2 = clamp(y2, 0, N - 1); rot = normRot(I, rot); let r;
   if (I.tool === 'line') r = planLine(st, item, x, y, x2, y2, free, rot); else if (I.tool === 'runway') r = planRunway(g, x, y, x2, y2, free); else if (I.tool === 'rect') r = planRect(st, item, x, y, x2, y2, free); else r = rot > 3 ? planTurned(g, item, I, x, y, rot, free) : planPlace(g, item, I, x, y, rot, free);
-  r.item = item; r.rot = rot; if (free) return r; if (I.lvl > st.level) { r.ok = false; r.busy = false; r.reason = 'Opens at level ' + I.lvl + ': ' + LEVELS[I.lvl].name; r.locked = true; } else if ((r.ok || r.busy) && st.cash < r.cost) { r.ok = false; r.busy = false; r.reason = st.cash < 0 ? 'No building while you are out of cash' : 'Not enough cash: this costs ' + money(r.cost); r.poor = true; } return r;
+  r.item = item; r.rot = rot; if (free) return r; if (I.lvl > st.level) { r.ok = false; r.busy = false; r.reason = 'Opens at class ' + I.lvl + ': ' + LEVELS[I.lvl].name; r.locked = true; } else if ((r.ok || r.busy) && st.cash < r.cost) { r.ok = false; r.busy = false; r.reason = st.cash < 0 ? 'No building while you are out of cash' : 'Not enough cash: this costs ' + money(r.cost); r.poor = true; } return r;
 }
 function sum(tiles) { const b = tiles.find(t => !t.ok); return b ? b.why : null; }
 const strip = tiles => tiles.map(t => ({ x: t.x, y: t.y, ok: t.ok }));
@@ -300,7 +301,7 @@ export function later(g, r, item, x, y, rot, x2, y2, id) {
   const q = ghost(g, () => item === 'move' ? canMove(g, id, x, y, rot) : canPlace(g, item, x, y, rot, x2, y2)); if (!q.ok && !q.busy) return r.ok ? { ...r, ok: false, reason: q.reason } : r; if (r.busy && !q.ok) return r;
   return { ...q, ok: false, busy: true, queue: true, reason: 'After the crews have cleared the way' };
 }
-const nameOf = o => o.type === 'runway' ? 'runway ' + o.names.join('/') : o.code ? 'stand ' + o.code : ITEMS[o.type].name.toLowerCase();
+const nameOf = o => o.type === 'runway' ? 'runway ' + o.names.join('/') : o.code ? (o.kind === 'base' ? 'hangar ' : 'stand ') + o.code : ITEMS[o.type].name.toLowerCase();
 export function order(g, item, x, y, rot, x2, y2, id) {
   const st = g.state, L = g.x.orders || (g.x.orders = []), o = { item, x: int(x), y: int(y), x2: int(x2 ?? x), y2: int(y2 ?? y), rot: rot || 0, id: id || 0, n: stamp(g), at: st.time, play: g.x.play, ids: [], tiles: [] };
   if (L.length >= MAXJOBS) return { ok: false, reason: 'The crews have ' + MAXJOBS + ' jobs waiting already' };
@@ -322,8 +323,8 @@ export function cancelOrder(g, n) {
 }
 export function cancelAll(g) { const n = (g.x.orders || []).length; if (!n) return { ok: false, reason: 'Nothing is waiting' }; g.x.orders = []; holdFor(g); return { ok: true, count: n }; }
 function holdFor(g, fresh) { // what the tower keeps clear
-  const st = g.state, L = g.x.orders || []; g._rsv = null; if (g.x.mig) return; if (!L.length) { g.x.ordMax = 0; if (g.x.reserve && g.x.reserve.orders) g.x.reserve = null; return; } const R = { rws: [], stands: [], tiles: [], until: st.time + 60, name: '', orders: true };
-  for (const o of L) { if (HOLDS.has(o.item)) for (const i of o.ids) { const q = st.objects[i]; if (!q) continue; if (q.type === 'runway') R.rws.push(i); else if (q.size) R.stands.push(i); } if (o.item === 'demolish' ? o.line : o.item === 'runway' && !(o.cost > st.cash)) for (const t of o.item === 'demolish' ? o.line : o.tiles) if (st.ground[t] === G.TAXI) R.tiles.push(t); } g.x.reserve = R; g._rsv = R.tiles.length ? new Set(R.tiles) : null;
+  const st = g.state, L = g.x.orders || []; g._rsv = rsv(g); if (g.x.mig) return; if (!L.length) { g.x.ordMax = 0; if (g.x.reserve && g.x.reserve.orders) g.x.reserve = null; return; } const R = { rws: [], stands: [], tiles: [], until: st.time + 60, name: '', orders: true };
+  for (const o of L) { if (HOLDS.has(o.item)) for (const i of o.ids) { const q = st.objects[i]; if (!q) continue; if (q.type === 'runway') R.rws.push(i); else if (q.size) R.stands.push(i); } if (o.item === 'demolish' ? o.line : o.item === 'runway' && !(o.cost > st.cash)) for (const t of o.item === 'demolish' ? o.line : o.tiles) if (st.ground[t] === G.TAXI) R.tiles.push(t); } g.x.reserve = R; g._rsv = rsv(g, R.tiles);
   if (!fresh) return; const way = { rws: R.rws, stands: [], tiles: R.tiles }; for (const a of st.aircraft) if (a.phase === 'pushback' && a.stage === 0 && touches(way, a)) unclear(g, a); // not moving yet: it looks for another way, and takes this one after all when there is none
   if (g.x.plough && g.x.plough.st === 0 && R.rws.includes(g.x.plough.rw)) { for (const id of g.x.plough.ids) sendHome(g, id); g.x.plough = null; }
 }
@@ -358,6 +359,7 @@ export function orderTick(g) {
 }
 export function jobs(g) { return (g.x.orders || []).map(o => ({ n: o.n, name: o.name, item: o.item, cost: o.cost || 0, why: o.why || null, x: o.tiles.length ? o.tiles[o.tiles.length >> 1] % N + .5 : o.x, y: o.tiles.length ? Math.floor(o.tiles[o.tiles.length >> 1] / N) + .5 : o.y })); }
 export function clearReserve(g) { const had = !!g.x.reserve; g.x.reserve = null; return { ok: true, had }; }
+const rsv = (g, l = []) => { const T = (g.state.shutT || []).concat(l); return T.length ? new Set(T) : null; }; // taxiway to keep off: closed by the player, or coming down
 export const touches = (R, a) => (a.runway && R.rws.includes(a.runway)) || (a.stand && R.stands.includes(a.stand)) || [a.zones, a.nx && a.nx.zones].some(l => l && l.some(z => R.rws.includes(z.r))) || (R.tiles.length > 0 && [a.claims, a.nx && a.nx.claims].some(l => l && l.some(c => R.tiles.includes(c.t))));
 
 // ---- in use? -----------------------------------------------------------------------------------
@@ -374,7 +376,7 @@ export function canMove(g, id, x, y, rot) {
   const st = g.state, o = st.objects[id], I = o && ITEMS[o.type]; if (!o || !I || I.tool !== 'place') return no(o ? 'Runways cannot be moved' : 'It is no longer there'); x = int(x); y = int(y); if (x !== x || y !== y || !inMap(x, y)) return no('Off the map'); rot = normRot(I, rot);
   const own = tilesOf(o).map(([a, b]) => idx(a, b)), was = own.map(t => st.ground[t]); for (const t of own) { st.ground[t] = G.GRASS; st.occ[t] = 0; } const back = takenOf(st), m = takeQuarters(st, o.id); for (const L of g._links || []) if (L.a !== o.id && L.b !== o.id) for (const [t, q] of L.q) m.set(t, (m.get(t) || 0) | q); MV = o.id; let r; try { r = rot > 3 ? planTurned(g, o.type, I, x, y, rot, false) : planPlace(g, o.type, I, x, y, rot, false); } finally { MV = 0; TAKEN.set(st, back); own.forEach((t, i) => { st.ground[t] = was[i]; st.occ[t] = o.id; }); }
   r.item = o.type; r.rot = rot; r.cost = r.cost - I.cost + moveCost(o.type); r.moving = o.id; const u = objBusy(g, o);
-  if (u) { r.busy = r.ok && st.cash >= r.cost; r.ok = false; r.reason = (o.code ? 'Stand ' + o.code : I.name) + ': ' + u; } else if (r.ok && r.x === o.x && r.y === o.y && rot === (o.rot || 0) && (rot < 4 || r.da === o.da && r.db === o.db)) { r.ok = false; r.reason = 'Drag it to its new place'; r.same = true; } else if (r.ok && st.cash < r.cost) { r.ok = false; r.poor = true; r.reason = 'Not enough cash: moving it costs ' + money(r.cost); } return r;
+  if (u) { r.busy = r.ok && st.cash >= r.cost; r.ok = false; r.reason = (o.code ? (o.kind === 'base' ? 'Hangar ' : 'Stand ') + o.code : I.name) + ': ' + u; } else if (r.ok && r.x === o.x && r.y === o.y && rot === (o.rot || 0) && (rot < 4 || r.da === o.da && r.db === o.db)) { r.ok = false; r.reason = 'Drag it to its new place'; r.same = true; } else if (r.ok && st.cash < r.cost) { r.ok = false; r.poor = true; r.reason = 'Not enough cash: moving it costs ' + money(r.cost); } return r;
 }
 export function move(g, id, x, y, rot) {
   const r = canMove(g, id, x, y, rot), st = g.state; if (!r.ok) return pub(r); const o = st.objects[id], I = ITEMS[o.type], from = tilesOf(o).map(([a, b]) => idx(a, b)), all = [...new Set([...from, ...r.put, ...(r.clr || [])])], spot = p => ({ x: p.x, y: p.y, w: p.w, h: p.h, rot: p.rot, da: p.da, db: p.db, dA: p.dA, dB: p.dB });
@@ -385,7 +387,7 @@ export function move(g, id, x, y, rot) {
 }
 // ---- paint -------------------------------------------------------------------------------------
 const NOPAINT = new Set(['parking', 'parkade', 'station', 'park', 'guardian', 'fount', 'runway']);
-export const canPaint = o => { const I = ITEMS[o.type]; return !!I && I.tool === 'place' && !I.size && !NOPAINT.has(o.type); };
+export const canPaint = o => { const I = ITEMS[o.type]; return !!I && I.tool === 'place' && (!I.size || I.kind === 'base') && !NOPAINT.has(o.type); };
 // all: '' this one, 'type' every one like it, 'all' the whole airport and whatever is built later
 export function paint(g, id, c1, c2, all) {
   const st = g.state, o = st.objects[id]; if (!o || !canPaint(o)) return { ok: false, reason: 'This one keeps its colours' }; const ok = c => c === null || c === undefined || c === '' || /^#[0-9a-f]{6}$/i.test(c); if (!ok(c1) || !ok(c2)) return { ok: false, reason: 'No such paint' }; const c = c1 || c2 ? [c1 || '', c2 || ''] : null;
@@ -401,7 +403,7 @@ function planDemo(g, x, y, x2, y2) {
   const seen = new Set(); let foreign = false, bad = null; const area = x !== x2 || y !== y2;
   for (let b = Math.min(y, y2); b <= Math.max(y, y2); b++) for (let a = Math.min(x, x2); a <= Math.max(x, x2); a++) {
     const t = idx(a, b), v = st.ground[t], s = st.scen[t]; if (!ownedAt(st, a, b)) { if (st.occ[t] || v === G.ROAD || v === G.HIGHWAY || s) foreign = true; continue; }
-    if (st.occ[t]) { const o = st.objects[st.occ[t]]; if (seen.has(o.id)) continue; seen.add(o.id); const u = objBusy(g, o); if (u && !bad) bad = (o.type === 'runway' ? 'Runway' : o.code ? 'Stand ' + o.code : ITEMS[o.type].name) + ': ' + u; out.objs.push(o); out.refund += Math.round((o.paid || 0) * .4); for (const [p, q] of tilesOf(o)) out.tiles.push({ x: p, y: q, ok: !u }); }
+    if (st.occ[t]) { const o = st.objects[st.occ[t]]; if (seen.has(o.id)) continue; seen.add(o.id); const u = objBusy(g, o); if (u && !bad) bad = (o.type === 'runway' ? 'Runway' : o.code ? (o.kind === 'base' ? 'Hangar ' : 'Stand ') + o.code : ITEMS[o.type].name) + ': ' + u; out.objs.push(o); out.refund += Math.round((o.paid || 0) * .4); for (const [p, q] of tilesOf(o)) out.tiles.push({ x: p, y: q, ok: !u }); }
     else if (v === G.TAXI || v === G.ROAD || v === G.APRON) { const u = v === G.TAXI ? tileBusy(g, t) : null; if (u && !bad) bad = u + ' is cleared along this taxiway'; out.line.push(t); out.refund += Math.round((v === G.TAXI ? ITEMS.taxi.cost : v === G.ROAD ? ITEMS.road.cost : ITEMS.apron.cost) * .25); out.tiles.push({ x: a, y: b, ok: !u }); }
     else if (!s && v === G.GRASS && st.look[t]) { out.line.push(t); out.tiles.push({ x: a, y: b, ok: true }); }
     else if (s && v !== G.WATER) { out.line.push(t); out.cost += clearCost(s); out.tiles.push({ x: a, y: b, ok: true }); }
@@ -482,11 +484,11 @@ export function undo(g) {
 // ---- upgrades and land -------------------------------------------------------------------------
 export function useRunway(g, id, use) { const o = g.state.objects[id]; if (!o || o.type !== 'runway' || !['', 'mix', 'arr', 'dep'].includes(use)) return { ok: false, reason: 'No such runway' }; o.use = use; return { ok: true }; }
 export function upgradeRunway(g, id, key) {
-  const st = g.state, o = st.objects[id], R = Object.prototype.hasOwnProperty.call(RWY_UPGRADES, key) ? RWY_UPGRADES[key] : null; if (!o || o.type !== 'runway' || !R) return { ok: false, reason: 'No such runway' }; if (o[key]) return { ok: false, reason: 'Already fitted' }; if (R.lvl > st.level) return { ok: false, reason: 'Opens at level ' + R.lvl }; if (key === 'ils' && !o.lights) return { ok: false, reason: 'Fit the lighting first' }; if (st.cash < R.cost) return { ok: false, reason: 'Not enough cash: this costs ' + money(R.cost), cost: R.cost };
+  const st = g.state, o = st.objects[id], R = Object.prototype.hasOwnProperty.call(RWY_UPGRADES, key) ? RWY_UPGRADES[key] : null; if (!o || o.type !== 'runway' || !R) return { ok: false, reason: 'No such runway' }; if (o[key]) return { ok: false, reason: 'Already fitted' }; if (R.lvl > st.level) return { ok: false, reason: 'Opens at class ' + R.lvl }; if (key === 'ils' && !o.lights) return { ok: false, reason: 'Fit the lighting first' }; if (st.cash < R.cost) return { ok: false, reason: 'Not enough cash: this costs ' + money(R.cost), cost: R.cost };
   build$(g, R.cost); o[key] = true; o.paid += R.cost; st.mapRev++; g.emit({ type: 'build', item: key, x: o.x + o.w / 2, y: o.y + o.h / 2, id }); g.log('good', R.name + ' fitted to runway ' + o.names.join('/') + '.'); return { ok: true, cost: R.cost };
 }
 export function buyUpgrade(g, key) {
-  const st = g.state, U = Object.prototype.hasOwnProperty.call(UPGRADES, key) ? UPGRADES[key] : null; if (!U) return { ok: false, reason: 'Unknown upgrade' }; const l = st.upgrades[key] || 0; if (l >= U.max) return { ok: false, reason: 'Already at the top level' }; if (U.lvl > st.level) return { ok: false, reason: 'Opens at level ' + U.lvl }; const cost = U.cost[l]; if (st.cash < cost) return { ok: false, reason: 'Not enough cash: this costs ' + money(cost), cost };
+  const st = g.state, U = Object.prototype.hasOwnProperty.call(UPGRADES, key) ? UPGRADES[key] : null; if (!U) return { ok: false, reason: 'Unknown upgrade' }; const l = st.upgrades[key] || 0; if (l >= U.max) return { ok: false, reason: 'Already at the top level' }; if (U.lvl > st.level) return { ok: false, reason: 'Opens at class ' + U.lvl }; const cost = U.cost[l]; if (st.cash < cost) return { ok: false, reason: 'Not enough cash: this costs ' + money(cost), cost };
   build$(g, cost); st.upgrades[key] = l + 1; refresh(g); g.log('good', U.name + ' is now level ' + (l + 1) + '.'); return { ok: true, cost, level: l + 1 };
 }
 export function parcelPrice(g, px, py) { const n = g.state.owned.reduce((a, b) => a + b, 0) - 6, d = Math.max(0, Math.abs(px - 2) - 1) + Math.max(0, Math.abs(py - 2.5) - .5); return Math.round(140000 * (1 + .35 * d) * Math.pow(1.24, Math.max(0, n)) / 5000) * 5000; }

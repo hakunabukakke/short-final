@@ -3,11 +3,12 @@ import { LEVELS, UPGRADES, RWY_UPGRADES } from '../config.js';
 import { h, set, cls, show, sty, keyed, btn, askBtn, slider, toggle, bar, tabs, money, moneyS, num, plural, clamp, clock } from './dom.js';
 import { icon, setIcon } from './icons.js';
 import { lineChart } from './charts.js';
-import { activeRunways } from './panels_ops.js';
+import { activeRunways, kv } from './panels_ops.js';
+import { offerSlow, visitSlow, PAXOFF } from '../sim/flights.js';
 import * as ECO from '../sim/economy.js';
 
 const IN = '#2867b0', OUT = '#c8601a';
-const LABEL = { landing: 'Landing and turn fees', tickets: 'Tickets, own airline', pax: 'Passenger fees', passengers: 'Passenger fees', contract: 'Contract fees', contracts: 'Contract fees', turn: 'Contract fees', turns: 'Contract fees', fuel: 'Fuel', fuelSales: 'Fuel sales', fuelBuy: 'Fuel bought', retail: 'Shops and food', parking: 'Aircraft parking', carpark: 'Car park', stand: 'Stand fees', cargo: 'Freight handling', hotel: 'Hotel', handling: 'Private terminal', deicing: 'De-icing', snow: 'Snow clearing', hangar: 'Maintenance work', maint: 'Maintenance', maintenance: 'Maintenance', own: 'Own airline', airline: 'Own airline, running costs', upkeep: 'Upkeep', staff: 'Staff', build: 'Construction', construction: 'Construction', interest: 'Loan interest', land: 'Land', grant: 'Grants', grants: 'Grants', other: 'Other', upgrades: 'Upgrades', planes: 'Aircraft', plane: 'Aircraft', penalty: 'Penalties', penalties: 'Penalties', refund: 'Refunds', demolish: 'Demolition', emergency: 'Emergencies', visitors: 'Rare visitors', special: 'Rare visitors' };
+const LABEL = { landing: 'Landing and turn fees', tickets: 'Tickets, own airline', pax: 'Passenger fees', passengers: 'Passenger fees', contract: 'Contract fees', contracts: 'Contract fees', turn: 'Contract fees', turns: 'Contract fees', fuel: 'Fuel', fuelSales: 'Fuel sales', fuelBuy: 'Fuel bought', retail: 'Shops and food', parking: 'Aircraft parking', carpark: 'Car park', stand: 'Stand fees', cargo: 'Freight handling', hotel: 'Hotel', handling: 'Private terminal', deicing: 'De-icing', snow: 'Snow clearing', hangar: 'Maintenance work', maint: 'Maintenance', maintenance: 'Maintenance', own: 'Own airline', airline: 'Own airline, running costs', upkeep: 'Upkeep', staff: 'Staff', build: 'Construction', construction: 'Construction', interest: 'Loan interest', land: 'Land', grant: 'Grants', grants: 'Grants', other: 'Other', upgrades: 'Upgrades', planes: 'Aircraft', plane: 'Aircraft', penalty: 'Penalties', penalties: 'Penalties', refund: 'Refunds', demolish: 'Demolition', emergency: 'Emergencies', visitors: 'Rare visitors', based: 'Rent, based aircraft', overnight: 'Overnight on the ramp', special: 'Rare visitors' };
 export const lineName = k => LABEL[k] || k.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase());
 const sum = o => { if (typeof o === 'number') return o; let s = 0; for (const k in o || {}) s += +o[k] || 0; return s; };
 export function totals(d) {
@@ -70,7 +71,8 @@ function fees(ui) {
     const D = [['landing', 'Landing fees', 'Charged on every arrival. Contract fees move with it.'], ['pax', 'Passenger fees', 'Charged on every passenger, coming and going.'], ['parking', 'Aircraft parking', 'Charged by the minute on stand. Gates cost a third more.']], S = {};
     body.append(h('p', { class: 'lead', text: 'One is the going rate. Airlines and passengers notice anything above it.' }));
     for (const [k, n, d] of D) { S[k] = slider({ label: n, min: .5, max: 2, step: .05, value: (ui.game.state.fees || {})[k] || 1, fmt: v => v.toFixed(2) + ' x', change: v => ui.act('setFee', k, v) }); body.append(S[k], h('p', { class: 'mut under', text: d })); }
-    return () => { const f = ui.game.state.fees || {}; for (const k in S) S[k].set(f[k] == null ? 1 : f[k]); };
+    const fx = h('dl', { class: 'kv' }); body.append(h('h3', { class: 'sec', text: 'What it does' }), fx);
+    return () => { const f = ui.game.state.fees || {}; for (const k in S) S[k].set(f[k] == null ? 1 : f[k]); const o = 1 / offerSlow(f) - 1, v = 1 / visitSlow(f) - 1, q = -(f.pax - 1) * PAXOFF, g = -(f.landing + f.pax + f.parking - 3) * 1.4, pc = x => Math.abs(x) < .005 ? 'As usual' : Math.round(Math.abs(x) * 100) + '% ' + (x < 0 ? 'fewer' : 'more'); kv(fx, [['Airline offers', pc(o)], ['Private visitors', pc(v)], ['Seats filled', Math.abs(q) < .003 ? 'As usual' : Math.abs(q * 100).toFixed(0) + ' points ' + (q < 0 ? 'fewer' : 'more')], ['Goodwill, each flight', Math.abs(g) < .05 ? 'No change' : (g > 0 ? '+' : '\u2212') + Math.abs(g).toFixed(1)]]); };
   };
 }
 function bank(ui) {
@@ -86,13 +88,15 @@ function bank(ui) {
 }
 export function finance(body, ui) {
   const t = tabs([{ id: 'sum', label: 'Books', build: summary(ui) }, { id: 'fuel', label: 'Fuel', build: fuelDesk(ui) }, { id: 'fees', label: 'Fees', build: fees(ui) }, { id: 'bank', label: 'Bank', build: bank(ui) }]);
-  t.classList.add('steady'); body.append(t); return () => t.update();
+  if (ui.finTab) { t.select(ui.finTab); ui.finTab = null; } t.classList.add('steady'); body.append(t); return () => t.update();
 }
 
+// the most each part of the rating can give, and what brings it up
+const WHY = { 'On-time performance': [24, 'Late flights cost the most. More runway exits, free stands and ground crews.'], 'Airline relations': [8, 'Happy airlines. Open a contract to see what bothers them.'], 'Terminal space': [4, 'The terminal is crowded, or there is none that works.'], 'Gates with bridges': [4, 'Put more stands with the nose against a terminal or concourse.'], 'Shops and lounge': [9, 'Upgrades: shops, lounge and security lanes.'], Parking: [4, 'More car parks, joined to the highway.'], Grounds: [13, 'Trees, flowers, parks and statues, under Scenery.'], Services: [8, 'Fire station, winter crew, hotel, train station, lights and an ILS each add a little.'], 'Recent events': [5, 'Diversions, accidents and good landings. It fades in a day or two.'] };
 export function goals(body, ui) {
   const lv = h('h3', { class: 'lvl' }), bl = h('p', { class: 'mut' }), pr = h('div', { class: 'cards' }), gl = h('ul', { class: 'goals' }), al = h('div', { class: 'alist' });
   const ah = h('h3', { class: 'sec', text: 'Needs attention' }), gh = h('h3', { class: 'sec', text: 'To do' });
-  body.append(h('div', { class: 'lvlhead' }, icon('star', 52), h('div', {}, lv, bl)), pr, ah, al, gh, gl);
+  const rh = h('h3', { class: 'sec' }), rl = h('div', { class: 'why' }); body.append(h('div', { class: 'lvlhead' }, icon('star', 52), h('div', {}, lv, bl)), pr, ah, al, gh, gl, rh, rl);
   return () => {
     const s = ui.game.state, L = LEVELS[s.level], N = LEVELS[s.level + 1], T = (s.stats && s.stats.total) || {};
     set(lv, `Class ${s.level}: ${L ? L.name : ''}`); set(bl, N ? `Next: ${N.name}. ${N.blurb}` : 'Top of the ladder. The view is mostly concrete.');
@@ -100,8 +104,10 @@ export function goals(body, ui) {
     keyed(pr, rows, r => r[0], r => { const b = bar('prog'), v = h('span', { class: 'num' }); const n = h('div', { class: 'meters one' }, h('span', { text: r[0] }), b, v); n.b = b; n.v = v; return n; }, (n, r) => { n.b.set(r[1] / r[2]); cls(n.b, 'done', r[1] >= r[2]); set(n.v, num(r[1]) + ' / ' + num(r[2])); });
     const A = s.advice || []; show(ah, A.length); ui.fillAdvice(al, A);
     const G = (s.goals || []).filter(g => !/^(pax|flights|rating)$/.test(g.id)); show(gh, G.length);
-    keyed(gl, G, g => g.id, g => { const ic = icon('tick'), b = bar('prog'), v = h('span', { class: 'num' }), tx = h('span', { class: 'grow' }); const n = h('li', {}, h('span', { class: 'cb' }, ic), tx, v, b); Object.assign(n, { ic, b, v, tx }); return n; },
-      (n, g) => { set(n.tx, g.text); cls(n, 'done', g.done); const m = !g.done && g.target > 1; show(n.b, m); if (m) n.b.set(g.value / g.target); set(n.v, m ? num(Math.min(g.value, g.target)) + ' / ' + num(g.target) : ''); });
+    keyed(gl, G, g => g.id, g => { const ic = icon('tick'), b = bar('prog'), v = h('span', { class: 'num' }), tx = h('span', { class: 'grow' }); const n = h('li', { onclick: () => { if (!n.g.done) ui.goGoal(n.g); } }, h('span', { class: 'cb' }, ic), tx, v, b); Object.assign(n, { ic, b, v, tx }); return n; },
+      (n, g) => { n.g = g; set(n.tx, g.text); cls(n, 'done', g.done); const m = !g.done && g.target > 1; show(n.b, m); if (m) n.b.set(g.value / g.target); set(n.v, m ? num(Math.min(g.value, g.target)) + ' / ' + num(g.target) : g.done ? '' : 'Go'); });
+    { const R = ui.game.ratingParts(), to = Math.max(0, Math.min(100, R.reduce((a, p) => a + p[1], 0))), d = to - s.rating; set(rh, ui.game.x.closed ? 'Rating ' + Math.round(s.rating) + ', closed airports do not gain' : `Rating ${Math.round(s.rating)}, ` + (Math.abs(d) < 1 ? 'steady' : 'heading for ' + Math.round(to)));
+      keyed(rl, R.filter(p => p[0] !== 'Base').map(p => { const [m, t] = WHY[p[0]] || [5, '']; return { n: p[0], v: p[1], m, t: p[1] < m * .75 ? t : '' }; }).sort((a, b) => (b.m - b.v) - (a.m - a.v)), p => p.n, p => { const b = bar('prog'), v = h('span', { class: 'num' }), t = h('small', { class: 'mut' }), n = h('div', {}, h('div', { class: 'meters one' }, h('span', { text: p.n }), b, v), t); Object.assign(n, { b, v, t }); return n; }, (n, p) => { n.b.set(Math.max(0, p.v / p.m)); cls(n.b, 'low', p.v < p.m * .4); set(n.v, (p.v < 0 ? '\u2212' : '') + Math.abs(p.v).toFixed(p.m > 9 ? 0 : 1) + ' / ' + p.m); set(n.t, p.t); show(n.t, p.t); }); }
   };
 }
 

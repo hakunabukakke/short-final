@@ -16,18 +16,20 @@ export function menu(body, ui) {
 export function works(body, ui) {
   const st = h('h3', {}), sub = h('p', {}), sw = btn('', () => { const r = ui.act('setClosed', !ui.game.x.closed); if (r.ok) ui.toast(r.closed ? 'Closed. Everybody is on the way out' : 'Open again', 'good'); up(); }, { cls: 'primary' });
   const head = h('h3', { class: 'sec' }), list = h('div', { class: 'alist' }), none = h('p', { class: 'mut', text: 'Nothing is waiting. When something you build, move or demolish is in use, choose Add to queue. The crews do each part as soon as it is clear, and what goes in its place can be queued as well.' }), all = btn('Call everything off', () => { if (ui.act('cancelOrders').ok) ui.toast('All jobs called off', 'good'); up(); }, { cls: 'quiet' });
-  body.append(h('article', { class: 'card' }, h('div', { class: 'chead' }, h('div', { class: 'grow' }, st), sw), sub), head, none, list, h('div', { class: 'row end' }, all));
+  const ch = h('h3', { class: 'sec', text: 'Closed by you' }), cl = h('div', { class: 'alist' }), tip = h('p', { class: 'mut', text: 'To close only one runway, stand or stretch of taxiway, tap it on the map.' });
+  body.append(h('article', { class: 'card' }, h('div', { class: 'chead' }, h('div', { class: 'grow' }, st), sw), sub), tip, ch, cl, head, none, list, h('div', { class: 'row end' }, all));
   const up = () => {
-    const g = ui.game, C = g.x.closed, J = g.jobs(), n = g.state.aircraft.filter(a => a.visible).length, cost = J.reduce((s, j) => s + j.cost, 0); set(st, C ? 'Closed' : 'Open for traffic'); set(sw.lastChild, C ? 'Open airport' : 'Close airport');
+    const g = ui.game, C = g.x.closed, J = g.jobs(), n = g.state.aircraft.filter(a => a.visible && !a.inH).length, cost = J.reduce((s, j) => s + j.cost, 0); set(st, C ? 'Closed' : 'Open for traffic'); set(sw.lastChild, C ? 'Open airport' : 'Close airport');
     set(sub, !C ? 'Close it for a big renovation: nobody new comes in, whoever is here leaves, and then everything can go at once. Airlines take it well for a day.' : C.clear ? 'Everybody is gone. Build whatever you like, then open again.' : n + (n === 1 ? ' aircraft still has' : ' aircraft still have') + ' to leave.');
     set(head, J.length ? J.length + (J.length === 1 ? ' job' : ' jobs') + ' waiting' + (cost ? ', ' + moneyS(cost) : '') : 'Jobs'); show(none, !J.length); show(all, J.length > 1);
+    const Z = g.closedList(); show(ch, Z.length); show(cl, Z.length); show(tip, !Z.length && !C); keyed(cl, Z, z => z.id ? 'o' + z.id : 't' + z.t, z => { const t = h('b'), go = h('button', { type: 'button', class: 'adv grow', onclick: () => ui.jump({ id: 'shut', text: el.z.name + ' is closed', x: el.z.x, y: el.z.y }) }, icon('airfield', 26), h('span', { class: 'grow jobt' }, t)), el = h('div', { class: 'row job' }, go, btn('Open', () => { const q = el.z; ui.act(q.id ? 'setShut' : 'shutTaxi', q.id || q.t, false); ui.toast('Open again', 'good'); up(); })); el.t = t; return el; }, (el, z) => { el.z = z; set(el.t, z.name); });
     keyed(list, J, j => j.n, j => { const t = h('b'), w = h('small', { class: 'mut' }), go = h('button', { type: 'button', class: 'adv grow', onclick: () => ui.jump({ id: 'job', text: el.j.name + (el.j.why ? '. ' + el.j.why : ''), x: el.j.x, y: el.j.y }) }, icon(j.item === 'demolish' ? 'demolish' : 'confirm', 26), h('span', { class: 'grow jobt' }, t, w)), el = h('div', { class: 'row job' }, go, h('button', { type: 'button', class: 'btn', 'aria-label': 'Call it off', onclick: () => { ui.act('cancelOrder', el.j.n); up(); } }, icon('clear', 20))); el.t = t; el.w = w; return el; }, (el, j) => { el.j = j; set(el.t, j.name + (j.cost ? ', ' + moneyS(j.cost) : '')); set(el.w, j.why || 'Next'); });
   };
   up(); return up;
 }
 const HOW = [
   ['Move around', 'Drag to pan, pinch or scroll to zoom. Tap anything to inspect it. Tap an aircraft, then Follow, to ride along.'],
-  ['Build', 'Pick a category, pick an item, then tap or drag on the map. By touch, nothing is paid for until you press Build. With a mouse, a click or a finished drag builds at once. Undo refunds the last job in full for one minute.'],
+  ['Build', 'Pick a category, pick an item, then tap or drag on the map. By touch, nothing is paid for until you press Build. With a mouse, a click or a finished drag builds at once. Undo takes back the last thing you did for one minute, demolishing and land included.'],
   ['Move things', 'Tap a building or a stand and choose Move. It costs less than building it again. Taxiways and runways can run straight or on the diagonal.'],
   ['Renovate', 'Something in use? Choose Add to queue. The crews start on each part as soon as it is clear, and you can queue what goes there next. For a big job, close the airport under Offices, Construction.'],
   ['Make it work', 'A stand needs a taxiway to a runway. A terminal needs a road to the highway. Put a stand nose-in against a terminal and it becomes a gate.'],
@@ -35,7 +37,10 @@ const HOW = [
   ['Weather', 'Aircraft land into wind. Low cloud and fog need an instrument landing system. Night flights need runway lights.'],
   ['Seasons and snow', 'Each season lasts six days. Summer brings thunderstorms, autumn brings fog, winter brings snow. Snow builds up on the runways and braking gets worse until the runway closes. Send a plough from the Weather panel or the warning on the map. Winter operations gives you your own crews, free, and can do it for you. Without it a contractor comes, for a fee.'],
   ['Rare aircraft', 'Classics and oddities visit now and then. Meet the conditions under Specials in your airline and the owners will sell. Passengers pay extra to ride in them.'],
-  ['Private visitors', 'Light aircraft stop by if there is a light stand free. A private terminal turns every light and standard stand within eight tiles into a private ramp. Private aircraft head there first, pay a handling fee and two and a half times the parking.'],
+  ['Closing one thing', 'Tap a runway, a stand or a taxiway and choose Close. Nobody new is sent there, the rest of the airport carries on, and everything that is closed is listed under Offices, Construction.'],
+  ['Why am I waiting', 'Tap a waiting airplane. Its way is drawn on the ground, green as far as it may go, and whoever it waits for has a red ring.'],
+  ['A home for your airline', 'Each of your own aircraft can have a hangar, under Services. It is painted in your colours. The airplane taxies in when its day is over, comes out to a gate in the morning, wears less and leaves the gate free overnight. Tap the hangar to give it to another one.'],
+  ['Private visitors', 'Light aircraft stop by if there is a light stand free. A private terminal turns every light and standard stand within eight tiles into a private ramp. Private aircraft head there first, pay a handling fee and two and a half times the parking. With a private terminal, owners also rent private ramps to live here: they pay every night, fly out in the morning and come back in the evening.'],
   ['Keyboard', '1 to 6 categories, X demolish, R rotate, Z undo, Esc cancel, Space pause, F flights, C contracts, M finance.'],
 ];
 export function help(body) { for (const [t, d] of HOW) if (view.mode === 'desk' || t !== 'Keyboard') body.append(h('h3', { class: 'sec', text: t }), h('p', { text: d })); }
@@ -95,7 +100,7 @@ function moveAirport(ui) {
 }
 
 // ---- the paint shop: two rows of tins, straight onto the building
-const PARTS = { term_s: ['Roof', 'Walls'], term_m: ['Roof', 'Trim'], term_l: ['Roof', 'Trusses and trim'], deice: ['Masts', 'Tanks'], concourse_s: ['Roof', 'Walls'], concourse: ['Vault', 'Trim'], tower: ['Shaft', 'Cab trim'], tower_l: ['Shaft', 'Cab trim'], hangar: ['Roof', 'Doors'], warehouse: ['Roof', 'Stripe'], fuel: ['Canopy', 'Tank band'], fire: ['Walls', 'Tower roof'], snow: ['Shed', 'Salt dome'], fbo: ['Roof', 'Walls'], hotel: ['Walls', 'Window frames'], letters: ['Letters'], prop: ['Blade tips'], hill: ['Shade roof', 'Edge'], globe: ['Seas', 'Land'], heli: ['Helicopter', 'Tail'], wtower: ['Checks', 'And'], radar: ['Tower', 'Platform'], beacon: ['Bands', 'And'], flags: ['Main', 'Second'] };
+const PARTS = { term_s: ['Roof', 'Walls'], term_m: ['Roof', 'Trim'], term_l: ['Roof', 'Trusses and trim'], deice: ['Masts', 'Tanks'], concourse_s: ['Roof', 'Walls'], concourse: ['Vault', 'Trim'], tower: ['Shaft', 'Cab trim'], tower_l: ['Shaft', 'Cab trim'], hangar: ['Roof', 'Doors'], base_m: ['Broad bands', 'Thin bands'], base_l: ['Broad bands', 'Thin bands'], warehouse: ['Roof', 'Stripe'], fuel: ['Canopy', 'Tank band'], fire: ['Walls', 'Tower roof'], snow: ['Shed', 'Salt dome'], fbo: ['Roof', 'Walls'], hotel: ['Walls', 'Window frames'], letters: ['Letters'], prop: ['Blade tips'], hill: ['Shade roof', 'Edge'], globe: ['Seas', 'Land'], heli: ['Helicopter', 'Tail'], wtower: ['Checks', 'And'], radar: ['Tower', 'Platform'], beacon: ['Bands', 'And'], flags: ['Main', 'Second'] };
 function paintBox(ui, id) {
   const obj = () => ui.game.state.objects[id], o0 = obj(), parts = PARTS[o0.type] || ['Main', 'Trim'], C = (o0.c || ['', '']).slice(), rows = [], say = h('p', { class: 'mut', role: 'status', hidden: true });
   const put = all => { const r = ui.act('paint', id, C[0], C[1], all); if (r.ok) { ui.sound('click'); show(say, all); if (all) set(say, all === 'all' ? 'Done. Whatever you build next comes in these colours too.' : r.count === 1 ? 'You have only this one.' : `All ${r.count} painted.`); } mark(); };
@@ -119,7 +124,7 @@ export function inspect(ui, info) {
     const paint = () => { if (!tins) { tins = paintBox(ui, info.id); body.append(tins); } show(tins, tins.hidden); cls(body, 'painting', !tins.hidden); if (!tins.hidden) requestAnimationFrame(() => tins.scrollIntoView({ block: 'nearest' })); };
     return () => {
       const cur = ui.reinspect(info); if (!cur) return ui.wins.done('inspect');
-      info = cur; const w = ui.wins.get('inspect'); if (w) ui.wins.title(w, cur.title || 'Inspect');
+      info = cur; if (cur.kind === 'aircraft') { const q = ui.skyLine(cur.id); if (q && cur.lines) cur.lines.splice(4, 0, q); } const w = ui.wins.get('inspect'); if (w) ui.wins.title(w, cur.title || 'Inspect');
       kv(dl, (cur.lines || []).filter(l => l && l[1] !== '' && l[1] != null && !(info.kind === 'aircraft' && /^(Note|Passengers off|Bags off|Fuel|Cleaning|Boarding|Bags on|Cargo off|Checks|Cargo on)$/.test(l[0]))));
       show(about, cur.about); if (cur.about) set(about, cur.about);
       const a = cur.kind === 'aircraft' && (ui.game.state.aircraft || []).find(a => a.id === cur.id);

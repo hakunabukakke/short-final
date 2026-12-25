@@ -1,5 +1,6 @@
 // One thing at a time: an aircraft of yours, an aircraft type, an offer, a contract. Each opens from a list and goes back to it.
 import { AIRCRAFT, AIRLINES, DESTS, SIZE_NAME, SPECIALS, SPECIAL_OPERATORS, rwyFt, ITEMS, MILITARY } from '../config.js';
+import { SOON, renewFee } from '../sim/extras.js';
 import { h, set, cls, show, keyed, btn, askBtn, bar, money, moneyS, num, clock, dayOf, dur, pct, plural } from './dom.js';
 import { icon, setIcon } from './icons.js';
 import { drawPlane, drawFin } from './plane.js';
@@ -16,7 +17,7 @@ const hero = (type, o, cap) => h('div', { class: 'hero' + (o.dark ? ' un' : '') 
 // ---- needs, with a way to act on the ones still missing
 const FIX = [[/terminal/i, 'terminal'], [/stands?\b/i, "stands"], [/lights|instrument/i, 'upgrades'], [/runway/i, 'airfield'], [/fire|fuel|tower|warehouse|hangar|winter/i, 'services'], [/parking|road|hotel/i, 'landside']];
 // the very thing that is missing, to be shown in the list it is in
-const WANT = [[/heavy cargo stand/i, 'cargo_l'], [/cargo stand/i, 'cargo_m'], [/light stand/i, 'stand_s'], [/standard stand/i, 'stand_m'], [/heavy stand/i, 'stand_l'], [/taxiway/i, 'taxi'], [/runway/i, 'runway'], [/warehouse/i, 'warehouse'], [/fuel/i, 'fuel'], [/fire|emergency/i, 'fire'], [/tower/i, 'tower'], [/hangar/i, 'hangar'], [/winter/i, 'snow'], [/parking/i, 'parking'], [/hotel/i, 'hotel'], [/road/i, 'road'], [/international terminal/i, 'term_l'], [/national terminal/i, 'term_m'], [/terminal/i, 'term_s']];
+const WANT = [[/heavy cargo stand/i, 'cargo_l'], [/cargo stand/i, 'cargo_m'], [/light stand/i, 'stand_s'], [/standard stand/i, 'stand_m'], [/heavy stand/i, 'stand_l'], [/taxiway/i, 'taxi'], [/runway/i, 'runway'], [/warehouse/i, 'warehouse'], [/fuel/i, 'fuel'], [/fire|emergency/i, 'fire'], [/tower/i, 'tower'], [/hangar/i, 'base_m'], [/winter/i, 'snow'], [/parking/i, 'parking'], [/hotel/i, 'hotel'], [/road/i, 'road'], [/international terminal/i, 'term_l'], [/national terminal/i, 'term_m'], [/terminal/i, 'term_s']];
 export const wanted = t => { const w = WANT.find(x => x[0].test(t) && ITEMS[x[1]]); return w ? w[1] : null; };
 export function needList(ui, act) {
   const ul = h('ul', { class: 'needs' });
@@ -48,27 +49,30 @@ export function openOffer(ui, id) {
 export function openContract(ui, id) {
   const get = () => (ui.game.state.contracts || []).find(o => o.id === id), c = get(); if (!c) return; const a = airlineOf(c.airline);
   ui.wins.show('contract', { title: a.name, icon: 'contracts', width: 440, fresh: true, build(body) {
-    const hb = bar('hap'), ob = bar('ont'), hv = h('span', { class: 'num' }), ov = h('span', { class: 'num' }), dl = h('dl', { class: 'kv' });
-    body.append(deal(c, a), hero(c.type, a), h('div', { class: 'meters' }, h('span', { text: 'Happiness' }), hb, hv, h('span', { text: 'On time' }), ob, ov), dl,
+    const hb = bar('hap'), ob = bar('ont'), hv = h('span', { class: 'num' }), ov = h('span', { class: 'num' }), dl = h('dl', { class: 'kv' }), mh = h('h3', { class: 'sec', text: 'What they think, today and yesterday' }), mo = h('div', { class: 'why' }), rn = btn('Renew', () => { const r = ui.act('renewContract', id); if (r.ok) { ui.sound('cash'); ui.toast(a.name + ' signs for 20 more days', 'good'); } else ui.toast(r.reason, 'bad'); ui.refresh(); }, { cls: 'primary wide' });
+    body.append(deal(c, a), hero(c.type, a), h('div', { class: 'meters' }, h('span', { text: 'Happiness' }), hb, hv, h('span', { text: 'On time' }), ob, ov), mh, mo, dl, rn,
       h('div', { class: 'row wrap end' }, askBtn('Cancel contract', `End the ${a.name} contract? The break fee is ${money(c.fee * 2)}, and they remember.`, 'End contract', () => { if (ui.act('cancelContract', id).ok) ui.wins.done('contract'); }, { cls: 'quiet' })));
     return () => {
       const c = get(); if (!c) return ui.wins.done('contract'); hb.set(c.happy / 100); ob.set(c.onTime); set(hv, Math.round(c.happy)); set(ov, pct(c.onTime)); cls(hb, 'low', c.happy < 40); cls(ob, 'low', c.onTime < .6);
-      kv(dl, [['Fee', money(c.fee) + ' a turn'], ['Flying', facts(c)], ['Arrives', (c.slots || []).map(clock).join(', ')], ['Turns flown', num(c.flown || 0)], ['Cancelled', c.cancelled ? num(c.cancelled) : null], ['Days left', c.daysLeft != null ? num(Math.max(0, Math.ceil(c.daysLeft))) : null]].filter(r => r[1]));
+      kv(dl, [['Fee', money(c.fee) + ' a turn'], ['Flying', facts(c)], ['Arrives', (c.slots || []).map(clock).join(', ')], ['Turns flown', num(c.flown || 0)], ['Earned with them', c.earned ? money(c.earned) : null], ['Here since', c.began ? 'Day ' + dayOf(c.began) + (c.renewed ? ', renewed ' + (c.renewed === 1 ? 'once' : c.renewed + ' times') : '') : null], ['Cancelled', c.cancelled ? num(c.cancelled) : null], ['Days left', c.daysLeft != null ? num(Math.max(0, Math.ceil(c.daysLeft))) : null]].filter(r => r[1]));
+      const M = ui.game.mood(c); show(mh, M.length); show(mo, M.length); keyed(mo, M, m => m.k, m => { const v = h('span', { class: 'num' }), t = h('small', { class: 'mut' }), n = h('div', {}, h('div', { class: 'moodl' }, h('span', { class: 'grow', text: m.name }), v), t); n.v = v; n.t = t; return n; }, (n, m) => { set(n.v, (m.v > 0 ? '+' : '\u2212') + Math.abs(m.v).toFixed(1)); cls(n.v, 'neg', m.v < 0); set(n.t, m.hint || ''); show(n.t, m.hint); });
+      const soon = c.daysLeft <= SOON; show(rn, soon); if (soon) { const f = renewFee(c); set(rn.lastChild, c.happy < 45 ? 'Not happy enough to renew' : f === c.fee ? `Renew for 20 days at ${money(f)}` : `Renew for 20 days at ${money(f)}, now ${money(c.fee)}`); rn.disabled = c.happy < 45; }
     };
   } });
 }
 
 // ---- one of your own aircraft
+export const homeName = (ui, p) => { const h = ui.game.homeOf(p); return h ? 'Hangar ' + h.code : 'No hangar, a stand overnight'; };
 export function openPlane(ui, id, route) {
   const own = () => ui.game.state.own, get = () => own() && own().planes.find(p => p.id === id), P = get(); if (!P) return; const A = AIRCRAFT[P.type];
   ui.wins.show('plane', { title: P.reg, icon: 'airline', width: 440, fresh: true, build(body) {
-    const cb = bar('cond'), cv = h('span', { class: 'num' }), dl = h('dl', { class: 'kv' }), fol = btn('Follow', () => { const p = get(); if (p) ui.follow(p.acId); }, { icon: 'follow' }), rb = btn('', () => route(ui, id), { cls: 'primary' });
-    body.append(hero(P.type, own(), A.name), h('div', { class: 'meters' }, h('span', { text: 'Condition' }), cb, cv), dl, h('div', { class: 'row wrap end' }, askBtn('Sell', `Sell ${P.reg}? You get back what the market thinks of it.`, 'Sell it', () => { if (ui.act('sellPlane', id).ok) { ui.sound('cash'); ui.wins.done('plane'); } }), btn('About the type', () => openType(ui, P.type)), fol), h('div', { class: 'rfoot' }, h('div', {}, h('b', { class: 'pf' }), h('small', { text: 'profit so far' })), rb));
+    const cb = bar('cond'), cv = h('span', { class: 'num' }), dl = h('dl', { class: 'kv' }), fol = btn('Follow', () => { const p = get(); if (p) ui.follow(p.acId); }, { icon: 'follow' }), hb = btn('', () => { const p = get(), h = p && ui.game.homeOf(p); if (h) ui.inspectObject(h.id); else { ui.wins.closeAll(); ui.openTray('services', false, A.stand === 'L' ? 'base_l' : 'base_m'); } }), rb = btn('', () => route(ui, id), { cls: 'primary' });
+    body.append(hero(P.type, own(), A.name), h('div', { class: 'meters' }, h('span', { text: 'Condition' }), cb, cv), dl, h('div', { class: 'row wrap end' }, askBtn('Sell', `Sell ${P.reg}? You get back what the market thinks of it.`, 'Sell it', () => { if (ui.act('sellPlane', id).ok) { ui.sound('cash'); ui.wins.done('plane'); } }), hb, btn('About the type', () => openType(ui, P.type)), fol), h('div', { class: 'rfoot' }, h('div', {}, h('b', { class: 'pf' }), h('small', { text: 'profit so far' })), rb));
     const pf = body.querySelector('.pf');
     return () => {
       const p = get(); if (!p) return ui.wins.done('plane'); const d = dest(p.dest), a = p.acId && (ui.game.state.aircraft || []).find(a => a.id === p.acId);
-      cb.set(p.cond / 100); cls(cb, 'low', p.cond < 35); set(cv, Math.round(p.cond) + '%'); set(pf, moneyS(p.profit || 0)); cls(pf, 'neg', p.profit < 0); show(fol, a && a.visible !== false); set(rb.lastChild, d ? 'Change route' : 'Assign route');
-      kv(dl, [['Now', statusName(p.status)], ['Route', d ? `${d.name}, ${num(d.km)} km` : 'None yet'], ['Fare', d ? Math.round((p.fare || 1) * 100) + '% of the going rate' : null], ['Trips flown', num(p.flown || 0)]].filter(r => r[1]));
+      cb.set(p.cond / 100); cls(cb, 'low', p.cond < 35); set(cv, Math.round(p.cond) + '%'); set(pf, moneyS(p.profit || 0)); cls(pf, 'neg', p.profit < 0); show(fol, a && a.visible !== false); set(rb.lastChild, d ? 'Change route' : 'Assign route'); set(hb.lastChild, ui.game.homeOf(p) ? 'Its hangar' : 'Build a hangar');
+      kv(dl, [['Now', statusName(p.status)], ['Route', d ? `${d.name}, ${num(d.km)} km` : 'None yet'], ['Fare', d ? Math.round((p.fare || 1) * 100) + '% of the going rate' : null], ['Trips flown', num(p.flown || 0)], ['Home', homeName(ui, p)]].filter(r => r[1]));
     };
   } });
 }

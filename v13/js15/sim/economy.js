@@ -76,7 +76,7 @@ export function levelCheck(g) {
 const TUT = [
   ['plough', 'Plough a snowed-in runway', g => g._rws.some(r => r.swept), 1, g => g._rws.some(r => r.snowed)],
   ['contract', 'Sign a second airline contract', g => g.state.contracts.length + g.x.signed >= 3 || g.state.contracts.length >= 2],
-  ['stand', 'Build another standard stand beside the terminal', g => g._stands.filter(s => s.size !== 'S').length >= 2],
+  ['stand', 'Build another standard stand beside the terminal', g => g._stands.filter(s => s.size !== 'S' && s.kind !== 'base').length >= 2],
   ['link', 'Connect every stand to the runway with taxiway', g => { const m = g._stands.filter(s => s.size !== 'S'); return m.length >= 2 && g._stands.every(s => s.linked); }],
   ['exits', 'Give the runway a second taxiway connection', g => g._rws.some(r => g.exits(r.id) >= 2)],
   ['lights', 'Light the runway for night flights', g => g._rws.some(r => r.lights)],
@@ -88,6 +88,7 @@ const TUT = [
   ['term', 'Build a national terminal', g => !!g._byKind.term_m, 2],
   ['long20', 'Lengthen a runway to 38 tiles for the 737', g => g._rws.some(r => r.len >= 38), 2],
   ['own', 'Found your own airline', g => !!g.state.own, 2],
+  ['base', 'Build a hangar for your own aircraft', g => g._stands.some(s => s.kind === 'base' && s.linked), 2, g => !!g.state.own],
   ['ils', 'Fit an instrument landing system', g => g._rws.some(r => r.ils), 2],
   ['ware', 'Open a cargo warehouse and a cargo stand', g => !!g._byKind.warehouse && g._stands.some(s => s.kind === 'cargo'), 3],
   ['special', 'Unlock a specialty aircraft', g => Object.keys(g.state.unlocks).length > 0, 2],
@@ -121,9 +122,9 @@ export function adviceTick(g) {
   for (const r of g._rws) if (!g.conns(r.id).length) add('rc' + r.id, 'bad', 'Runway ' + r.names.join('/') + ' has no taxiway.', ...mid(r));
   let turned = false; for (const s of g._stands) if (turnRound(g, s)) turned = true; if (turned) { st.mapRev++; refresh(g); } // one that has been left empty since
   for (const s of g._stands) if (!s.linked) {
-    const e = standEntry(s), on = e >= 0 && st.ground[e] === G.TAXI, r = on ? -1 : wayOut(g, s), shut = e < 0 || !!st.occ[e], n = (s.size === 'S' ? 'The small stand ' : s.kind === 'ga' ? 'The private ramp ' : 'Stand ') + s.code;
+    const e = standEntry(s), on = e >= 0 && st.ground[e] === G.TAXI, r = on ? -1 : wayOut(g, s), shut = e < 0 || !!st.occ[e], n = (s.kind === 'base' ? 'Hangar ' : s.size === 'S' ? 'The small stand ' : s.kind === 'ga' ? 'The private ramp ' : 'Stand ') + s.code;
     // the ring goes round the place where the taxiway is missing, but round the stand itself when something else stands there
-    add('st' + s.id, 'warn', on ? n + ' has no taxi route to a runway.' : r >= 0 && s.aircraft && (s.size === 'S' || s.kind === 'ga') ? n + ' is cut off behind the tail. It turns to the taxiway once it is empty.' : r >= 0 ? n + ' faces the wrong way: its tail has to point at the taxiway. Move it and turn it.' : shut ? n + ' is blocked behind the tail, where its taxiway has to be.' : n + (s.kind === 'ga' && s.w === 2 ? ' needs taxiway along its whole tail.' : ' needs taxiway behind the tail, at its middle.'), ...(shut || r >= 0 ? mid(s) : [e % N + .5, Math.floor(e / N) + .5]));
+    add('st' + s.id, 'warn', on ? n + ' has no taxi route to a runway.' : r >= 0 && s.aircraft && (s.size === 'S' || s.kind === 'ga') ? n + ' is cut off behind the tail. It turns to the taxiway once it is empty.' : r >= 0 ? n + ' faces the wrong way: its tail has to point at the taxiway. Move it and turn it.' : shut ? n + ' is blocked behind the tail, where its taxiway has to be.' : n + (s.kind === 'ga' && s.w === 2 ? ' needs taxiway along its whole tail.' : ' ' + (s.kind === 'base' ? 'needs taxiway in front of the middle of its door.' : 'needs taxiway behind the tail, at its middle.')), ...(shut || r >= 0 ? mid(s) : [e % N + .5, Math.floor(e / N) + .5]));
   }
   for (const id in st.objects) { const o = st.objects[id]; if (o.ok === false) add('ok' + o.id, ITEMS[o.type].terminal ? 'bad' : 'warn', ITEMS[o.type].name + ': ' + o.issue + '.', ...mid(o)); }
   if (!(g._byKind.term || []).length && (st.contracts.length || st.own)) add('noterm', 'bad', 'There is no terminal. Passengers have nowhere to go, and the airlines notice.');
@@ -140,5 +141,5 @@ export function adviceTick(g) {
   if (!g._rws.some(r => r.ils) && g.x.wx.nxt && (g.x.wx.nxt.kind === 'fog') && st.level > 1) add('ils', 'warn', 'Fog is in the forecast and no runway has an ILS.');
   if (st.contracts.some(c => c.happy < 35)) { const c = st.contracts.reduce((m, c) => c.happy < m.happy ? c : m); add('hap', 'warn', AIRLINES[c.airline].name + ' is unhappy and may leave.'); }
   if (g._byKind.tower === undefined && g._byKind.tower_l === undefined) add('tower', 'warn', 'No control tower. Only two aircraft can move at once.');
-  A.sort((a, b) => (a.sev === 'bad' ? 0 : 1) - (b.sev === 'bad' ? 0 : 1)); st.advice = A.slice(0, 8);
+  A.sort((a, b) => (a.sev === 'bad' ? 0 : 1) - (b.sev === 'bad' ? 0 : 1)); st.advice = A.slice(0, 14);
 }

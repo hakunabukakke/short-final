@@ -64,6 +64,10 @@ function contractCard(c, ui) {
   el.up = c => { hb.set(c.happy / 100); ob.set(c.onTime); set(hv, Math.round(c.happy)); set(ov, pct(c.onTime)); cls(hb, 'low', c.happy < 40); cls(ob, 'low', c.onTime < .6); };
   return el;
 }
+const pastList = ui => el => {
+  const box = h('div', { class: 'cards' }), empty = h('div', { class: 'empty' }, h('b', { text: 'Nobody has left yet' }), h('p', { text: 'Contracts that ended are kept here, with what they brought in.' })); el.append(box, empty);
+  return () => { const L = ui.game.state.past || []; show(empty, !L.length); keyed(box, L, p => p.airline + p.type + p.to, p => { const a = airlineOf(p.airline); return h('article', { class: 'card' }, h('div', { class: 'chead' }, fin(a.c1, a.c2), h('span', { class: 'grow' }, h('b', { text: a.name }), h('span', { text: `${acName(p.type)} to ${placeName(p.dest)}` })), h('span', { class: 'fee' }, h('b', { text: moneyS(p.earned) }), h('small', { text: 'in all' }))), h('p', { class: 'mut', text: `${p.why} on day ${dayOf(p.to)}. ${plural(p.flown, 'turn')} flown, happiness ${p.happy}.` })); }, () => {}); };
+};
 export function contracts(body, ui) {
   const list = (key, make, emptyTitle, emptyText) => el => {
     const box = h('div', { class: 'cards' }), empty = h('div', { class: 'empty' }, h('b', { text: emptyTitle }), h('p', { text: emptyText })); el.append(box, empty);
@@ -72,6 +76,7 @@ export function contracts(body, ui) {
   const t = tabs([
     { id: 'offers', label: 'Offers', build: list('offers', offerCard, 'No offers right now', 'Free stands and a good rating bring them in.') },
     { id: 'active', label: 'Active', build: list('contracts', contractCard, 'No airlines yet', 'Accept an offer and they will start flying here.') },
+    { id: 'past', label: 'Past', build: pastList(ui) },
   ], (ui.game.state.offers || []).length ? 'offers' : 'active');
   body.append(t);
   return () => { t.count('offers', (ui.game.state.offers || []).length); t.count('active', (ui.game.state.contracts || []).length); t.update(); };
