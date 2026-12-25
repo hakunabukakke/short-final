@@ -1,5 +1,5 @@
 // Small helpers shared by the simulation modules. No DOM.
-import { N, AIRCRAFT, AIRLINES, SPECIAL_OPERATORS } from '../config.js';
+import { N, AIRCRAFT, AIRLINES, SPECIAL_OPERATORS, MILITARY } from '../config.js';
 
 export const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -45,6 +45,7 @@ export const airlineOf = (g, code) => code === 'OWN'
   ? (g.state.own || { name: 'Your airline', code: 'OWN', c1: '#444444', c2: '#dddddd' })
   : AIRLINES[code];
 export function opName(g, ac) {
+  const M = MILITARY[ac.type]; if (ac.mil && M) return String(ac.reg).includes('-') ? 'US Air Force' : M.name;
   if (ac.airline === 'SPC') return SPECIAL_OPERATORS[ac.type] ? SPECIAL_OPERATORS[ac.type].name : 'Private';
   const a = airlineOf(g, ac.airline); return a ? a.name : 'Private';
 }

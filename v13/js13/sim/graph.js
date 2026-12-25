@@ -140,7 +140,7 @@ export function route(g, starts, goals, size, avoid, own = 0) { // own: the airc
 }
 function search(g, starts, goals, size, avoid, own) {
   const P = g._park, shut = t => P && P.has(t) && P.get(t) !== own;
-  const gr = graphOf(g), { ground } = g.state, { links } = gr, Q = g._q; FLOW = g.x.flow; stampN++; hn = 0;
+  const gr = graphOf(g), { ground } = g.state, { links } = gr, Q = g._q; FLOW = g.x.flow; CLOSING = g._rsv || null; stampN++; hn = 0;
   for (const s of starts) {
     const k = s.tile * 16 + (s.mode ? 8 : 0) + s.dir;
     if (stamp[k] === stampN && dist[k] <= s.cost) continue;
@@ -178,11 +178,11 @@ function search(g, starts, goals, size, avoid, own) {
   steps.reverse(); return { cost: best, tile: bestK >> 4, steps };
 }
 function busy(Q, t, m) { // prefer pavement nobody has claimed, avoid head-on claims, keep to the usual direction of travel
-  const f = FLOW[t]; let c = f !== undefined && turn8(f, m) > 2 ? .4 : 0; const q = Q.get(t); if (!q) return c;
+  const f = FLOW[t]; let c = f !== undefined && turn8(f, m) > 2 ? .4 : 0; if (CLOSING && CLOSING.has(t)) c += 60; /* the crews are waiting for it: only when there is no other way */ const q = Q.get(t); if (!q) return c;
   if (!HEAD) return c; for (const e of q) c += turn8(e.d, m) > 2 ? HEAD : .3;
   return Math.min(c, HEAD > 2 ? 9 : 5);
 }
-let FLOW = {};
+let FLOW = {}, CLOSING = null;
 
 // ---- smooth paths ------------------------------------------------------------------------------
 // wp: [[x, y, r], ...] corner points with a rounding radius. The sampled path is rebuilt from wp after loading.

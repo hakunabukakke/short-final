@@ -60,8 +60,8 @@ export function btn(label, onclick, o = {}) {
 // A button that asks once, in place.
 export function askBtn(label, question, yes, fn, o = {}) {
   const wrap = h('div', { class: 'ask' });
-  const first = btn(label, () => { first.hidden = true; q.hidden = false; }, o);
-  const q = h('div', { class: 'askq', hidden: true }, h('p', { text: question }),
+  const ask = h('p', { text: typeof question === 'function' ? '' : question }), first = btn(label, () => { const no = o.check && o.check(); if (no) return; if (typeof question === 'function') set(ask, question()); first.hidden = true; q.hidden = false; requestAnimationFrame(() => q.scrollIntoView({ block: 'nearest' })); }, o);
+  const q = h('div', { class: 'askq', hidden: true }, ask,
     h('div', { class: 'row' }, btn(yes, () => { back(); fn(); }, { cls: 'danger' }), btn('Keep it', () => back())));
   const back = () => { first.hidden = false; q.hidden = true; };
   wrap.append(first, q); wrap.first = first;
@@ -73,7 +73,7 @@ export function slider(o) {
   const trk = h('div', { class: 'strack', role: 'slider', tabindex: '0', 'aria-label': o.label, 'aria-valuemin': o.min, 'aria-valuemax': o.max }, h('span', { class: 'srail' }, fill), thumb);
   const el = h('div', { class: 'slider' }, h('span', { class: 'sll', text: o.label }), out, trk);
   let val = o.value, from = val, s = null, keyT = 0; const snap = v => +(o.min + Math.round((Math.max(o.min, Math.min(o.max, v)) - o.min) / o.step) * o.step).toFixed(4);
-  const paint = () => { const f = (val - o.min) / (o.max - o.min) * 100 + '%'; set(out, o.fmt(val)); fill.style.width = f; thumb.style.left = f; trk.setAttribute('aria-valuenow', val); trk.setAttribute('aria-valuetext', o.fmt(val)); };
+  const paint = () => { const q = (val - o.min) / (o.max - o.min), f = `calc(14px + ${(q * 100).toFixed(2)}% - ${(q * 28).toFixed(1)}px)`; set(out, o.fmt(val)); fill.style.width = f; thumb.style.left = f; trk.setAttribute('aria-valuenow', val); trk.setAttribute('aria-valuetext', o.fmt(val)); };
   const put = v => { v = snap(v); if (v !== val) { val = v; paint(); o.input && o.input(val); } };
   const at = e => { const r = rect(trk); put(o.min + (pt(e)[0] - r.left - 14) / Math.max(1, r.width - 28) * (o.max - o.min)); };
   const done = () => { if (val !== from) { from = val; o.change && o.change(val); } };

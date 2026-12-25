@@ -45,7 +45,7 @@ async function boot() {
   if (game.state.aircraft.some(a => !app.renderer.ready(a.type))) { msg.textContent = 'Fetching the big ones'; await Promise.race([app.renderer.rest.then(() => Promise.all(game.state.aircraft.map(a => { const s = app.renderer.atlas.sprites[a.type + '@0']; return s && app.renderer.atlas.want(s.page); }))), new Promise(r => setTimeout(r, 9000))]); }
   app.game = game; app.fresh = fresh; app.tool = new ToolState(app); if (hot && hot.snapshot) hot.snapshot(() => ({ save: app.fresh ? null : app.game.save() }));
   app.ui = new UI($('ui'), {
-    game: () => app.game, act: (n, ...a) => app.act(n, ...a), tool: app.tool, area: () => app.area, focus: (x, y, id) => app.focus(x, y, id), audio: app.audio, saveNow: () => app.save(true), settings: app.settings, firstRun: fresh,
+    game: () => app.game, act: (n, ...a) => app.act(n, ...a), tool: app.tool, area: () => app.area, overlay: () => app.renderer && app.renderer.overlay, focus: (x, y, id) => app.focus(x, y, id), audio: app.audio, saveNow: () => app.save(true), settings: app.settings, firstRun: fresh,
     setSetting(k, v) { app.settings[k] = v; store.set(SKEY, JSON.stringify(app.settings)); if (k === 'volume') app.audio.setVolume(v); if (k === 'music') app.audio.setMusic(v); if (k === 'sideways') setForce(v === true); },
     newGame(o) { app.start(new Game({ seed: (Math.random() * 1e9) | 0, name: (o && o.name) || 'Short Final', icao: (o && o.icao) || 'CYSF', region: o && o.region, starter: true })); app.fresh = false; app.save(); },
     started() { app.fresh = false; app.save(); }, exportSave: () => app.exportSave(), importSave: t => app.importSave(t),
@@ -77,7 +77,7 @@ const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += Str
 app.exportSave = async function () { const s = new TextEncoder().encode(JSON.stringify(this.game.save())); try { return 'SF1.' + b64(await pipe(s, new CompressionStream('deflate-raw'))); } catch (e) { return 'SF0.' + b64(s); } };
 app.importSave = async function (text) {
   try {
-    const m = /SF([01])\.([A-Za-z0-9+/=\s]+)/.exec(String(text || '')); if (!m) return { ok: false, reason: 'That is not an airport code. It starts with SF1.' }; let u = Uint8Array.from(atob(m[2].replace(/\s/g, '')), c => c.charCodeAt(0)); if (m[1] === '1') u = await pipe(u, new DecompressionStream('deflate-raw'));
+    const m = /SF([01])\.([A-Za-z0-9+/=\s]+)/.exec(String(text || '')); if (!m) return { ok: false, reason: 'That is not a save code. It is long, and starts with SF1.' }; let u = Uint8Array.from(atob(m[2].replace(/\s/g, '')), c => c.charCodeAt(0)); if (m[1] === '1') u = await pipe(u, new DecompressionStream('deflate-raw'));
     const g = Game.load(JSON.parse(new TextDecoder().decode(u))); this.fresh = false; this.start(g); this.ui.closeWelcome && this.ui.closeWelcome(); this.save(true); return { ok: true };
   } catch (e) { console.warn('code not readable', e); return { ok: false, reason: 'The code is damaged or cut short. Copy it again, all of it.' }; }
 };

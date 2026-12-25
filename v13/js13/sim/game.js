@@ -39,7 +39,7 @@ export class Game {
   starter() {
     const g = this, st = this.state, P = (item, ...a) => { const r = B.place(g, item, ...a, true); if (!r.ok) throw new Error('starter: ' + item + ' ' + r.reason); return r; };
     STARTER.steps({ runway: (x, y, len) => P('runway', x, y + 1, 0, x + len - 1, y + 1), line: (it, x, y, x2, y2) => P(it, x, y, 0, x2, y2), rect: (it, x, y, x2, y2) => P(it, x, y, 0, x2, y2), at: (it, x, y, rot) => { const I = ITEMS[it], w = rot & 1 ? I.h : I.w, h = rot & 1 ? I.w : I.h; return P(it, x + Math.floor(w / 2), y + Math.floor(h / 2), rot, undefined, undefined); } });
-    for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; o.paid = o.type === 'runway' ? Math.round(I.cost * o.len) : I.cost; }
+    for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; o.paid = o.type === 'runway' ? Math.round(I.cost * o.len) : I.cost; o.paid = Math.round(o.paid * .25); } // the county paid for these, and wants most of it back
     for (const s of this._stands) s.code = ''; this.x.letters = {}; st.fuel.tonnes = 60; st.mapRev = 1; B.refresh(this);
     const o = F.makeOffer(this, 'PRL', 'dh8d', { perDay: 4, night: false, dest: (this.state.region === 'wcan' ? 'YXE' : (DESTS.filter(d => d.km > 250 && d.km < 1300)[1] || DESTS[0]).id), days: 30 }); o.num = 210; o.fee = Math.round(F.baseFee('dh8d') / 50) * 50; const c = F.addContract(this, o); const t = st.time; c.slots = [476, 660, 860, 1070]; c.due = c.slots.slice(); // first aircraft is on final seconds after the start
     void t; this.log('info', 'Welcome to ' + st.name + '. Prairie Link is already inbound.');
@@ -51,6 +51,8 @@ export class Game {
   emit(e) { this.events.push(e); if (this.events.length > 600) this.events.splice(0, 200); }
   log(kind, text) { const L = this.state.log; L.push({ time: this.state.time, kind, text }); if (L.length > 60) L.shift(); }
   conns(id) { return graphOf(this).conns[id] || []; }
+  strandText(c) { return c ? B.strandText(c) : ''; }
+  exits(id) { return B.realExits(this, id); }   // taxiways off this runway that lead to a stand
   kindOf(o) { return B.kindOf(o); }
   touching(o, rot) { return B.touching(o, rot); }
   flags() { const h = this.state.time % 1440 / 60, w = this.state.weather; this._night = h >= 22 || h < 6; this._dark = h >= 20.5 || h < 6.5 || w.visSM < 2; this._visBad = w.visSM < 3 || w.kind === 'storm' || (w.ceiling != null && w.ceiling < 900); }
@@ -76,8 +78,8 @@ export class Game {
   }
 
   // ---- actions. All return {ok, reason?, ...} and never throw on bad input.
-  canPlace(item, x, y, rot, x2, y2) { const r = B.canPlace(this, item, x, y, rot, x2, y2); delete r.put; return r; }
-  place(item, x, y, rot, x2, y2) { const r = B.place(this, item, x, y, rot, x2, y2); if (r.ok) this.after(); return r; }
+  canPlace(item, x, y, rot, x2, y2) { const r = B.later(this, B.canPlace(this, item, x, y, rot, x2, y2), item, x, y, rot, x2, y2); delete r.put; return r; }
+  place(item, x, y, rot, x2, y2) { if (this.x.orders && this.x.orders.length) { const c = this.canPlace(item, x, y, rot, x2, y2); if (!c.ok) return { ...c, preview: c.preview }; } const r = B.place(this, item, x, y, rot, x2, y2); if (r.ok) this.after(); return r; }
   ploughCost(id) { const rw = this.state.objects[id]; return !rw || rw.type !== 'runway' ? 0 : this._byKind.snow && this._byKind.snow.length ? 0 : 5000 + 180 * Math.round(rw.len); }
   plough(id) {
     const rw = this.state.objects[id], cost = this.ploughCost(id); if (!rw || rw.type !== 'runway') return { ok: false, reason: 'No such runway' }; if (this.x.plough) return { ok: false, reason: this.x.plough.rw === rw.id ? 'Ploughs are already on their way' : 'The ploughs are busy on another runway' };
@@ -90,11 +92,15 @@ export class Game {
   clearReserve() { return B.clearReserve(this); }
   order(item, x, y, rot, x2, y2, id) { const r = B.order(this, item, x, y, rot, x2, y2, id); if (r.ok) this.after(); return r; }   // do it as soon as nobody is using it
   cancelOrder(n) { return B.cancelOrder(this, n); }
+  cancelOrders() { return B.cancelAll(this); }
+  jobs() { return B.jobs(this); }   // what the crews still have to do
+  setClosed(on) { const r = F.setClosed(this, on); this.after(); return r; }   // nobody in, everybody out
   canDemolish(x, y, x2, y2) { return B.canDemolish(this, x, y, x2, y2); }
   demolish(x, y, x2, y2) { const r = B.demolish(this, x, y, x2, y2); if (r.ok) this.after(); return r; }
-  canMove(id, x, y, rot) { const r = B.canMove(this, id, x, y, rot); delete r.put; return r; }
+  canMove(id, x, y, rot) { const r = B.later(this, B.canMove(this, id, x, y, rot), 'move', x, y, rot, x, y, id); delete r.put; return r; }
   paint(id, c1, c2, all) { const r = B.paint(this, id, c1, c2, all); if (r.ok) this.after(); return r; }
   move(id, x, y, rot) { const r = B.move(this, id, x, y, rot); if (r.ok) this.after(); return r; }
+  undoInfo() { return B.undoInfo(this); }   // {text, cash} or null
   undo() { const r = B.undo(this); if (r.ok) this.after(); return r; }
   after() { E.goalsTick(this); E.adviceTick(this); for (const o of this.state.offers) o.needs = F.needsFor(this, o); }
   useRunway(id, use) { return B.useRunway(this, id, use); }   // '' the tower decides, 'mix', 'arr', 'dep'

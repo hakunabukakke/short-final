@@ -1,5 +1,5 @@
 // One thing at a time: an aircraft of yours, an aircraft type, an offer, a contract. Each opens from a list and goes back to it.
-import { AIRCRAFT, AIRLINES, DESTS, SIZE_NAME, SPECIALS, SPECIAL_OPERATORS, rwyFt } from '../config.js';
+import { AIRCRAFT, AIRLINES, DESTS, SIZE_NAME, SPECIALS, SPECIAL_OPERATORS, rwyFt, ITEMS, MILITARY } from '../config.js';
 import { h, set, cls, show, keyed, btn, askBtn, bar, money, moneyS, num, clock, dayOf, dur, pct, plural } from './dom.js';
 import { icon, setIcon } from './icons.js';
 import { drawPlane, drawFin } from './plane.js';
@@ -10,21 +10,24 @@ const STATUS = { delivery: 'On its delivery flight', away: 'Away', inbound: 'Inb
 export const statusName = s => STATUS[s] || String(s || '').replace(/^./, c => c.toUpperCase());
 export const fin = (c1, c2, big) => { const k = drawFin(big ? 66 : 48, big ? 55 : 40, c1, c2); k.classList.add('fin'); return k; };
 export const airlineOf = c => AIRLINES[c] || { name: c, c1: '#777777', c2: '#cccccc' };
-export const liveryOf = (ui, t) => SPECIAL_OPERATORS[t] || Object.values(AIRLINES).find(a => a.types.includes(t)) || AIRLINES.PRL;
+export const liveryOf = (ui, t) => MILITARY[t] || SPECIAL_OPERATORS[t] || Object.values(AIRLINES).find(a => a.types.includes(t)) || AIRLINES.PRL;
 const hero = (type, o, cap) => h('div', { class: 'hero' + (o.dark ? ' un' : '') }, drawPlane(type, 270, 92, o), cap && h('small', { text: cap }));
 
 // ---- needs, with a way to act on the ones still missing
-const FIX = [[/terminal/i, 'terminal'], [/stand\b/i, 'stands'], [/lights|instrument/i, 'upgrades'], [/runway/i, 'airfield'], [/fire|fuel|tower|warehouse|hangar|winter/i, 'services'], [/parking|road|hotel/i, 'landside']];
+const FIX = [[/terminal/i, 'terminal'], [/stands?\b/i, "stands"], [/lights|instrument/i, 'upgrades'], [/runway/i, 'airfield'], [/fire|fuel|tower|warehouse|hangar|winter/i, 'services'], [/parking|road|hotel/i, 'landside']];
+// the very thing that is missing, to be shown in the list it is in
+const WANT = [[/heavy cargo stand/i, 'cargo_l'], [/cargo stand/i, 'cargo_m'], [/light stand/i, 'stand_s'], [/standard stand/i, 'stand_m'], [/heavy stand/i, 'stand_l'], [/taxiway/i, 'taxi'], [/runway/i, 'runway'], [/warehouse/i, 'warehouse'], [/fuel/i, 'fuel'], [/fire|emergency/i, 'fire'], [/tower/i, 'tower'], [/hangar/i, 'hangar'], [/winter/i, 'snow'], [/parking/i, 'parking'], [/hotel/i, 'hotel'], [/road/i, 'road'], [/international terminal/i, 'term_l'], [/national terminal/i, 'term_m'], [/terminal/i, 'term_s']];
+export const wanted = t => { const w = WANT.find(x => x[0].test(t) && ITEMS[x[1]]); return w ? w[1] : null; };
 export function needList(ui, act) {
   const ul = h('ul', { class: 'needs' });
   ul.up = L => keyed(ul, L || [], n => n.text, n => {
     const ic = icon('tick', 22), li = h('li', {}, ic, h('span', { class: 'grow', text: n.text })); li.ic = ic; const f = act && FIX.find(x => x[0].test(n.text));
-    if (f) { const up = f[1] === 'upgrades'; li.b = btn(up ? 'Upgrades' : 'Build', () => up ? ui.open('upgrades') : ui.openTray(f[1]), { cls: 'small' }); li.append(li.b); } return li;
+    if (f) { const up = f[1] === 'upgrades'; li.b = btn(up ? 'Upgrades' : 'Build', () => up ? ui.open('upgrades') : ui.openTray(f[1], false, wanted(n.text)), { cls: 'small' }); li.append(li.b); } return li;
   }, (li, n) => { setIcon(li.ic, n.ok ? 'tick' : 'cross'); cls(li, 'no', !n.ok); if (li.b) show(li.b, !n.ok); li.setAttribute('aria-label', n.text + (n.ok ? ', met' : ', not met')); });
   return ul;
 }
 export function facts(c) {
-  const f = [c.perDay === 1 ? 'One turn a day' : num(c.perDay) + ' turns a day']; f.push((SIZE_NAME[c.size] || c.size).toLowerCase() + ' stand');
+  const f = [c.perDay === 1 ? 'One turn a day' : num(c.perDay) + ' turns a day']; const sz = (SIZE_NAME[c.size] || 'light').toLowerCase(); f.push(c.cargo && c.size !== 'S' ? (c.size === 'L' ? 'heavy cargo stand' : 'cargo stand') : sz + ' stand');
   if (c.cargo) f.push('freight'); if (c.night) f.push('flies at night'); return f.join(', ');
 }
 export const acName = t => (AIRCRAFT[t] || { name: t }).name;
@@ -94,7 +97,7 @@ export function openType(ui, t) {
       keyed(fit, F, n => n.text, n => { const ic = icon('tick', 22), li = h('li', {}, ic, h('span', { text: n.text })); li.ic = ic; return li; }, (li, n) => { setIcon(li.ic, n.ok ? 'tick' : 'cross'); cls(li, 'no', !n.ok); });
       const locked = S && !s.unlocked; show(ph, locked && (s.needs || []).length); show(pn, locked); if (locked) pn.up(s.needs);
       const L = (st.spotted || {})[t]; set(log, L ? `In your log: ${plural(L.count, 'visit')}, first on day ${dayOf(L.first)}.` : 'Not in your log yet.');
-      const cost = S ? S.price : A.price; show(foot, cost > 0); set(price, moneyS(cost)); set(cap, locked ? 'once unlocked' : 'to buy'); const no = !st.own ? 'Found an airline first.' : locked ? '' : !S && st.level < A.lvl ? `Available at class ${A.lvl}.` : st.cash < cost ? `${moneyS(cost - st.cash)} short.` : ''; show(why, no); set(why, no); buy.disabled = !!no || locked; cls(buy, 'primary', !buy.disabled);
+      const cost = S ? S.price : A.price; show(foot, cost > 0); set(price, moneyS(cost)); set(cap, locked ? 'once unlocked' : 'to buy'); const no = !cost ? '' : !st.own ? 'Start your own airline first, then you can buy it.' : locked ? '' : !S && st.level < A.lvl ? `Available at class ${A.lvl}.` : st.cash < cost ? `${moneyS(cost - st.cash)} short.` : ''; show(why, no); set(why, no); buy.disabled = !!no || locked; cls(buy, 'primary', !buy.disabled);
     };
   } });
 }

@@ -1,5 +1,6 @@
 // Settings, how to play, the panel menu and the inspect window.
 import { REGIONS, REGION_KEYS, CITY } from '../regions.js';
+import { moneyS } from './dom.js';
 import { h, canvas, set, cls, show, keyed, btn, askBtn, slider, toggle, bar } from './dom.js';
 import { icon, base } from './icons.js';
 import { view } from '../view.js';
@@ -9,12 +10,26 @@ import { PAINTS, ITEMS } from '../config.js';
 export function menu(body, ui) {
   const grid = h('div', { class: 'mgrid' }); body.append(grid); const B = {};
   for (const id of ui.panelIds) { const s = ui.panels[id], c = h('span', { class: 'cnt', hidden: true }); B[id] = c; grid.append(h('button', { type: 'button', class: 'mbtn', onclick: () => ui.open(id) }, icon(s.icon, 48), h('span', { text: s.short || s.title }), c)); }
-  return () => { const n = (ui.game.state.offers || []).length; show(B.contracts, n); set(B.contracts, n); const a = (ui.game.state.advice || []).length; show(B.goals, a); set(B.goals, a); };
+  return () => { const n = (ui.game.state.offers || []).length; show(B.contracts, n); set(B.contracts, n); const a = (ui.game.state.advice || []).length; show(B.goals, a); set(B.goals, a); const j = (ui.game.x.orders || []).length; show(B.works, j); set(B.works, j); };
+}
+// What the crews still have to do, and closing the airport for it.
+export function works(body, ui) {
+  const st = h('h3', {}), sub = h('p', {}), sw = btn('', () => { const r = ui.act('setClosed', !ui.game.x.closed); if (r.ok) ui.toast(r.closed ? 'Closed. Everybody is on the way out' : 'Open again', 'good'); up(); }, { cls: 'primary' });
+  const head = h('h3', { class: 'sec' }), list = h('div', { class: 'alist' }), none = h('p', { class: 'mut', text: 'Nothing is waiting. When something you build, move or demolish is in use, choose Add to queue. The crews do each part as soon as it is clear, and what goes in its place can be queued as well.' }), all = btn('Call everything off', () => { if (ui.act('cancelOrders').ok) ui.toast('All jobs called off', 'good'); up(); }, { cls: 'quiet' });
+  body.append(h('article', { class: 'card' }, h('div', { class: 'chead' }, h('div', { class: 'grow' }, st), sw), sub), head, none, list, h('div', { class: 'row end' }, all));
+  const up = () => {
+    const g = ui.game, C = g.x.closed, J = g.jobs(), n = g.state.aircraft.filter(a => a.visible).length, cost = J.reduce((s, j) => s + j.cost, 0); set(st, C ? 'Closed' : 'Open for traffic'); set(sw.lastChild, C ? 'Open airport' : 'Close airport');
+    set(sub, !C ? 'Close it for a big renovation: nobody new comes in, whoever is here leaves, and then everything can go at once. Airlines take it well for a day.' : C.clear ? 'Everybody is gone. Build whatever you like, then open again.' : n + (n === 1 ? ' aircraft still has' : ' aircraft still have') + ' to leave.');
+    set(head, J.length ? J.length + (J.length === 1 ? ' job' : ' jobs') + ' waiting' + (cost ? ', ' + moneyS(cost) : '') : 'Jobs'); show(none, !J.length); show(all, J.length > 1);
+    keyed(list, J, j => j.n, j => { const t = h('b'), w = h('small', { class: 'mut' }), go = h('button', { type: 'button', class: 'adv grow', onclick: () => ui.jump({ id: 'job', text: el.j.name + (el.j.why ? '. ' + el.j.why : ''), x: el.j.x, y: el.j.y }) }, icon(j.item === 'demolish' ? 'demolish' : 'confirm', 26), h('span', { class: 'grow jobt' }, t, w)), el = h('div', { class: 'row job' }, go, h('button', { type: 'button', class: 'btn', 'aria-label': 'Call it off', onclick: () => { ui.act('cancelOrder', el.j.n); up(); } }, icon('clear', 20))); el.t = t; el.w = w; return el; }, (el, j) => { el.j = j; set(el.t, j.name + (j.cost ? ', ' + moneyS(j.cost) : '')); set(el.w, j.why || 'Next'); });
+  };
+  up(); return up;
 }
 const HOW = [
   ['Move around', 'Drag to pan, pinch or scroll to zoom. Tap anything to inspect it. Tap an aircraft, then Follow, to ride along.'],
   ['Build', 'Pick a category, pick an item, then tap or drag on the map. By touch, nothing is paid for until you press Build. With a mouse, a click or a finished drag builds at once. Undo refunds the last job in full for one minute.'],
   ['Move things', 'Tap a building or a stand and choose Move. It costs less than building it again. Taxiways and runways can run straight or on the diagonal.'],
+  ['Renovate', 'Something in use? Choose Add to queue. The crews start on each part as soon as it is clear, and you can queue what goes there next. For a big job, close the airport under Offices, Construction.'],
   ['Make it work', 'A stand needs a taxiway to a runway. A terminal needs a road to the highway. Put a stand nose-in against a terminal and it becomes a gate.'],
   ['Get paid', 'Accept contracts. Airlines pay for each turn, passengers spend money in the terminal, and you can sell fuel at a markup.'],
   ['Weather', 'Aircraft land into wind. Low cloud and fog need an instrument landing system. Night flights need runway lights.'],
@@ -27,9 +42,9 @@ export function help(body) { for (const [t, d] of HOW) if (view.mode === 'desk' 
 
 export const cleanIcao = i => { i.value = i.value.replace(/[^a-z]/gi, '').toUpperCase().slice(0, 4); };
 export function nameFields(st, a = {}) {
-  const name = h('input', { type: 'text', maxlength: 26, value: a.name || '', placeholder: st.name || 'Foothills Municipal', autocomplete: 'off', spellcheck: 'false' });
+  const name = h('input', { type: 'text', maxlength: 32, value: a.name || '', placeholder: st.name || 'Foothills Municipal', autocomplete: 'off', spellcheck: 'false' });
   const icao = h('input', { type: 'text', maxlength: 4, class: 'code', value: a.icao || '', placeholder: st.icao || 'CZFM', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', oninput: e => cleanIcao(e.target) });
-  return { name, icao, el: [h('label', { class: 'field' }, h('span', { text: 'Airport name' }), name), h('label', { class: 'field' }, h('span', { text: 'ICAO code' }), icao, h('small', { text: 'Four letters. Canadian ones start with C, American ones with K.' }))],
+  return { name, icao, el: [h('label', { class: 'field' }, h('span', { text: 'Airport name' }), name, h('small', { text: 'Up to 32 letters.' })), h('label', { class: 'field' }, h('span', { text: 'ICAO code' }), icao, h('small', { text: 'Four letters. Canadian ones start with C, American ones with K.' }))],
     get: () => ({ name: name.value.trim() || name.placeholder, icao: icao.value.length === 4 ? icao.value : icao.placeholder }), ok: () => !icao.value || icao.value.length === 4 };
 }
 // Nine small maps to choose from. f: the name fields, whose suggestions follow the choice.
@@ -60,9 +75,9 @@ export function settings(body, ui) {
 // Carry the whole airport to another phone or browser as a piece of text.
 function moveAirport(ui) {
   const app = () => ({ ...(window.__app && window.__app.exportSave ? { exportSave: () => window.__app.exportSave(), importSave: t => window.__app.importSave(t) } : {}), ...(ui.ctx.exportSave ? ui.ctx : {}) });
-  const say = h('p', { class: 'mut', 'aria-live': 'polite' }), out = h('textarea', { class: 'codebox', readonly: true, rows: 3, hidden: true, 'aria-label': 'Airport code', onfocus: () => out.select() });
-  const area = h('textarea', { class: 'codebox', rows: 3, placeholder: 'Paste a code here', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', 'aria-label': 'Airport code to load' });
-  const copy = btn('Copy airport code', async () => {
+  const say = h('p', { class: 'mut', 'aria-live': 'polite' }), out = h('textarea', { class: 'codebox', readonly: true, rows: 3, hidden: true, 'aria-label': 'Save code', onfocus: () => out.select() });
+  const area = h('textarea', { class: 'codebox', rows: 3, placeholder: 'Paste a code here', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', 'aria-label': 'Save code to load' });
+  const copy = btn('Copy save code', async () => {
     const a = app(); if (!a.exportSave) return set(say, 'This version cannot make a code yet.'); copy.disabled = true; let text = ''; const made = Promise.resolve().then(() => a.exportSave()); made.catch(() => {}); let ok = false;
     try { // Safari only allows the copy inside the tap itself, so hand it a promise
       if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) { await navigator.clipboard.write([new ClipboardItem({ 'text/plain': made.then(t => new Blob([t], { type: 'text/plain' })) })]); ok = true; }
@@ -73,8 +88,8 @@ function moveAirport(ui) {
   const paste = navigator.clipboard && navigator.clipboard.readText && btn('Paste', async () => { try { area.value = (await navigator.clipboard.readText()).trim(); up(); } catch (_) { set(say, 'Pasting is blocked here. Hold a finger in the box and choose Paste.'); } });
   const load = askBtn('Load it', 'This replaces the airport you have now. Copy its code first if you want it back.', 'Replace my airport', async () => {
     const a = app(); if (!a.importSave) return set(say, 'This version cannot load a code yet.'); load.first.disabled = true; let r; try { r = await a.importSave(area.value.trim()); } catch (_) { r = { ok: false }; } load.first.disabled = false;
-    if (r && r.ok) { ui.wins.closeAll(); ui.numbers(); ui.toast(`Welcome to ${ui.game.state.name}`, 'good'); ui.sound('chime'); } else set(say, (r && r.reason) || 'That is not a complete airport code. Copy it again, all of it.');
-  }, { cls: 'primary' });
+    if (r && r.ok) { ui.wins.closeAll(); ui.numbers(); ui.toast(`Welcome to ${ui.game.state.name}`, 'good'); ui.sound('chime'); } else set(say, (r && r.reason) || 'That is not a complete save code. Copy it again, all of it.');
+  }, { cls: 'primary', check: () => { const no = !/SF[01]\.[A-Za-z0-9+\/=\s]{200,}/.test(area.value); set(say, no ? 'That is not a save code. It is long, and starts with SF1.' : ''); return no; } });
   const up = () => { load.first.disabled = area.value.trim().length < 20; }; area.addEventListener('input', up); up();
   return [h('h3', { class: 'sec', text: 'Move your airport' }), h('p', { class: 'mut', text: 'A code holds everything: the field, the fleet, the money. Copy it here, load it on another phone or in another browser.' }), h('div', { class: 'row' }, copy), out, area, h('div', { class: 'row wrap' }, paste, load), say];
 }
@@ -111,7 +126,7 @@ export function inspect(ui, info) {
       show(hold, a && a.hold); if (a && a.hold) set(hold, a.hold);
       const on = !!(a && a.phase === 'turnaround' && a.svc); show(svc, on);
       if (on) for (const k in B) { const F = a.mil ? { fuel: 'Fuel' } : a.freight ? { unload: 'Cargo off', fuel: 'Fuel', clean: 'Checks', load: 'Cargo on' } : null, off = F && !F[k]; for (const q of B[k].slice(0, 3)) q.hidden = !!off; if (off) continue; set(B[k][2], F ? F[k] : B[k][3]); const v = a.svc[k] || 0; B[k][0].set(v); cls(B[k][0], 'done', v >= 1); set(B[k][1], v >= 1 ? 'Done' : v > 0 ? Math.round(v * 100) + '%' : ''); }
-      keyed(extra, (cur.actions || []).filter(x => x.id !== 'follow' || info.kind !== 'aircraft'), x => x.id + x.label, x => x.id === 'demolish' && info.kind === 'object' ? askBtn(x.label, ui.demolishQuestion(info), 'Demolish it', () => ui.inspectAction(info, x), { cls: 'danger' }) : btn(x.label, () => { if (x.id === 'paint') return paint(); ui.inspectAction(info, x); }, { icon: x.id === 'move' ? 'move' : null, cls: /demol|sell|cancel/.test(x.id) ? 'danger' : '' }));
+      keyed(extra, (cur.actions || []).filter(x => x.id !== 'follow' || info.kind !== 'aircraft'), x => x.id + x.label, x => x.id === 'demolish' && info.kind === 'object' ? askBtn(x.label, () => ui.demolishQuestion(info), 'Demolish it', () => ui.inspectAction(info, x), { cls: 'danger' }) : btn(x.label, () => { if (x.id === 'paint') return paint(); ui.inspectAction(info, x); }, { icon: x.id === 'move' ? 'move' : null, cls: /demol|sell|cancel/.test(x.id) ? 'danger' : '' }));
     };
   };
 }
