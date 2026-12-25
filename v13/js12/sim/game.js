@@ -76,8 +76,8 @@ export class Game {
   }
 
   // ---- actions. All return {ok, reason?, ...} and never throw on bad input.
-  canPlace(item, x, y, rot, x2, y2) { const r = B.canPlace(this, item, x, y, rot, x2, y2); delete r.put; return r; }
-  place(item, x, y, rot, x2, y2) { const r = B.place(this, item, x, y, rot, x2, y2); if (r.ok) this.after(); return r; }
+  canPlace(item, x, y, rot, x2, y2) { const r = B.later(this, B.canPlace(this, item, x, y, rot, x2, y2), item, x, y, rot, x2, y2); delete r.put; return r; }
+  place(item, x, y, rot, x2, y2) { if (this.x.orders && this.x.orders.length) { const c = this.canPlace(item, x, y, rot, x2, y2); if (!c.ok) return { ...c, preview: c.preview }; } const r = B.place(this, item, x, y, rot, x2, y2); if (r.ok) this.after(); return r; }
   ploughCost(id) { const rw = this.state.objects[id]; return !rw || rw.type !== 'runway' ? 0 : this._byKind.snow && this._byKind.snow.length ? 0 : 5000 + 180 * Math.round(rw.len); }
   plough(id) {
     const rw = this.state.objects[id], cost = this.ploughCost(id); if (!rw || rw.type !== 'runway') return { ok: false, reason: 'No such runway' }; if (this.x.plough) return { ok: false, reason: this.x.plough.rw === rw.id ? 'Ploughs are already on their way' : 'The ploughs are busy on another runway' };
@@ -90,9 +90,12 @@ export class Game {
   clearReserve() { return B.clearReserve(this); }
   order(item, x, y, rot, x2, y2, id) { const r = B.order(this, item, x, y, rot, x2, y2, id); if (r.ok) this.after(); return r; }   // do it as soon as nobody is using it
   cancelOrder(n) { return B.cancelOrder(this, n); }
+  cancelOrders() { return B.cancelAll(this); }
+  jobs() { return B.jobs(this); }   // what the crews still have to do
+  setClosed(on) { const r = F.setClosed(this, on); this.after(); return r; }   // nobody in, everybody out
   canDemolish(x, y, x2, y2) { return B.canDemolish(this, x, y, x2, y2); }
   demolish(x, y, x2, y2) { const r = B.demolish(this, x, y, x2, y2); if (r.ok) this.after(); return r; }
-  canMove(id, x, y, rot) { const r = B.canMove(this, id, x, y, rot); delete r.put; return r; }
+  canMove(id, x, y, rot) { const r = B.later(this, B.canMove(this, id, x, y, rot), 'move', x, y, rot, x, y, id); delete r.put; return r; }
   paint(id, c1, c2, all) { const r = B.paint(this, id, c1, c2, all); if (r.ok) this.after(); return r; }
   move(id, x, y, rot) { const r = B.move(this, id, x, y, rot); if (r.ok) this.after(); return r; }
   undo() { const r = B.undo(this); if (r.ok) this.after(); return r; }

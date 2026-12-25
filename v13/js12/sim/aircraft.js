@@ -286,6 +286,7 @@ export function windLoss(g, rw, type) {
 // Try to clear one arrival for its approach. Sets ac.hold when it has to wait.
 export function tryApproach(g, ac) {
   const st = g.state, T = AIRCRAFT[ac.type], S = T.stand, wx = landingMinima(g);
+  if (g.x.closed && !ac.emerg) return wait(ac, 'The airport is closed', 'build');
   if (wx.closed && !ac.emerg) return wait(ac, wx.closed);
   const long = g._rws.filter(r => runwayFits(r, ac.type));
   if (!long.length) return wait(ac, g._rws.length ? 'The runway is too short: this type needs ' + T.rwy + ' tiles, ' + rwyFt(T.rwy) : 'There is no runway');
@@ -467,15 +468,15 @@ export function tryDeparture(g, ac) {
   const wx = landingMinima(g); if (wx.storm) return wait(ac, 'Ground stop: thunderstorm over the field'); if (shutIn(g, 16, true)) return wait(ac, 'Ground stop: a thunderstorm is nearly here');
   if (g._movers >= g._moveCap) return wait(ac, 'Waiting for the tower to call pushback', 'tower');
   const fit = g._rws.filter(r => runwayFits(r, ac.type)); if (!fit.length) return wait(ac, 'The runway is too short to leave from', 'route');
-  const Rv = g.x.reserve, open = fit.filter(r => !r.snowed); if (!open.length) return wait(ac, 'The runway is closed by snow until it is ploughed', 'snow'); const able = Rv ? open.filter(r => !Rv.rws.includes(r.id)) : open; if (!able.length) return wait(ac, 'Runway is closing for construction', 'build');
+  const Rv = g.x.reserve, open = fit.filter(r => !r.snowed); if (!open.length) return wait(ac, 'The runway is closed by snow until it is ploughed', 'snow'); let able = Rv ? open.filter(r => !Rv.rws.includes(r.id)) : open; if (!able.length) { if (Rv.orders) able = open; else return wait(ac, 'Runway is closing for construction', 'build'); } // the crews let everybody out who has no other way
   const rws = forUse(g, able, 'dep').filter(r => !r.turning); if (!rws.length) return wait(ac, 'Runway is changing direction with the wind', 'runway');
   if (!standLinked(g, stand)) return wait(ac, 'No taxi route to a runway', 'route');
   if (ac.kind === 'visitor' && g._rws.length === 1 && g.x.sim - ac.readyT < 45 && (st.aircraft.some(a => a.kind !== 'visitor' && ((a.phase === 'inbound' || a.phase === 'hold') && a.readyT - g.x.sim < 9 || a.phase === 'approach')) || st.contracts.some(c => c.due.some(d => d < st.time + 62)))) return wait(ac, 'Letting the airline traffic through first', 'runway');
   let plan = null, bay = null; if (!ac.deiced && !ac.truck && baysOf(g).length && icing(g)) { // it has to be sprayed on the way: the quickest way through a bay
-    let c = Infinity; for (const w of ways(g)) { const p = planOut(g, ac.type, stand, ac.x, ac.y, rws, Rv ? Rv.rws[0] || 0 : 0, w); if (!p) continue; let q = 0; for (const a of st.aircraft) if (a.bay === w.o.id) q++; if (p.cost + q * 14 < c) { c = p.cost + q * 14; plan = p; bay = w.o; } }
+    let c = Infinity; for (const w of ways(g)) { const p = planOut(g, ac.type, stand, ac.x, ac.y, rws, Rv && !rws.some(r => r.id === Rv.rws[0]) ? Rv.rws[0] || 0 : 0, w); if (!p) continue; let q = 0; for (const a of st.aircraft) if (a.bay === w.o.id) q++; if (p.cost + q * 14 < c) { c = p.cost + q * 14; plan = p; bay = w.o; } }
     if (!plan) { ac.truck = 1; return wait(ac, 'Waiting for a de-ice truck', 'route'); }
-  } else plan = planOut(g, ac.type, stand, ac.x, ac.y, rws, Rv ? Rv.rws[0] || 0 : 0); if (!plan) return wait(ac, 'No taxi route to a runway', 'route'); const { wp1, wp2, a1, a2, ent } = plan;
-  if (Rv && (touches(Rv, a1) || touches(Rv, a2))) return wait(ac, 'The way out is closing for construction', 'build');
+  } else plan = planOut(g, ac.type, stand, ac.x, ac.y, rws, Rv && !rws.some(r => r.id === Rv.rws[0]) ? Rv.rws[0] || 0 : 0); if (!plan) return wait(ac, 'No taxi route to a runway', 'route'); const { wp1, wp2, a1, a2, ent } = plan;
+  if (Rv && !Rv.orders && (touches(Rv, a1) || touches(Rv, a2))) return wait(ac, 'The way out is closing for construction', 'build');
   const opp = headOnAhead(g, ac, a2.claims, 7);
   if (opp && g.x.sim - ac.readyT < 7) return wait(ac, 'Waiting for ' + opp.flight + ' to come past', 'taxi');
   if (g._arrWait && !ac.emerg && g.x.sim - ac.readyT < 14) { // an arrival has been waiting for the taxiway: do not push out in front of it
@@ -652,8 +653,14 @@ function breakOff(g) {
   const wx = landingMinima(g); if (!wx.closed && !wx.ils) return; for (const a of g.state.aircraft) {
     if (a.phase !== 'approach' || a.emerg || a.u > -14) continue; const rw = g.state.objects[a.runway]; if (!wx.closed && (!rw || rw.ils)) continue;
     const far = a.u < -FAR && rw ? turnSpot(rw, a) : null; g.log('warn', a.flight + ' breaks off its approach: ' + (wx.closed ? 'thunderstorm over the field.' : 'the fog is too thick to land without an ILS.'));
-    if (!far) { startGoAround(g, a); continue; } const s = g.state.objects[a.stand]; if (s && s.aircraft === a.id) s.aircraft = 0; noWait(g, a); releaseAll(g, a); a.ord = 0; a.path = null; g._paths.delete(a.id); a.stand = 0; a.runway = 0; a.ga = 0; delete a.nv0; a.phase = 'hold'; a.visible = false; a.speed = 0; a.prio = a.prio || a.readyT; a.readyT = g.x.sim; a.hsT = g.x.sim; a.hfrom = far; wait(a, wx.closed || 'Weather is below minimums without an ILS');
+    if (!far) { startGoAround(g, a); continue; } standOff(g, a, far); wait(a, wx.closed || 'Weather is below minimums without an ILS');
   }
+}
+// Off the approach again, back to the queue in the air. far: where it is now, from turnSpot().
+function standOff(g, a, far) { const s = g.state.objects[a.stand]; if (s && s.aircraft === a.id) s.aircraft = 0; noWait(g, a); releaseAll(g, a); a.ord = 0; a.path = null; g._paths.delete(a.id); a.stand = 0; a.runway = 0; a.ga = 0; delete a.nv0; a.phase = 'hold'; a.visible = false; a.speed = 0; a.prio = a.prio || a.readyT; a.readyT = g.x.sim; a.hsT = g.x.sim; a.hfrom = far; }
+// Its stand has to go and it is still a good way out: it gets another one, if there is one.
+export function regate(g, a, always) {
+  if (a.phase !== 'approach' || a.emerg || a.rg && !always || a.u >= -FAR - 3) return false; const R = g.x.reserve; if (!always && !freeStands(g, a).some(s => !(R && R.stands.includes(s.id)))) return false; const rw = g.state.objects[a.runway], far = rw && turnSpot(rw, a); if (!far) return false; standOff(g, a, far); a.rg = 1; wait(a, 'Its gate is closing for construction', 'build'); return true;
 }
 function startGoAround(g, ac) {
   const s = g.state.objects[ac.stand]; if (s && s.aircraft === ac.id) s.aircraft = 0; const rw = g.state.objects[ac.runway]; noWait(g, ac);

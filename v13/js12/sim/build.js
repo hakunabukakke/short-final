@@ -7,7 +7,7 @@ import { nameTaxiways } from './signs.js';
 import { build$ } from './economy.js';
 import { laneOf, laneOk } from './deice.js';
 import { findCrossings, mayCross } from './cross.js';
-import { unclear } from './aircraft.js';
+import { unclear, regate } from './aircraft.js';
 import { sendHome } from './vehicles.js';
 import { vPath } from './vehicles.js';
 import { news } from './news.js';
@@ -46,6 +46,15 @@ function findLinks(g) {
 export const normRot = (I, rot) => { rot = int(rot) || 0; const n = I.rots || 1; if (I.diag && rot > 3 && rot < 8) return 4 + (rot - 4) % n; return (rot % n + n) % n; };
 
 // ---- derived state -----------------------------------------------------------------------------
+const join = (g, s) => { setTail(s, t => g.state.ground[t] === G.TAXI, N); s.gate = isGate(g.state, s, s.kind); return s.linked = standLinked(g, s); };
+// Which way could this stand face so that its tail meets a taxiway to a runway? Its own way first, then a quarter turn, then right round. -1 when none does.
+export function wayOut(g, s) {
+  const r0 = s.rot, base = r0 & 4; let r = -1; for (const k of [0, 1, 3, 2]) { s.rot = base | (r0 + k & 3); if (join(g, s)) { r = s.rot; break; } } s.rot = r0; join(g, s); return r;
+}
+// Light stands and private ramps have no front that matters: one that is empty and cut off, with a taxiway along another side, turns round by itself.
+export function turnRound(g, s) {
+  if (s.linked || s.aircraft || s.gate || s.w !== s.h || !(s.size === 'S' || s.kind === 'ga')) return false; const r = wayOut(g, s); if (r < 0) return false; s.rot = r; join(g, s); return true;
+}
 export function refresh(g) {
   const st = g.state, { ground, occ, objects } = st, K = {}, add = (k, o) => (K[k] || (K[k] = [])).push(o); g._rws = []; g._stands = [];
   for (const id in objects) { const o = objects[id], I = ITEMS[o.type]; if (o.type === 'runway') g._rws.push(o); else if (I.size) g._stands.push(o); else { add(o.type, o); const k = kindOf(o); if (k !== o.type) add(k, o); add('any', o); } }
@@ -64,7 +73,7 @@ export function refresh(g) {
   }
   g._iceT = new Set((K.deice || []).flatMap(o => laneOf(o).map(([x, y]) => idx(x, y)))); findLinks(g); const cq = (K.term || []).filter(o => o.ok), take = o => { if (o && !o.ok && ITEMS[o.type] && ITEMS[o.type].concourse) { o.ok = true; o.issue = null; cq.push(o); } };
   for (let i = 0; i < cq.length; i++) { const c = cq[i]; for (const L of g._links) if (L.a === c.id) take(objects[L.b]); else if (L.b === c.id) take(objects[L.a]); if (isDiag(c)) for (const o of K.concourse || []) if (isDiag(o) && sharesWall(o, c)) take(o); for (const t of touching(c, -1)) take(objects[occ[t]]); }
-  for (const s of g._stands) { setTail(s, t => ground[t] === G.TAXI, N); s.gate = isGate(st, s, s.kind); s.linked = standLinked(g, s); if (s.kind === 'cargo') { s.ok = !!K.warehouse; s.issue = s.ok ? null : 'Needs a cargo warehouse on the field'; } }
+  for (const s of g._stands) { join(g, s); turnRound(g, s); if (s.kind === 'cargo') { s.ok = !!K.warehouse; s.issue = s.ok ? null : 'Needs a cargo warehouse on the field'; } }
   findCrossings(g); nameRunways(g._rws); codeStands(g); try { nameTaxiways(g); } catch (e) { console.warn('signs', e); g._signs = []; }
   const sec = 1 + .2 * (st.upgrades.security || 0); let cap = 0; for (const o of K.term || []) if (o.ok) cap += ITEMS[o.type].cap; for (const o of K.concourse || []) if (o.ok) cap += ITEMS[o.type].cap; g._termCap = Math.round(cap * sec);
   g._spaces = 0; for (const o of K.lot || []) if (o.ok) g._spaces += ITEMS[o.type].spaces; const nt = (K.tower || []).length, nl = (K.tower_l || []).length; g._towers = nt + nl * 2; g._moveCap = 2 + (nt ? 9 + (nt - 1) * 4 : 0) + nl * 14;
@@ -252,28 +261,92 @@ export function reserveBuild(g, item, x, y, rot, x2, y2) {
   if (g.x.plough && g.x.plough.st === 0 && R.rws.includes(g.x.plough.rw)) { for (const id of g.x.plough.ids) sendHome(g, id); g.x.plough = null; }
   return { ok: true, until: R.until };
 }
-// ---- jobs waiting for a clear moment -----------------------------------------------------------
-// Pulling something down, or moving a stand, while an aircraft has it: the order goes in the book, the tower sends nobody new there,
-// and the crew starts by itself. o: {item: 'demolish' | 'move' | 'runway' (over a taxiway that is in use), x, y, x2, y2, rot, id}
-const tryOrder = (g, o, go) => o.item === 'runway' ? (go ? place : canPlace)(g, o.item, o.x, o.y, o.rot, o.x2, o.y2) : o.item === 'move' ? (go ? move : canMove)(g, o.id, o.x, o.y, o.rot) : go ? demolish(g, o.x, o.y, o.x2, o.y2) : planDemo(g, o.x, o.y, o.x2, o.y2);
-export function order(g, item, x, y, rot, x2, y2, id) {
-  const L = g.x.orders || (g.x.orders = []), o = { item, x, y, x2: x2 ?? x, y2: y2 ?? y, rot: rot || 0, id: id || 0, n: (g.x.ordN = (g.x.ordN || 0) + 1), at: g.state.time }; if (item !== 'demolish' && item !== 'move' && item !== 'runway') return { ok: false, reason: 'That can be done right away' }; if (L.length >= 6) return { ok: false, reason: 'The crews have six jobs waiting already' };
-  const r = tryOrder(g, o, false); if (r.ok) return tryOrder(g, o, true); if (!r.busy) return { ok: false, reason: r.reason };
-  if (item === 'runway') { o.ids = []; o.tiles = r.tiles.map(q => idx(q.x, q.y)); o.name = 'Runway ' + r.preview.names.join('/'); } else if (item === 'move') { const s = g.state.objects[id]; o.ids = [id]; o.tiles = tilesOf(s).map(([a, b]) => idx(a, b)); o.name = 'Moving ' + (s.code ? 'stand ' + s.code : ITEMS[s.type].name.toLowerCase()); } else { o.ids = r.objs.map(q => q.id); o.tiles = [...r.objs.flatMap(q => tilesOf(q).map(([a, b]) => idx(a, b))), ...r.line]; o.name = 'Taking down ' + (r.objs.length === 1 ? (r.objs[0].type === 'runway' ? 'runway ' + r.objs[0].names.join('/') : r.objs[0].code ? 'stand ' + r.objs[0].code : ITEMS[r.objs[0].type].name.toLowerCase()) : r.objs.length ? r.objs.length + ' things' : 'the taxiway'); }
-  for (const p of L.slice()) if (p.ids.length && p.ids.some(i => o.ids.includes(i))) L.splice(L.indexOf(p), 1); L.push(o); holdFor(g); return { ok: true, queued: true, name: o.name };
+// ---- the order book ----------------------------------------------------------------------------
+// Whatever cannot be done at this moment goes in the book: pulling down or moving something an aircraft has, a runway over a taxiway that is in use, and
+// building where something in the book has to go first. The tower sends nobody new there, and the crews do every bit as soon as it is clear.
+// o: {n, item: 'demolish' | 'move' | anything that can be built, x, y, x2, y2, rot, id, ids, line, tiles, put, r, name, cost, at, why}
+// ids and line: what is still to come down. put and r: what is going to stand there. why: what it is waiting for, in plain words.
+const MAXJOBS = 80, PATIENCE = 2880, HOLDS = new Set(['demolish', 'move']);
+const tryOrder = (g, o, go) => o.item === 'move' ? (go ? move : canMove)(g, o.id, o.x, o.y, o.rot) : (go ? place : canPlace)(g, o.item, o.x, o.y, o.rot, o.x2, o.y2);
+const going = g => { const s = new Set(); for (const o of g.x.orders || []) { if (o.item === 'demolish') for (const t of o.line || []) s.add(t); if (HOLDS.has(o.item)) for (const i of o.ids) { const q = g.state.objects[i]; if (q) for (const [a, b] of tilesOf(q)) s.add(idx(a, b)); } } return s; }; // pavement and plots that are about to be cleared
+// The map as it will be when everything in the book is done, for as long as fn runs.
+function ghost(g, fn) {
+  const st = g.state, keep = [st.ground, st.occ, st.scen, st.look, st.objects, g._graph, g._rws, g._byKind, g._q4, takenOf(st)]; st.ground = st.ground.slice(); st.occ = st.occ.slice(); st.scen = st.scen.slice(); st.look = st.look.slice(); const O = st.objects = { ...st.objects };
+  const wipe = o => { delete O[o.id]; for (const [a, b] of tilesOf(o)) { const t = idx(a, b); if (st.occ[t] !== o.id) continue; st.occ[t] = 0; st.ground[t] = G.GRASS; } for (const k in O) if (O[k].type === 'runway') for (const [a, b] of tilesOf(O[k])) { const t = idx(a, b); if (st.ground[t] !== G.RUNWAY) { st.ground[t] = G.RUNWAY; st.occ[t] = O[k].id; } } };
+  const lay = (o, put) => { O[o.id] = o; for (const t of put) { st.ground[t] = o.type === 'runway' ? G.RUNWAY : o.size ? G.STAND : G.BUILDING; st.occ[t] = o.id; st.scen[t] = 0; } if (ITEMS[o.type].lane) layLane(st, o); };
+  try {
+    let k = 65001; for (const o of g.x.orders || []) {
+      if (o.item === 'demolish') { for (const i of o.ids) if (O[i]) wipe(O[i]); for (const t of o.line || []) if (!st.occ[t]) { st.ground[t] = G.GRASS; st.scen[t] = 0; st.look[t] = 0; } continue; }
+      const I = ITEMS[o.item]; if (o.item === 'move') { const q = O[o.id]; if (!q || !o.r) continue; wipe(q); lay({ ...q, ...o.r }, o.put); } else if (!I || !o.put) continue; else if (I.tool === 'line') for (const t of o.put) { st.ground[t] = o.item === 'road' ? G.ROAD : G.TAXI; st.scen[t] = 0; } else if (I.tool === 'rect') for (const t of o.put) st.ground[t] = LOOK_ON[LOOK[o.item]] === 0 || o.item === 'trees' ? G.GRASS : G.APRON;
+      else if (o.item === 'runway') { const e = o.r.ext && O[o.r.ext]; lay(e ? { ...e, ...o.r } : { id: k++, type: 'runway', active: 0, status: 'free', ...o.r }, o.put); } else lay({ id: k++, type: o.item, ok: true, aircraft: 0, size: I.size, kind: I.kind, ...o.r }, o.put);
+    }
+    g._rws = Object.values(O).filter(o => o.type === 'runway'); g._byKind = { ...g._byKind, term: [], concourse: [] }; for (const i in O) { const q = kindOf(O[i]); if (q === 'term' || q === 'concourse') g._byKind[q].push(O[i]); }
+    g._q4 = takeQuarters(st); g._graph = null; return fn();
+  } finally { [st.ground, st.occ, st.scen, st.look, st.objects, g._graph, g._rws, g._byKind, g._q4] = keep; TAKEN.set(st, keep[9]); }
 }
-export function cancelOrder(g, n) { const L = g.x.orders || [], i = n === undefined ? L.length - 1 : L.findIndex(o => o.n === n || o.ids.includes(n)); if (i < 0) return { ok: false, reason: 'Nothing is waiting' }; const [o] = L.splice(i, 1); holdFor(g); return { ok: true, cancelled: true, name: o.name }; }
-function holdFor(g) { // what the tower keeps clear
-  const st = g.state, L = g.x.orders || []; if (g.x.mig) return; if (!L.length) { if (g.x.reserve && g.x.reserve.orders) g.x.reserve = null; return; } const R = { rws: [], stands: [], tiles: [], until: st.time + 60, name: '', orders: true };
-  for (const o of L) { for (const i of o.ids) { const q = st.objects[i]; if (!q) continue; if (q.type === 'runway') R.rws.push(i); else if (q.size) R.stands.push(i); } if (o.item !== 'move') for (const t of o.tiles) if (st.ground[t] === G.TAXI) R.tiles.push(t); } g.x.reserve = R;
-  const way = { rws: R.rws, stands: [], tiles: R.tiles }; for (const a of st.aircraft) if (a.phase === 'pushback' && a.stage === 0 && touches(way, a)) unclear(g, a);
+// Is it only in the way of what is in the book already? Then it can go in the book as well. r: what canPlace or canMove said. Same answer, or one with busy and queue set.
+export function later(g, r, item, x, y, rot, x2, y2, id) {
+  const L = g.x.orders; if (!L || !L.length || r.locked || r.poor || r.same) return r; let hit = !r.ok; if (r.ok) { const s = going(g); hit = s.size > 0 && r.tiles.some(t => s.has(idx(t.x, t.y))); if (!hit) return r; }
+  const q = ghost(g, () => item === 'move' ? canMove(g, id, x, y, rot) : canPlace(g, item, x, y, rot, x2, y2)); if (!q.ok && !q.busy) return r.ok ? { ...r, ok: false, reason: q.reason } : r; if (r.busy && !q.ok) return r;
+  return { ...q, ok: false, busy: true, queue: true, reason: 'After the crews have cleared the way' };
+}
+const nameOf = o => o.type === 'runway' ? 'runway ' + o.names.join('/') : o.code ? 'stand ' + o.code : ITEMS[o.type].name.toLowerCase();
+export function order(g, item, x, y, rot, x2, y2, id) {
+  const st = g.state, L = g.x.orders || (g.x.orders = []), o = { item, x: int(x), y: int(y), x2: int(x2 ?? x), y2: int(y2 ?? y), rot: rot || 0, id: id || 0, n: (g.x.ordN = (g.x.ordN || 0) + 1), at: st.time, play: g.x.play, ids: [], tiles: [] };
+  if (L.length >= MAXJOBS) return { ok: false, reason: 'The crews have ' + MAXJOBS + ' jobs waiting already' };
+  if (item === 'demolish') {
+    const r = planDemo(g, x, y, x2, y2); if (r.ok) return demolish(g, x, y, x2, y2); if (!r.busy) return { ok: false, reason: r.reason }; const old = new Set(), gone = new Set(); for (const p of L) if (p.item === 'demolish') { p.ids.forEach(i => gone.add(i)); (p.line || []).forEach(t => old.add(t)); }
+    o.ids = r.objs.map(q => q.id).filter(i => !gone.has(i)); o.line = r.line.filter(t => !old.has(t)); if (!o.ids.length && !o.line.length) return { ok: false, reason: 'The crews have that on their list already' };
+    for (const p of L.slice()) if (p.item === 'move' && o.ids.includes(p.id)) L.splice(L.indexOf(p), 1); dropBuilds(g, r.jobs); const obj = r.objs.filter(q => o.ids.includes(q.id)); o.tiles = [...obj.flatMap(q => tilesOf(q).map(([a, b]) => idx(a, b))), ...o.line]; o.name = 'Taking down ' + (obj.length === 1 ? nameOf(obj[0]) : obj.length ? obj.length + ' things' : 'the taxiway');
+  } else {
+    if (item !== 'move' && !(Object.prototype.hasOwnProperty.call(ITEMS, item))) return { ok: false, reason: 'Unknown item' }; const r0 = item === 'move' ? canMove(g, id, x, y, rot) : canPlace(g, item, x, y, rot, x2, y2), r = later(g, r0, item, x, y, rot, x2, y2, id); if (r.ok) return item === 'move' ? move(g, id, x, y, rot) : place(g, item, x, y, rot, x2, y2); if (!r.busy) return { ok: false, reason: r.reason };
+    o.put = r.put; o.cost = r.cost; o.r = { x: r.x, y: r.y, w: r.w, h: r.h, rot: r.rot }; for (const k of ['da', 'db', 'dA', 'dB', 'axis', 'len', 'n']) if (r[k] !== undefined) o.r[k] = r[k]; if (item === 'runway') { o.r.rot = 0; if (r.preview.extends) o.r.ext = r.preview.extends; else o.r.names = r.preview.names; }
+    if (item === 'move') { const s = st.objects[id]; o.ids = [id]; o.tiles = tilesOf(s).map(([a, b]) => idx(a, b)); o.name = 'Moving ' + nameOf(s); for (const p of L.slice()) { if (p.item === 'move' && p.id === id) L.splice(L.indexOf(p), 1); else if (p.item === 'demolish' && p.ids.includes(id)) p.ids = p.ids.filter(i => i !== id); } } else { o.tiles = item === 'runway' || r.w && ITEMS[item].tool === 'place' ? r.tiles.map(q => idx(q.x, q.y)) : r.put.slice(); o.name = item === 'runway' ? 'Runway ' + r.preview.names.join('/') : ITEMS[item].name; }
+  }
+  L.push(o); g.x.ordMax = Math.max(g.x.ordMax || 0, L.length); holdFor(g, true); const n = o.n; g._ordT = -9; g._ordS = null; orderTick(g); return { ok: true, queued: g.x.orders.some(q => q.n === n), name: o.name, jobs: g.x.orders.length };
+}
+function dropBuilds(g, ns) { if (ns && ns.length) g.x.orders = g.x.orders.filter(o => !ns.includes(o.n)); }
+export function cancelOrder(g, n) {
+  const L = g.x.orders || [], i = n === undefined ? L.length - 1 : L.findIndex(o => o.n === n || o.ids.includes(n)); if (i < 0) return { ok: false, reason: 'Nothing is waiting' };
+  const [o] = L.splice(i, 1); holdFor(g); return { ok: true, cancelled: true, name: o.name };
+}
+export function cancelAll(g) { const n = (g.x.orders || []).length; if (!n) return { ok: false, reason: 'Nothing is waiting' }; g.x.orders = []; holdFor(g); return { ok: true, count: n }; }
+function holdFor(g, fresh) { // what the tower keeps clear
+  const st = g.state, L = g.x.orders || []; g._rsv = null; if (g.x.mig) return; if (!L.length) { g.x.ordMax = 0; if (g.x.reserve && g.x.reserve.orders) g.x.reserve = null; return; } const R = { rws: [], stands: [], tiles: [], until: st.time + 60, name: '', orders: true };
+  for (const o of L) { if (HOLDS.has(o.item)) for (const i of o.ids) { const q = st.objects[i]; if (!q) continue; if (q.type === 'runway') R.rws.push(i); else if (q.size) R.stands.push(i); } if (o.item === 'demolish' ? o.line : o.item === 'runway' && !(o.cost > st.cash)) for (const t of o.item === 'demolish' ? o.line : o.tiles) if (st.ground[t] === G.TAXI) R.tiles.push(t); } g.x.reserve = R; g._rsv = R.tiles.length ? new Set(R.tiles) : null;
+  if (!fresh) return; const way = { rws: R.rws, stands: [], tiles: R.tiles }; for (const a of st.aircraft) if (a.phase === 'pushback' && a.stage === 0 && touches(way, a)) unclear(g, a); // not moving yet: it looks for another way, and takes this one after all when there is none
   if (g.x.plough && g.x.plough.st === 0 && R.rws.includes(g.x.plough.rw)) { for (const id of g.x.plough.ids) sendHome(g, id); g.x.plough = null; }
 }
-export function orderTick(g) {
-  const L = g.x.orders; if (!L || !L.length) return; let done = false;
-  for (const o of L.slice()) { const r = tryOrder(g, o, false); if (r.busy) { if (g.state.time - o.at > 2880) { L.splice(L.indexOf(o), 1); g.log('warn', o.name + ' never got a clear moment and was called off.'); } continue; } L.splice(L.indexOf(o), 1); const q = r.ok ? tryOrder(g, o, true) : r; done = true; if (q.ok) g.emit({ type: 'order', name: o.name, ok: true }); else { g.emit({ type: 'order', name: o.name, ok: false }); g.log('warn', o.name + ' was called off: ' + q.reason + '.'); } }
-  holdFor(g); return done;
+// Would the aircraft on stands that have to go be shut in without this pavement?
+function shutsIn(g, held, line) {
+  const st = g.state, was = held.filter(s => standLinked(g, s)); if (!was.length) return false; const g0 = st.ground, gr = g._graph; st.ground = g0.slice(); for (const t of line) st.ground[t] = G.GRASS; g._graph = null; try { return was.some(s => !standLinked(g, s)); } finally { st.ground = g0; g._graph = gr; }
 }
+const whoIs = (g, o) => { const a = o.aircraft && g._ac.get(o.aircraft); return a ? a.flight : null; };
+export function orderTick(g) {
+  const st = g.state, L = g.x.orders; if (!L || !L.length || g.x.sim - (g._ordT ?? -9) < .6 && g.x.sim >= (g._ordT ?? -9)) return; g._ordT = g.x.sim; let done = false; const fin = (o, ok) => { const i = g.x.orders.indexOf(o); if (i >= 0) g.x.orders.splice(i, 1); done = true; const left = g.x.orders.length, many = (g.x.ordMax || 0) > 1; if (!ok || !many || !left) g.emit({ type: 'order', name: o.name, ok, all: ok && many && !left }); };
+  for (const o of L) if (o.item === 'demolish' && !o.line) { const r = planDemo(g, o.x, o.y, o.x2, o.y2); o.ids = r.objs.map(q => q.id); o.line = r.line; } // from an older save
+  const held = []; for (const o of L) if (HOLDS.has(o.item)) for (const i of o.ids) { const q = st.objects[i]; if (q && q.size && q.aircraft) held.push(q); } for (const s of held) { const a = g._ac.get(s.aircraft); if (a) regate(g, a); }
+  const D = L.filter(o => o.item === 'demolish'), doomed = new Set(D.flatMap(o => o.ids)), rwLeft = g._rws.some(r => !doomed.has(r.id)), pave = []; for (const o of D) for (const t of o.line) if (st.ground[t] === G.TAXI && !tileBusy(g, t)) pave.push(t);
+  let keepPave = false; if (pave.length && held.length) { const key = st.mapRev + '|' + pave.length + '|' + held.map(s => s.id).join(); if (g._shutK !== key) { g._shutK = key; g._shutV = shutsIn(g, held, pave); } keepPave = g._shutV; }
+  for (const o of D) {
+    let why = null; const objs = [], line = []; o.ids = o.ids.filter(i => st.objects[i]); o.line = o.line.filter(t => !st.occ[t] && (st.ground[t] === G.TAXI || st.ground[t] === G.ROAD || st.ground[t] === G.APRON || st.scen[t] || st.look[t]));
+    for (const i of o.ids) { const q = st.objects[i], u = objBusy(g, q); if (u) { why = why || u; continue; } if (q.type === 'runway' && !rwLeft && held.length) { why = why || whoIs(g, held[0]) + ' still has to leave'; continue; } objs.push(q); }
+    for (const t of o.line) { if (st.ground[t] === G.TAXI) { const u = tileBusy(g, t); if (u) { why = why || u + ' is on its way along it'; continue; } if (keepPave) { why = why || (whoIs(g, held[0]) || 'An aircraft') + ' still has to come out'; continue; } } line.push(t); }
+    if (objs.length || line.length) { pull(g, { objs, line, ...tally(g, objs, line) }); done = true; const A = new Set(objs.map(q => q.id)), B = new Set(line); o.ids = o.ids.filter(i => !A.has(i)); o.line = o.line.filter(t => !B.has(t)); o.tiles = o.tiles.filter(t => !B.has(t) && !objs.some(q => tilesOf(q).some(([a, b]) => idx(a, b) === t))); }
+    if (done && (o.ids.length || o.line.length)) o.name = 'Taking down ' + (o.ids.length === 1 ? nameOf(st.objects[o.ids[0]]) : o.ids.length ? o.ids.length + ' things' : 'the taxiway');
+    o.why = why; if (!o.ids.length && !o.line.length) fin(o, true); else if (st.time - o.at > PATIENCE && !(g.x.closed)) { g.log('warn', o.name + ' never got a clear moment and was called off.'); fin(o, false); }
+  }
+  // Building: in the order it was asked for where one thing stands on another, otherwise whatever can be done.
+  const sig = st.mapRev + '|' + g.x.orders.length; if (g._ordS === sig && !done && !g.x.orders.some(o => o.wait)) { holdFor(g); return done; }
+  const gone = going(g); let first = true; for (const o of g.x.orders.slice()) {
+    if (o.item === 'demolish') { first = false; continue; } if (o.item !== 'move' && (o.tiles.some(t => gone.has(t)) || o.put.some(t => gone.has(t)))) { o.why = 'The old things there have to go first'; first = false; continue; }
+    const r = tryOrder(g, o, false); o.wait = 0; if (r.ok) { const last = g.x.undo[g.x.undo.length - 1], q = tryOrder(g, o, true); if (g.x.undo[g.x.undo.length - 1] !== last) g.x.undo.pop(); if (q.ok) { fin(o, true); continue; } } // what the crews did is not taken back with Undo: that is for the last thing done by hand
+    if (r.poor) { o.why = 'Waiting for money: ' + money(r.cost); o.wait = 1; first = false; continue; } if (r.busy) { o.why = r.reason; o.wait = 1; if (st.time - o.at > PATIENCE && !g.x.closed) { g.log('warn', o.name + ' never got a clear moment and was called off.'); fin(o, false); } first = false; continue; }
+    if (!first && !r.locked && !r.same) { o.why = 'Another job has to be done first'; continue; } g.log('warn', o.name + ' was called off: ' + r.reason + '.'); fin(o, false);
+  }
+  g._ordS = st.mapRev + '|' + g.x.orders.length; holdFor(g); return done;
+}
+export function jobs(g) { return (g.x.orders || []).map(o => ({ n: o.n, name: o.name, item: o.item, cost: o.cost || 0, why: o.why || null, x: o.tiles.length ? o.tiles[o.tiles.length >> 1] % N + .5 : o.x, y: o.tiles.length ? Math.floor(o.tiles[o.tiles.length >> 1] / N) + .5 : o.y })); }
 export function clearReserve(g) { const had = !!g.x.reserve; g.x.reserve = null; return { ok: true, had }; }
 export const touches = (R, a) => (a.runway && R.rws.includes(a.runway)) || (a.stand && R.stands.includes(a.stand)) || [a.zones, a.nx && a.nx.zones].some(l => l && l.some(z => R.rws.includes(z.r))) || (R.tiles.length > 0 && [a.claims, a.nx && a.nx.claims].some(l => l && l.some(c => R.tiles.includes(c.t))));
 
@@ -312,7 +385,7 @@ export function paint(g, id, c1, c2, all) {
 function rehome(g, id) { for (const v of g.state.vehicles) if (v.home === id && v.state === 'back') { v.via = -1; sendHome(g, v.id); } }
 
 // ---- demolition --------------------------------------------------------------------------------
-export function canDemolish(g, x, y, x2, y2) { const r = planDemo(g, x, y, x2, y2); return { ok: r.ok, busy: r.busy, reason: r.reason, refund: r.refund, cost: r.cost, count: r.objs.length + r.line.length, tiles: r.tiles }; }
+export function canDemolish(g, x, y, x2, y2) { const r = planDemo(g, x, y, x2, y2); return { ok: r.ok, busy: r.busy, reason: r.reason, refund: r.refund, cost: r.cost, count: r.objs.length + r.line.length, tiles: r.tiles, jobs: r.jobs ? r.jobs.length : 0 }; }
 function planDemo(g, x, y, x2, y2) {
   const st = g.state, out = { ok: false, reason: null, refund: 0, cost: 0, objs: [], line: [], tiles: [] }; x = int(x); y = int(y); x2 = x2 === undefined || x2 === null ? x : int(x2); y2 = y2 === undefined || y2 === null ? y : int(y2); if (x !== x || y !== y || x2 !== x2 || y2 !== y2 || !inMap(x, y)) { out.reason = 'Off the map'; return out; } x2 = clamp(x2, 0, N - 1); y2 = clamp(y2, 0, N - 1);
   const seen = new Set(); let foreign = false, bad = null; const area = x !== x2 || y !== y2;
@@ -323,10 +396,15 @@ function planDemo(g, x, y, x2, y2) {
     else if (!s && v === G.GRASS && st.look[t]) { out.line.push(t); out.tiles.push({ x: a, y: b, ok: true }); }
     else if (s && v !== G.WATER) { out.line.push(t); out.cost += clearCost(s); out.tiles.push({ x: a, y: b, ok: true }); }
   }
-  out.busy = !!bad; if (bad) out.reason = bad; else if (!out.objs.length && !out.line.length) out.reason = foreign ? 'That is not yours to remove' : 'Nothing to remove here'; else if (out.cost > out.refund && out.cost - out.refund > st.cash) out.reason = 'Not enough cash to clear this'; else out.ok = true; return out;
+  { const X0 = Math.min(x, x2), X1 = Math.max(x, x2), Y0 = Math.min(y, y2), Y1 = Math.max(y, y2); out.jobs = (g.x.orders || []).filter(o => !HOLDS.has(o.item) && o.tiles.some(t => { const a = t % N, b = Math.floor(t / N); return a >= X0 && a <= X1 && b >= Y0 && b <= Y1; })).map(o => o.n); } // planned, but not there yet
+  out.busy = !!bad; if (bad) out.reason = bad; else if (!out.objs.length && !out.line.length && out.jobs.length) out.ok = true; else if (!out.objs.length && !out.line.length) out.reason = foreign ? 'That is not yours to remove' : 'Nothing to remove here'; else if (out.cost > out.refund && out.cost - out.refund > st.cash) out.reason = 'Not enough cash to clear this'; else out.ok = true; return out;
 }
 export function demolish(g, x, y, x2, y2) {
-  const r = planDemo(g, x, y, x2, y2), st = g.state; if (!r.ok) return { ok: false, reason: r.reason, refund: 0 }; const wipe = [];
+  const r = planDemo(g, x, y, x2, y2); if (!r.ok) return { ok: false, reason: r.reason, refund: 0 }; if (r.jobs.length) { dropBuilds(g, r.jobs); holdFor(g); if (!r.objs.length && !r.line.length) return { ok: true, refund: 0, cost: 0, cancelled: r.jobs.length }; } return pull(g, r);
+}
+function tally(g, objs, line) { const st = g.state; let refund = 0, cost = 0; for (const o of objs) refund += Math.round((o.paid || 0) * .4); for (const t of line) { const v = st.ground[t]; if (v === G.TAXI || v === G.ROAD || v === G.APRON) refund += Math.round((v === G.TAXI ? ITEMS.taxi.cost : v === G.ROAD ? ITEMS.road.cost : ITEMS.apron.cost) * .25); else if (st.scen[t]) cost += clearCost(st.scen[t]); } return { refund, cost }; }
+function pull(g, r) {
+  const st = g.state, wipe = [];
   for (const o of r.objs) { delete st.objects[o.id]; const rest = o.type === 'runway' ? g._rws.filter(q => q !== o && st.objects[q.id]) : []; for (const [a, b] of tilesOf(o)) { const t = idx(a, b), q = rest.find(q => tilesOf(q).some(([c, d]) => c === a && d === b)); if (q) { st.occ[t] = q.id; continue; } st.occ[t] = 0; st.ground[t] = G.GRASS; wipe.push(t); } }
   for (const t of r.line) { if (st.ground[t] !== G.FIELD || st.scen[t]) st.ground[t] = G.GRASS; st.scen[t] = 0; st.look[t] = 0; wipe.push(t); } st.cash += r.refund - r.cost; const set = new Set(wipe);
   for (const v of st.vehicles) if (v.land && set.has(idx(clamp(Math.floor(v.x), 0, N - 1), clamp(Math.floor(v.y), 0, N - 1)))) v.state = 'gone'; g.x.undo = g.x.undo.filter(u => !u.tiles.some(t => set.has(t[0])) && !(u.ext && !st.objects[u.ext.id]) && !(u.obj && !st.objects[u.obj]) && !(u.mv && !st.objects[u.mv.id]));
@@ -334,7 +412,7 @@ export function demolish(g, x, y, x2, y2) {
   const t0 = wipe[0]; g.emit({ type: 'demolish', x: t0 % N + .5, y: Math.floor(t0 / N) + .5 }); return { ok: true, refund: r.refund, cost: r.cost };
 }
 export function undo(g) {
-  if (g.x.orders && g.x.orders.length) return cancelOrder(g); const st = g.state, U = g.x.undo, u = U[U.length - 1]; if (!u) return { ok: false, reason: 'Nothing to undo' }; if (g.x.play - u.at > 60) { U.length = 0; return { ok: false, reason: 'Too late to undo that: sell it instead' }; }
+  const st = g.state, U = g.x.undo, u = U[U.length - 1], J = g.x.orders || [], j = J.length && J.reduce((a, b) => b.n > a.n ? b : a); if (j && !(u && u.at > (j.play || 0) && g.x.play - u.at <= 60)) return cancelOrder(g, j.n); if (!u) return { ok: false, reason: 'Nothing to undo' }; if (g.x.play - u.at > 60) { U.length = 0; return { ok: false, reason: 'Too late to undo that: sell it instead' }; }
   if (u.obj || u.ext) { const o = st.objects[u.obj || u.ext.id]; if (!o) { U.pop(); return { ok: false, reason: 'It is already gone' }; } const b = objBusy(g, o); if (b) return { ok: false, reason: 'Cannot undo: ' + b }; } else if (!u.mv) for (const [t] of u.tiles) { const b = st.ground[t] === G.TAXI && tileBusy(g, t); if (b) return { ok: false, reason: 'Cannot undo: ' + b + ' is cleared along it' }; }
   // Something may have been built on top since (apron under a stand): then the older record cannot be rolled back.
   if (!u.obj && !u.ext && !u.mv) for (const [t] of u.tiles) if (st.occ[t]) { U.pop(); return { ok: false, reason: 'Something else has been built there' }; }

@@ -8,7 +8,7 @@ import { Windows } from './windows.js';
 import { flights, contracts, weather, log, kindName } from './panels_ops.js';
 import { finance, goals, upgrades } from './panels_money.js';
 import { airline } from './panels_airline.js';
-import { settings, help, menu, inspect } from './panels_misc.js';
+import { settings, help, menu, works, inspect } from './panels_misc.js';
 import { paper, welcome, TIPS } from './news.js';
 
 const SHORT = { // what it is for, in one breath; shown on the build cards. The full description is in config
@@ -41,6 +41,7 @@ export class UI {
       finance: { title: 'Finance', icon: 'finance', width: 440, build: b => finance(b, this) },
       goals: { title: 'Goals', icon: 'goals', width: 400, build: b => goals(b, this) },
       upgrades: { title: 'Upgrades', icon: 'upgrades', width: 420, build: b => upgrades(b, this) },
+      works: { title: 'Construction', icon: 'demolish', width: 420, build: b => works(b, this) },
       weather: { title: 'Weather', icon: 'weather', width: 400, build: b => weather(b, this) },
       log: { title: "Spotter's log", short: 'Spotting', icon: 'log', width: 440, build: b => log(b, this) },
       settings: { title: 'Settings', icon: 'settings', width: 380, build: b => settings(b, this) },
@@ -252,9 +253,10 @@ export class UI {
     else if (v) t = [v.names && 'Runway ' + (Array.isArray(v.names) ? v.names.join('/') : v.names), r.w && I && I.tool === 'runway' && Math.round(r.len || Math.max(r.w, r.h)) + ' tiles, ' + rwyFt(r.len || Math.max(r.w, r.h)), v.gate && 'Gate with a jet bridge', v.connects === true && 'Connected', v.connects === false && (I && I.cat === 'stands' ? 'No taxiway behind the tail yet' : 'Not connected yet')].filter(Boolean).join('. ');
     if (ok && dem && r.names && r.names.length) t = 'Comes down for good: ' + (r.names.length > 3 ? r.names.slice(0, 2).join(', ') + ' and ' + (r.names.length - 2) + ' more' : r.names.join(', '));
     if (!t) t = dem ? 'This comes down for good' : land ? 'More room to be ambitious in' : 'Drag to adjust';
-    if (p.wait) t += '. Crews can start when it is clear';
+    if (dem && r && r.jobs && !(r.count > 0)) t = r.jobs === 1 ? 'Takes one planned job off the list' : 'Takes ' + r.jobs + ' planned jobs off the list';
+    if (p.wait) t = r.queue ? 'The crews build it once the old things here are gone' : r.split ? t : t + '. The crews start as soon as it is clear';
     set(this.pR, t); cls(this.pR, 'no', !ok && !(r && r.same) && !p.wait);
-    set(this.bOk.lastChild, p.wait ? (mv ? 'Move when clear' : dem ? 'Demolish when clear' : 'Build when clear') : mv ? 'Move here' : dem ? 'Demolish' : land ? 'Buy' : cost != null && ok ? 'Build ' + moneyS(cost) : 'Build'); this.bOk.disabled = !ok && !p.wait; const turn = !way && (p.canRotate != null ? p.canRotate : I && I.rots > 1), wipe = !this.desk && (dem || (I && I.tool !== 'place')); show(this.bRot, turn); show(this.bCan, wipe); cls(this.pBtns, 'one', !turn && !wipe); cls(this.pBtns, 'two', !turn !== !wipe); cls(this.bOk, 'danger', dem);
+    set(this.bOk.lastChild, p.wait ? 'Add to queue' : mv ? 'Move here' : dem ? 'Demolish' : land ? 'Buy' : cost != null && ok ? 'Build ' + moneyS(cost) : 'Build'); this.bOk.disabled = !ok && !p.wait; const turn = !way && (p.canRotate != null ? p.canRotate : I && I.rots > 1), wipe = !this.desk && (dem || (I && I.tool !== 'place')); show(this.bRot, turn); show(this.bCan, wipe); cls(this.pBtns, 'one', !turn && !wipe); cls(this.pBtns, 'two', !turn !== !wipe); cls(this.bOk, 'danger', dem);
   }
 
   // ---- per frame
@@ -289,12 +291,14 @@ export class UI {
   }
   paintAlerts(A) {
     const L = A.slice().sort((a, b) => (b.sev === 'bad') - (a.sev === 'bad')), S = Object.values(this.game.state.objects || {}).filter(r => r.type === 'runway' && r.snowed && (r.plough || 'none') === 'none'), max = this.desk ? 6 : this.land ? 3 : 4, vis = L.slice(0, L.length > max ? max - 1 : max), more = L.length - vis.length;
-    const list = S.slice(0, 1).map(r => ({ k: 'snow' + r.id, r })).concat(vis.map(a => ({ k: 'a' + a.id, a }))); if (more) list.push({ k: 'more', n: more });
+    const list = (this.game.x.closed ? [{ k: 'closed', c: 1 }] : []).concat(S.slice(0, 1).map(r => ({ k: 'snow' + r.id, r })), (this.game.x.orders || []).length ? [{ k: 'works', w: this.game.x.orders.length }] : [],vis.map(a => ({ k: 'a' + a.id, a }))); if (more) list.push({ k: 'more', n: more });
     keyed(this.alerts, list, x => x.k, x => {
       if (x.k === 'more') { const n = h('button', { type: 'button', class: 'abtn', 'aria-label': 'More alerts', onclick: () => this.open('goals') }, h('b')); return n; }
+      if (x.w) { const n = h('button', { type: 'button', class: 'abtn wbtn', onclick: () => this.open('works') }, icon('demolish', 28)); n.b = h('span', { class: 'cnt' }); n.append(n.b); return n; }
+      if (x.c) { const t = h('span', {}), n = h('div', { class: 'schip', role: 'status' }, h('button', { type: 'button', class: 'schipt', onclick: () => this.open('works') }, t), btn('Open', () => { if (this.act('setClosed', false).ok) this.toast('Open again', 'good'); }, { cls: 'primary' })); n.t = t; return n; }
       if (x.r) { const id = x.r.id, t = h('span', {}), p = btn('Plough', () => this.plough(id), { cls: 'primary' }), n = h('div', { class: 'schip', role: 'status' }, icon('plough', 32), t, p); n.t = t; n.p = p; return n; }
       const ic = icon('warn', 26), n = h('button', { type: 'button', class: 'abtn', onclick: () => this.jump(n.a) }, ic); n.ic = ic; return n;
-    }, (n, x) => { if (x.k === 'more') set(n.firstChild, '+' + x.n); else if (x.r) { set(n.t, `${(x.r.names || []).join('/')} is snowed in`); const c = this.ploughCost(x.r.id); set(n.p.lastChild, c ? 'Plough ' + moneyS(c) : 'Plough'); } else { n.a = x.a; setIcon(n.ic, x.a.sev === 'bad' ? 'bad' : 'warn'); if (n.__l !== x.a.text) { n.__l = x.a.text; n.setAttribute('aria-label', x.a.text); n.title = x.a.text; } } });
+    }, (n, x) => { if (x.k === 'more') set(n.firstChild, '+' + x.n); else if (x.w) { set(n.b, x.w); n.setAttribute('aria-label', x.w + ' construction jobs waiting'); } else if (x.c) { const C = this.game.x.closed, k = this.game.state.aircraft.filter(a => a.visible).length; set(n.t, C && C.clear ? 'Closed, field is clear' : 'Closed, ' + k + ' still to leave'); } else if (x.r) { set(n.t, `${(x.r.names || []).join('/')} is snowed in`); const c = this.ploughCost(x.r.id); set(n.p.lastChild, c ? 'Plough ' + moneyS(c) : 'Plough'); } else { n.a = x.a; setIcon(n.ic, x.a.sev === 'bad' ? 'bad' : 'warn'); if (n.__l !== x.a.text) { n.__l = x.a.text; n.setAttribute('aria-label', x.a.text); n.title = x.a.text; } } });
   }
   // ---- snow clearing
   ploughCost(id) { try { return (this.game.ploughCost && this.game.ploughCost(id)) || 0; } catch (_) { return 0; } }
@@ -355,7 +359,7 @@ export class UI {
     if (a.id === 'demolish' && info.kind === 'ground') { const x = info.id % N, y = Math.floor(info.id / N); if (this.act('demolish', x, y, x, y).ok) this.wins.close('inspect'); return; }
     const [k, arg] = String(a.id).split(':');
     if (this.panels[k]) return this.open(k);
-    if (k === 'demolish' && o) { const [x, y] = this.tileOf(o), c = this.game.canDemolish(x, y, x, y); if (!c.ok && c.busy) { const q = this.act('order', 'demolish', x, y, 0, x, y); if (q.ok) { this.wins.done('inspect'); this.toast(q.name + ': crews start as soon as it is clear', 'good'); } return; } if (this.act('demolish', x, y, x, y).ok) { this.wins.done('inspect'); this.sound('demolish'); } return; }
+    if (k === 'demolish' && o) { const [x, y] = this.tileOf(o), c = this.game.canDemolish(x, y, x, y); if (!c.ok && c.busy) { const q = this.act('order', 'demolish', x, y, 0, x, y); if (q.ok) { this.wins.done('inspect'); this.toast(q.queued ? q.name + ': in the queue' : q.name + ': done', 'good'); } return; } if (this.act('demolish', x, y, x, y).ok) { this.wins.done('inspect'); this.sound('demolish'); } return; }
     if (a.act) this.act(a.act, ...(a.args || [])); else if (arg !== undefined) this.act(k, info.id, arg); else this.act(k, info.id);
     this.refresh();
   }
@@ -401,7 +405,8 @@ export class UI {
       case 'touchdown': this.sound('touchdown', at); break;
       case 'pushback': this.sound('radio', at); break; case 'boarding': this.sound('chime', at); break;
       case 'cash': if (ev.amount > 0 && this.real - this.cashAt > 1.2) { this.cashAt = this.real; this.sound('cash', at); } break;
-      case 'order': this.toast(ev.ok ? ev.name + ': done' : ev.name + ' was called off', ev.ok ? 'good' : 'warn'); break;
+      case 'order': this.toast(ev.all ? 'All construction jobs are done' : ev.ok ? ev.name + ': done' : ev.name + ' was called off', ev.ok ? 'good' : 'warn'); break;
+      case 'closed': this.sound('chime'); this.toast('Everybody is gone. The field is yours', 'good'); break;
       case 'build': this.sound('build', at); break; case 'demolish': this.sound('demolish', at); break;
       case 'levelup': this.sound('fanfare'); this.lvlEv = ev; this.lvlAt = this.real; break; // the sim's own headline follows
       case 'news': this.news(ev); break;

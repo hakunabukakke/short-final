@@ -1,5 +1,6 @@
 // Settings, how to play, the panel menu and the inspect window.
 import { REGIONS, REGION_KEYS, CITY } from '../regions.js';
+import { moneyS } from './dom.js';
 import { h, canvas, set, cls, show, keyed, btn, askBtn, slider, toggle, bar } from './dom.js';
 import { icon, base } from './icons.js';
 import { view } from '../view.js';
@@ -9,12 +10,26 @@ import { PAINTS, ITEMS } from '../config.js';
 export function menu(body, ui) {
   const grid = h('div', { class: 'mgrid' }); body.append(grid); const B = {};
   for (const id of ui.panelIds) { const s = ui.panels[id], c = h('span', { class: 'cnt', hidden: true }); B[id] = c; grid.append(h('button', { type: 'button', class: 'mbtn', onclick: () => ui.open(id) }, icon(s.icon, 48), h('span', { text: s.short || s.title }), c)); }
-  return () => { const n = (ui.game.state.offers || []).length; show(B.contracts, n); set(B.contracts, n); const a = (ui.game.state.advice || []).length; show(B.goals, a); set(B.goals, a); };
+  return () => { const n = (ui.game.state.offers || []).length; show(B.contracts, n); set(B.contracts, n); const a = (ui.game.state.advice || []).length; show(B.goals, a); set(B.goals, a); const j = (ui.game.x.orders || []).length; show(B.works, j); set(B.works, j); };
+}
+// What the crews still have to do, and closing the airport for it.
+export function works(body, ui) {
+  const st = h('h3', {}), sub = h('p', {}), sw = btn('', () => { const r = ui.act('setClosed', !ui.game.x.closed); if (r.ok) ui.toast(r.closed ? 'Closed. Everybody is on the way out' : 'Open again', 'good'); up(); }, { cls: 'primary' });
+  const head = h('h3', { class: 'sec' }), list = h('div', { class: 'alist' }), none = h('p', { class: 'mut', text: 'Nothing is waiting. When something you build, move or demolish is in use, choose Add to queue. The crews do each part as soon as it is clear, and what goes in its place can be queued as well.' }), all = btn('Call everything off', () => { if (ui.act('cancelOrders').ok) ui.toast('All jobs called off', 'good'); up(); }, { cls: 'quiet' });
+  body.append(h('article', { class: 'card' }, h('div', { class: 'chead' }, h('div', { class: 'grow' }, st), sw), sub), head, none, list, h('div', { class: 'row end' }, all));
+  const up = () => {
+    const g = ui.game, C = g.x.closed, J = g.jobs(), n = g.state.aircraft.filter(a => a.visible).length, cost = J.reduce((s, j) => s + j.cost, 0); set(st, C ? 'Closed' : 'Open for traffic'); set(sw.lastChild, C ? 'Open airport' : 'Close airport');
+    set(sub, !C ? 'Close it for a big renovation: nobody new comes in, whoever is here leaves, and then everything can go at once. Airlines take it well for a day.' : C.clear ? 'Everybody is gone. Build whatever you like, then open again.' : n + (n === 1 ? ' aircraft still has' : ' aircraft still have') + ' to leave.');
+    set(head, J.length ? J.length + (J.length === 1 ? ' job' : ' jobs') + ' waiting' + (cost ? ', ' + moneyS(cost) : '') : 'Jobs'); show(none, !J.length); show(all, J.length > 1);
+    keyed(list, J, j => j.n, j => { const t = h('b'), w = h('small', { class: 'mut' }), go = h('button', { type: 'button', class: 'adv grow', onclick: () => ui.jump({ id: 'job', text: el.j.name + (el.j.why ? '. ' + el.j.why : ''), x: el.j.x, y: el.j.y }) }, icon(j.item === 'demolish' ? 'demolish' : 'confirm', 26), h('span', { class: 'grow jobt' }, t, w)), el = h('div', { class: 'row job' }, go, h('button', { type: 'button', class: 'btn', 'aria-label': 'Call it off', onclick: () => { ui.act('cancelOrder', el.j.n); up(); } }, icon('clear', 20))); el.t = t; el.w = w; return el; }, (el, j) => { el.j = j; set(el.t, j.name + (j.cost ? ', ' + moneyS(j.cost) : '')); set(el.w, j.why || 'Next'); });
+  };
+  up(); return up;
 }
 const HOW = [
   ['Move around', 'Drag to pan, pinch or scroll to zoom. Tap anything to inspect it. Tap an aircraft, then Follow, to ride along.'],
   ['Build', 'Pick a category, pick an item, then tap or drag on the map. By touch, nothing is paid for until you press Build. With a mouse, a click or a finished drag builds at once. Undo refunds the last job in full for one minute.'],
   ['Move things', 'Tap a building or a stand and choose Move. It costs less than building it again. Taxiways and runways can run straight or on the diagonal.'],
+  ['Renovate', 'Something in use? Choose Add to queue. The crews start on each part as soon as it is clear, and you can queue what goes there next. For a big job, close the airport under Offices, Construction.'],
   ['Make it work', 'A stand needs a taxiway to a runway. A terminal needs a road to the highway. Put a stand nose-in against a terminal and it becomes a gate.'],
   ['Get paid', 'Accept contracts. Airlines pay for each turn, passengers spend money in the terminal, and you can sell fuel at a markup.'],
   ['Weather', 'Aircraft land into wind. Low cloud and fog need an instrument landing system. Night flights need runway lights.'],
