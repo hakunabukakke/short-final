@@ -2,7 +2,7 @@
 import { N, BORDER, PARCEL, G, DIR, AIRCRAFT, ITEMS, LOOK, LOOK_ON, LEVELS, RWY_UPGRADES, UPGRADES, rwyFt } from '../config.js';
 import { idx, inMap, clamp, money } from './util.js';
 import { graphOf, standEntry, standLinked, parkPoint } from './graph.js';
-import { setTail, AXIS, D8, UNIT, tilesOf, diagTiles, rwLat, rwOrg, rwPoint, rwAlong, isDiag, face8, sizeD, boxD, quartersD, insideD, centreOf, frameOf, ringD, sharesWall, cornerGap, stubGap, linkPoints, gapStyles, gapTiles } from './geom.js';
+import { setTail, AXIS, D8, UNIT, tilesOf, diagTiles, rwLat, rwOrg, rwPoint, rwAlong, isDiag, face8, sizeD, boxD, quartersD, insideD, centreOf, frameOf, ringD, cornersOf, sharesWall, cornerGap, stubGap, linkPoints, gapStyles, gapTiles } from './geom.js';
 import { nameTaxiways } from './signs.js';
 import { flow$, build$ } from './economy.js';
 import { laneOf, laneOk } from './deice.js';
@@ -46,7 +46,7 @@ function findLinks(g) {
 export const normRot = (I, rot) => { rot = int(rot) || 0; const n = I.rots || 1; if (I.diag && rot > 3 && rot < 8) return 4 + (rot - 4) % n; return (rot % n + n) % n; };
 
 // ---- derived state -----------------------------------------------------------------------------
-const join = (g, s) => { setTail(s, t => g.state.ground[t] === G.TAXI, N); s.gate = isGate(g.state, s, s.kind); return s.linked = standLinked(g, s); };
+const join = (g, s) => { setTail(s, t => g.state.ground[t] === G.TAXI, N); const flat = flatGate(g.state, s, s.kind); s.gate = flat || cornerGate(g.state, s, s.kind); if (s.gate && !flat) s.cg = 1; else delete s.cg; return s.linked = standLinked(g, s); };
 // Which way could this stand face so that its tail meets a taxiway to a runway? Its own way first, then a quarter turn, then right round. -1 when none does.
 export function wayOut(g, s) {
   const r0 = s.rot, base = r0 & 4; let r = -1; for (const k of [0, 1, 3, 2]) { s.rot = base | (r0 + k & 3); if (join(g, s)) { r = s.rot; break; } } s.rot = r0; join(g, s); return r;
@@ -94,7 +94,21 @@ const bridgeTile = s => { const d = DIR[s.rot], k = (s.w + 1) / 2, x = s.x + (s.
 function gateD(st, s) {
   const F = frameOf(s), k = s.size === 'L' ? 1.25 : .8, f = F.n / 2 + .3, x = F.cx + F.ux * f + F.uy * k, y = F.cy + F.uy * f - F.ux * k; for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; if (!isDiag(o) || !I || !(I.concourse || I.terminal) || !o.ok || !insideD(o, x, y)) continue; if (I.concourse) return true; if (face8(o.rot) === ((face8(s.rot) + 4) & 7)) return false; const T = frameOf(o); return !(o.type === 'term_l' && T.n / 2 - ((x - T.cx) * T.ux + (y - T.cy) * T.uy) < 1.1); } return false;
 }
-const isGate = (st, s, kind) => { if (kind !== 'pax' || s.size === 'S') return false; if (isDiag(s)) return gateD(st, s); for (const t of bridgeTile(s)) { const o = st.objects[st.occ[t]], I = o && ITEMS[o.type]; if (!I || isDiag(o)) continue; if (I.concourse && o.ok) return true; if (I.terminal && o.ok && o.rot !== ((s.rot + 2) & 3) && !(o.type === 'term_l' && frontRow(o, t))) return true; } return false; };
+const flatGate = (st, s, kind) => { if (kind !== 'pax' || s.size === 'S') return false; if (isDiag(s)) return gateD(st, s); for (const t of bridgeTile(s)) { const o = st.objects[st.occ[t]], I = o && ITEMS[o.type]; if (!I || isDiag(o)) continue; if (I.concourse && o.ok) return true; if (I.terminal && o.ok && o.rot !== ((s.rot + 2) & 3) && !(o.type === 'term_l' && frontRow(o, t))) return true; } return false; };
+// A stand that points at the corner of a building: the bridge starts at the wall on the aircraft's left, half a tile round the corner (bridge() in
+// tools/bake/models_world.py, corner). Not over the road side, and only where it stays clear of whoever is parked next door.
+function cornerGate(st, s, kind) {
+  if (kind !== 'pax' || s.size !== 'M' && s.size !== 'L') return false; const F = frameOf(s), px = F.cx + F.ux * F.n / 2, py = F.cy + F.uy * F.n / 2, lx = F.uy, ly = -F.ux, C = Math.SQRT1_2, wx = (F.ux + lx) * C, wy = (F.uy + ly) * C, nx = (lx - F.ux) * C, ny = (ly - F.uy) * C, at = (f, l) => [px + F.ux * f / 18 + lx * l / 18, py + F.uy * f / 18 + ly * l / 18];
+  for (const id in st.objects) {
+    const o = st.objects[id], I = ITEMS[o.type]; if (!I || !(I.terminal || I.concourse) || !o.ok || isDiag(o) === isDiag(s) || Math.hypot(o.x + o.w / 2 - px, o.y + o.h / 2 - py) > 9) continue; const K = cornersOf(o), i = K.findIndex(([x, y]) => Math.hypot(x - px, y - py) < .12); if (i < 0) continue;
+    const far = [K[(i + 1) & 3], K[(i + 3) & 3]].find(([x, y]) => { const l = Math.hypot(x - px, y - py); return l > 1.2 && ((x - px) * wx + (y - py) * wy) / l > .99; }); if (!far) continue;
+    if (I.terminal) { const d = D8[face8(o.rot)], l = Math.hypot(...d), side = (d[0] * nx + d[1] * ny) / l; if (side > .9 || o.type === 'term_l' && Math.abs(side) < .1 && (d[0] * F.ux + d[1] * F.uy) / l < 0) return false; } // the kerb, or the open deck above it
+    const L = s.size === 'L', w = L ? 14 : 9.6, q = L ? 3.6 : 2.9, r = at((w - q) * C, (w + q) * C), door = L ? at(-17.9, 5.9) : at(-11.3, 4.8), rest = L ? at(-10, 16) : at(-5.4, 10.8), t = idx(Math.floor(r[0]), Math.floor(r[1])), g = st.ground[t]; if (g !== G.STAND && g !== G.APRON && g !== G.GRASS && g !== G.FIELD) return false;
+    for (const k in st.objects) { const p = st.objects[k]; if (!p.size || p === s || p.id === s.id || Math.hypot(p.x + p.w / 2 - px, p.y + p.h / 2 - py) > 8) continue; for (const e of outline({ ...p, br: p.kind === 'pax' && flatGate(st, p, p.kind) })) for (const b of [[...r, ...door], [...r, ...rest]]) if (segGap(b, e.slice(0, 4)) - e[4] - .1 < .12) return false; }
+    return true;
+  } return false;
+}
+const isGate = (st, s, kind) => flatGate(st, s, kind) || cornerGate(st, s, kind);
 // The nose is at a building and still there is no jet bridge: say why.
 export function noGate(st, s, kind) {
   if (kind !== 'pax' || s.size === 'S') return null; const F = frameOf(s), hit = (f, k) => { const x = F.cx + F.ux * f - F.uy * k, y = F.cy + F.uy * f + F.ux * k; if (!inMap(Math.floor(x), Math.floor(y))) return null; for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; if (I && (I.terminal || I.concourse) && (isDiag(o) ? insideD(o, x, y) : x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h)) return o; } return null; };
@@ -132,7 +146,7 @@ const segGap = (a, b) => { // shortest distance between two pieces of line
   if (s(a[0], a[1], a[2], a[3], b[0], b[1]) !== s(a[0], a[1], a[2], a[3], b[2], b[3]) && s(b[0], b[1], b[2], b[3], a[0], a[1]) !== s(b[0], b[1], b[2], b[3], a[2], a[3])) return 0; return Math.min(d(a[0], a[1], ...b), d(a[2], a[3], ...b), d(b[0], b[1], ...a), d(b[2], b[3], ...a));
 };
 function apart(st, o, p) {
-  const a = centreOf(o), b = centreOf(p), bo = isGate(st, o, o.kind), bp = !!p.gate, k = [o.type, o.rot, bo, p.type, p.rot, bp, ((b[0] - a[0]) * 4).toFixed(0), ((b[1] - a[1]) * 4).toFixed(0)].join(); if (APARTS.has(k)) return APARTS.get(k); const A = outline({ ...o, br: bo }), B = outline({ ...p, br: bp }); let ok = true; for (const x of A) for (const y of B) if (ok && segGap(x.slice(0, 4), y.slice(0, 4)) - x[4] - y[4] < APART) ok = false; if (APARTS.size > 4000) APARTS.clear(); APARTS.set(k, ok); return ok;
+  const a = centreOf(o), b = centreOf(p), bo = flatGate(st, o, o.kind), bp = !!p.gate && !p.cg, k = [o.type, o.rot, bo, p.type, p.rot, bp, ((b[0] - a[0]) * 4).toFixed(0), ((b[1] - a[1]) * 4).toFixed(0)].join(); if (APARTS.has(k)) return APARTS.get(k); const A = outline({ ...o, br: bo }), B = outline({ ...p, br: bp }); let ok = true; for (const x of A) for (const y of B) if (ok && segGap(x.slice(0, 4), y.slice(0, 4)) - x[4] - y[4] < APART) ok = false; if (APARTS.size > 4000) APARTS.clear(); APARTS.set(k, ok); return ok;
 }
 // May stand o have this tile (its quarters m), although somebody is there already?
 function sharesTile(g, o, x, y, m) {

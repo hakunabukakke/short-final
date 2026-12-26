@@ -8,7 +8,7 @@ import { standEntry } from '../sim/graph.js';
 const M = 18, HW = 7.6, SH = 1.15, S2 = Math.SQRT1_2, W = 2048, TW = 98, TH = 50, OX = 49, OY = 1;      // metres per tile, half width, shoulder; tile slots are 98 x 50
 const hexf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 const ASPH = hexf('#73706a'), SHO = hexf('#837e6e'), YEL = hexf('#d9a92a'), EDGE = hexf('#b8923a'), DARK = hexf('#3a3a38'), WEAR = hexf('#3c3d40'), HOLD = hexf('#2b2c2e');
-const ROAD = hexf('#4d4e52'), KERB = hexf('#b9b4a7'), RIM = hexf('#d9d5c9'), PAINT = hexf('#dedcd2'), DASH = hexf('#e2b32a'), RHW = 5, RSH = 1.25;
+const RAMP = hexf('#6a675f'), ROAD = hexf('#4d4e52'), KERB = hexf('#b9b4a7'), RIM = hexf('#d9d5c9'), PAINT = hexf('#dedcd2'), DASH = hexf('#e2b32a'), RHW = 5, RSH = 1.25;
 const OK = new Set([G.GRASS, G.FIELD, G.APRON, G.RUNWAY, G.TAXI, G.STAND]);
 
 // ---- distance fields, metres, positive inside ----
@@ -27,6 +27,7 @@ function field(p, x, y) {
     case 4: { // [4, ox, oy, ux, uy] from the runway end inward
       const dx = x - p[1], dy = y - p[2], u = dx * p[3] + dy * p[4], v = Math.abs(dx * -p[4] + dy * p[3]), q = Math.max(0, Math.min(1, (u - 38) / 26)), h = 20.5 - q * q * (3 - 2 * q) * 6; if (u > 66) return -9; const D = Math.min(h - v, u + .01); return u < 8 && v > h - 8 ? 8 - Math.hypot(u - 8, v - h + 8) : D;
     }
+    case 6: return -3;   // no pavement, but the line shows on whatever lies there
   } return -99;
 }
 
@@ -34,15 +35,16 @@ function shapes(P, L, hw) {
   const add = (map, p, x0, y0, x1, y1) => { for (let y = Math.max(0, Math.floor(y0)); y <= Math.min(N - 1, y1); y++) for (let x = Math.max(0, Math.floor(x0)); x <= Math.min(N - 1, x1); x++) { const t = y * N + x, l = map.get(t); if (l) l.push(p); else map.set(t, [p]); } };
   // p is in metres on the map; pad is how far around it reaches
   const strip = (ax, ay, bx, by, line = true) => { const p = [0, ax * M, ay * M, bx * M, by * M, hw], e = .49, x0 = Math.min(ax, bx) - e, y0 = Math.min(ay, by) - e, x1 = Math.max(ax, bx) + e, y1 = Math.max(ay, by) + e; add(P, p, x0, y0, x1, y1); if (line) add(L, p, x0 + .4, y0 + .4, x1 - .4, y1 - .4); };
-  const bend = (cx, cy, a, b) => { // a to b through the middle of a tile, tangent half a tile out
-      const d = turn8(a, b), th = d * Math.PI / 4, R = .5 * Math.tan(th / 2), A = D8[a], B = D8[b], la = Math.hypot(...A), lb = Math.hypot(...B), ux = A[0] / la + B[0] / lb, uy = A[1] / la + B[1] / lb, ul = Math.hypot(ux, uy), k = .5 / Math.cos(th / 2) / ul, x = cx + ux * k, y = cy + uy * k, p = [1, x * M, y * M, R * M, Math.atan2(-uy, -ux), (Math.PI - th) / 2, hw]; add(P, p, cx - 1.2, cy - 1.2, cx + 1.2, cy + 1.2); add(L, p, cx - .7, cy - .7, cx + .7, cy + .7);
+  const bend = (cx, cy, a, b, line = true) => { // a to b through the middle of a tile, tangent half a tile out
+      const d = turn8(a, b), th = d * Math.PI / 4, R = .5 * Math.tan(th / 2), A = D8[a], B = D8[b], la = Math.hypot(...A), lb = Math.hypot(...B), ux = A[0] / la + B[0] / lb, uy = A[1] / la + B[1] / lb, ul = Math.hypot(ux, uy), k = .5 / Math.cos(th / 2) / ul, x = cx + ux * k, y = cy + uy * k, p = [1, x * M, y * M, R * M, Math.atan2(-uy, -ux), (Math.PI - th) / 2, hw]; add(P, p, cx - 1.2, cy - 1.2, cx + 1.2, cy + 1.2); if (line) add(L, p, cx - .7, cy - .7, cx + .7, cy + .7);
     };
   return { add, strip, bend };
 }
 // what one tile adds to the network, given the headings its arms leave by
-function joint(S, x, y, a) {
+// tidy: no line for a hairpin where both arms have a gentler way to go, or the lines close up into a ring
+function joint(S, x, y, a, tidy, skip) {
   const { strip, bend } = S, end = d => [x + D8[d][0] / 2, y + D8[d][1] / 2]; if (a.length === 1) { strip(x, y, ...end(a[0])); return; }
-  const slant = new Set(); for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) { const d = turn8(a[i], a[j]); if (d === 4) strip(...end(a[i]), ...end(a[j])); else if (d) { bend(x, y, a[i], a[j]); if (a[i] & 1) slant.add(a[i]); if (a[j] & 1) slant.add(a[j]); } }
+  const slant = new Set(); for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) { const d = turn8(a[i], a[j]); if (d === 4) strip(...end(a[i]), ...end(a[j])); else if (d) { bend(x, y, a[i], a[j], !(skip && skip(a[i], a[j])) && !(tidy && d === 1 && [i, j].every(q => a.some(k => turn8(a[q], k) > 1)))); if (a[i] & 1) slant.add(a[i]); if (a[j] & 1) slant.add(a[j]); } }
   for (const d of slant) if (!a.includes((d + 4) & 7)) strip(x + D8[d][0] * S2 / 2, y + D8[d][1] * S2 / 2, ...end(d));   // a slanting arm is longer than the bend
 }
 
@@ -99,7 +101,7 @@ export class Paver {
   }
 
   // Everything paved with taxiway: returns what to draw, [[sprite, x, y, on a runway's strip]], plus lights and holding points.
-  build(st, gr) {
+  build(st, gr, open) {
     const P = new Map(), L = new Map(), out = [], T = (x, y) => x >= 0 && y >= 0 && x < N && y < N && st.ground[y * N + x] === G.TAXI, arms = new Map(), holds = [];
     const { add, strip, bend } = shapes(P, L, HW);
     for (const t of gr.taxis) { const a = []; for (let d = 0; d < 8; d++) if (gr.links[t] >> d & 1) a.push(d); arms.set(t, a); }
@@ -115,12 +117,17 @@ export class Paver {
       }
       for (const e of [0, 1]) if (!(e ? hi : lo)) { const q = e ? rw.len : 0, x = o[0] + A.u[0] * q, y = o[1] + A.u[1] * q, s = e ? -1 : 1, ux = A.u[0] * s, uy = A.u[1] * s, p = [4, x * M, y * M, ux, uy]; p.rw = rw; add(P, p, Math.min(x, x + ux * 3.7) - 1.2, Math.min(y, y + uy * 3.7) - 1.2, Math.max(x, x + ux * 3.7) + 1.2, Math.max(y, y + uy * 3.7) + 1.2); }
     }
+    // one tile between a taxiway and an angled stand on a shared ramp: that is ramp, with the line running over it
+    const bare = new Set(), P0 = new Map(), arcs = new Map(), at = (a, b) => dir8(b % N - a % N, Math.floor(b / N) - Math.floor(a / N)), no = (t, d) => P0.set(t, [...(P0.get(t) || []), d]);
+    for (const [t, q] of gr.nips) { arcs.set(t, (a, b) => a !== q.f && b !== q.f); for (const m of q.s) arcs.set(m, (a, b) => [a, b].includes(at(m, q.n)) && [a, b].includes(at(m, t))); }   // straight off the corner, and swinging in from either side: nothing that closes the ring
+    for (const id of open || []) { const o = st.objects[id], t = standEntry(o), b = (face8(o.rot) + 4) & 7, q = gr.nips.get(t); if (!arms.has(t) || !q && gr.links[t] !== 1 << b) continue; bare.add(t); for (const m of q ? [q.n, ...q.s] : [t + D8[b][1] * N + D8[b][0]]) no(m, at(m, t)); }
+    const inP = shapes(P, new Map(), HW), inL = shapes(new Map(), L, HW);
     for (const [t, a] of arms) {
       const x = t % N + .5, y = ((t / N) | 0) + .5;
       if (!a.length) { const p = [2, x * M, y * M, 4.6, 3]; add(P, p, x - .5, y - .5, x + .45, y + .45); add(L, [0, x * M - 3, y * M, x * M + 3, y * M, HW], x - .4, y - .4, x + .4, y + .4); continue; }
-      if (!one.has(t)) joint({ strip, bend }, x, y, a);
+      if (one.has(t)) continue; if (!bare.has(t)) joint(inP, x, y, a.filter(d => !(P0.get(t) || []).includes(d))); joint(inL, x, y, a, true, arcs.get(t)); if (bare.has(t) || P0.has(t)) add(P, [6, x * M, y * M], x - .9, y - .9, x + .9, y + .9);
     }
-    for (const t of gr.taxis) { const x = t % N, y = (t / N) | 0; if (T(x + 1, y) && T(x, y + 1) && T(x + 1, y + 1)) add(P, [2, (x + 1) * M, (y + 1) * M, 9, HW], x, y, x + 1.9, y + 1.9); }
+    for (const t of gr.taxis) { const x = t % N, y = (t / N) | 0; if (T(x + 1, y) && T(x, y + 1) && T(x + 1, y + 1) && ![t, t + 1, t + N, t + N + 1].some(q => bare.has(q))) add(P, [2, (x + 1) * M, (y + 1) * M, 9, HW], x, y, x + 1.9, y + 1.9); }
     this.strip = gr.strip; this.paint(st, P, L, out, null);
     // edge lights sit on the rim of the pavement
     const lights = []; for (const [t, a] of arms) { const x = t % N + .5, y = ((t / N) | 0) + .5, sl = a.some(d => d & 1), ps = P.get(t) || []; for (let d = 0; d < 8; d += 1) { if (!sl && d & 1) continue; const l = Math.hypot(...D8[d]), px = x + D8[d][0] / l * .47, py = y + D8[d][1] / l * .47; let D = -99; for (const p of ps) D = Math.max(D, field(p, px * M, py * M)); if (D > -1.6 && D < .3) lights.push([px, py]); } }
@@ -161,13 +168,13 @@ export class Paver {
   tile(prims, lines, vx, vy, road, lit) {
     if (road) return this.roadTile(prims, lines, vx, vy);
     const lamps = lit ? studs(lines, lit) : []; const buf = new Uint8Array(TW * TH * 4); let any = false; const hold = lines.filter(p => p[0] === 5), ln = lines.filter(p => p[0] !== 5), T = this.tex, F = (x, y) => { let D = -99; for (const p of prims) { const d = field(p, x, y); if (d > D) D = d; } return D; }, Lq = (x, y) => { let D = 99; for (const p of ln) { const d = p[0] ? arc(p, x, y) : seg(p, x, y); if (d < D) D = d; } return D; };
-    const c = [0, 0, 0], mix = (q, k) => { c[0] += (q[0] - c[0]) * k; c[1] += (q[1] - c[1]) * k; c[2] += (q[2] - c[2]) * k; };
+    const c = [0, 0, 0], bare = prims.some(p => p[0] === 6), mix = (q, k) => { c[0] += (q[0] - c[0]) * k; c[1] += (q[1] - c[1]) * k; c[2] += (q[2] - c[2]) * k; };
     for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) {
       const sx = i + .5 - OX, sy = j + .5 - OY, X = (sx / 48 + sy / 24) / 2, Y = (sy / 24 - sx / 48) / 2; if (X < -.012 || Y < -.012 || X > 1.012 || Y > 1.012) continue;
-      const mx = X * M, my = Y * M, D0 = F(mx, my); if (D0 < -2.2) continue; const l0 = Lq(mx, my), tx = T.at(X + vx, Y + vy);
+      const mx = X * M, my = Y * M, D0 = F(mx, my), l0 = Lq(mx, my); if (D0 < -2.2 && !(bare && l0 < 1.1)) continue; const tx = T.at(X + vx, Y + vy);
       let a = 0, r = 0, g = 0, b = 0; const fine = D0 < 1.9 || l0 < 1.1, n = fine ? 8 : 1;
       for (let s = 0; s < n; s++) {
-        let x = mx, y = my, D = D0, l = l0; if (fine) { const ox = ((s & 1) - .5) * .5 / 48, oy = ((s >> 1) - 1.5) * .25 / 24; x += (ox + oy) / 2 * M; y += (oy - ox) / 2 * M; D = F(x, y); l = ln.length ? Lq(x, y) : 99; } if (D < -SH) continue; a++;
+        let x = mx, y = my, D = D0, l = l0; if (fine) { const ox = ((s & 1) - .5) * .5 / 48, oy = ((s >> 1) - 1.5) * .25 / 24; x += (ox + oy) / 2 * M; y += (oy - ox) / 2 * M; D = F(x, y); l = ln.length ? Lq(x, y) : 99; } if (D < -SH) { if (!bare || l > .42) continue; a++; const q = l < .24 ? YEL : RAMP; r += q[0]; g += q[1]; b += q[2]; continue; } a++;
         c[0] = ASPH[0] * tx; c[1] = ASPH[1] * tx; c[2] = ASPH[2] * tx; if (l < 1.7) mix(WEAR, .13); if (D < 0) { c[0] = SHO[0] * tx; c[1] = SHO[1] * tx; c[2] = SHO[2] * tx; }
         const e = (D - .75) / .2; if (e * e < 6) mix(EDGE, .78 * Math.exp(-e * e)); const f = D / .13; if (f * f < 6) { const k = 1 - .4 * Math.exp(-f * f); c[0] *= k; c[1] *= k; c[2] *= k; }
         if (l < .36) { mix(DARK, .55); if (l < .2) mix(YEL, 1); }

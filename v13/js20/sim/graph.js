@@ -64,7 +64,10 @@ export function graphOf(g) {
   const st = g.state;
   if (g._graph && g._graph.rev === st.mapRev) return g._graph;
   const { ground, objects } = st, { links, corner, list: taxis } = tileLinks(ground, G.TAXI, g._q4), roads = tileLinks(ground, G.ROAD, g._q4, corner);
-  const gr = g._graph = { both: new Map(), rev: st.mapRev, comp: new Int32Array(NN), conns: {}, cross: new Map(), strip: new Map(), links, corner, taxis, roads: roads.links, roadList: roads.list };
+  // A tile that touches the taxiways on both its sides, for a stand at 45 degrees: straight off the corner into the stand, instead of round the square.
+  const nips = new Map(), plain = links.slice(); for (const id in objects) { const o = objects[id]; if (!o.size || !(o.rot > 3)) continue; const t = standEntry(o); if (t < 0 || ground[t] !== G.TAXI) continue; const f = face8(o.rot), b = (f + 4) & 7, x = t % N + D8[b][0], y = Math.floor(t / N) + D8[b][1]; if (!inMap(x, y) || ground[idx(x, y)] !== G.TAXI || plain[t] !== (1 << ((b + 1) & 7) | 1 << ((b + 7) & 7))) continue; nips.set(t, { n: idx(x, y), b, f, s: [idx(t % N, y), idx(x, Math.floor(t / N))] }); }
+  for (const [t, q] of nips) { links[t] |= 1 << q.b; links[q.n] |= 1 << q.f; }
+  const gr = g._graph = { nips, plain, both: new Map(), rev: st.mapRev, comp: new Int32Array(NN), conns: {}, cross: new Map(), strip: new Map(), links, corner, taxis, roads: roads.links, roadList: roads.list };
   const rws = []; for (const id in objects) if (objects[id].type === 'runway') rws.push(objects[id]);
   if (rws.length > 1) { const seen = new Map(); for (const rw of rws) for (const [x, y] of tilesOf(rw)) { const t = idx(x, y), l = seen.get(t); if (!l) seen.set(t, [rw.id]); else { l.push(rw.id); gr.both.set(t, l); } } } // where runways cross
   for (const rw of rws) {
@@ -166,6 +169,7 @@ function search(g, starts, goals, size, avoid, own) {
       if (came && lk >> dir & 1) { const ft = idx(x + D8[dir][0], y + D8[dir][1]); if (!shut(ft)) relax(ft * 16 + dir, kk + 3 + busy(Q, ft, dir)); }
       for (let d = 0; d < 8; d++) if (d === dir || !(d & 1) || lk >> d & 1) relax(t * 16 + d, kk + (d === dir ? 12 : 17));
     } else {
+      if (gr.nips.size && gr.nips.has(t) && prev[k] >= 0 && !(prev[k] >> 3 & 1)) continue; // that bit of ramp is for its own stand, nobody cuts the corner over it
       for (let m = 0; m < 8; m++) {
         const tn = turn8(dir, m); if (tn > 3) continue; let c = kk + STEP[m] + TURN[tn] * tc, nt;
         if (!(lk >> m & 1)) { const cr = gr.cross.get(t * 8 + m); if (!cr || cr.rw === avoid) continue; nt = cr.to; c += 11; }
@@ -273,7 +277,7 @@ export function annotate(g, c, from, to, d = 0) {
       const l = claims[claims.length - 1];
       const dx = tmp[0] - lx, dy = tmp[1] - ly, d = lx !== lx || (Math.abs(dx) + Math.abs(dy)) < 1e-9 ? -1 : dir8(dx, dy);
       if (l && l.t === t && t === lt) { l.b = +s.toFixed(3); if (l.d < 0) l.d = d; }
-      else claims.push({ t, a: +s.toFixed(3), b: +s.toFixed(3), d });
+      else { if (l && gr.nips.size) for (const [e, w] of [[l.t, t], [t, l.t]]) { const q = gr.nips.get(e); if (q && q.n === w) for (const m of q.s) if (!claims.some(c => c.t === m) && !cut.has(m)) cut.set(m, { t: m, a: +Math.max(from, s - .7).toFixed(3), b: +Math.min(to, s + .7).toFixed(3), d }); } /* the wings pass over the tiles on both sides */ claims.push({ t, a: +s.toFixed(3), b: +s.toFixed(3), d }); }
     }
     let r = 0; const hard = ground[t] === G.RUNWAY; if (hard) r = occ[t]; else if (gr.strip.has(t)) r = gr.strip.get(t);
     if (r) { const z = zones[zones.length - 1], two = gr.both.get(t), near = z && s - z.b < .6; if (near && two && two.includes(z.r)) r = z.r; else if (near && z.x && z.x.includes(r)) { z.r = r; delete z.x; } // on a crossing it is still on the runway it came along

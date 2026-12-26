@@ -13,7 +13,7 @@ export function* letters() { for (const c of LET) yield c; for (const c of LET) 
 
 // The network as strokes: runs of tiles that carry straight on through junctions and round plain bends.
 function strokes(g) {
-  const gr = graphOf(g), { links, taxis } = gr, con = new Map(), out = []; // arms 0..7 lead to a neighbour, 8..15 into a runway
+  const gr = graphOf(g), { plain: links, taxis } = gr, con = new Map(), out = []; // arms 0..7 lead to a neighbour, 8..15 into a runway
   for (const id in gr.conns) for (const c of gr.conns[id]) { let n = 0; for (let m = links[c.t]; m; m &= m - 1) n++; if (!c.main && n > 1) continue; const l = con.get(c.t) || []; if (!l.some(o => o.d === ((c.dir + 4) & 7))) l.push({ d: (c.dir + 4) & 7, rw: +id, p: c.p }); con.set(c.t, l); }
   const mate = new Map(), arms = t => { const a = []; for (let d = 0; d < 8; d++) if (links[t] >> d & 1) a.push(d); for (const c of con.get(t) || []) a.push(c.d + 8); return a; };
   for (const t of taxis) {

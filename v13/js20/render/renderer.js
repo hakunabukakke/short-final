@@ -5,7 +5,7 @@ import { view } from '../view.js';
 import { Paver } from './pave.js';
 import { SPRAY } from '../sim/deice.js';
 import { graphOf, standEntry } from '../sim/graph.js';
-import { isEven, tailTiles, rwPoint, rwOrg, rwAlong, rwLat, AXIS, isDiag, centreOf, frameOf, quartersD } from '../sim/geom.js';
+import { isEven, tailTiles, rwPoint, rwOrg, rwAlong, rwLat, AXIS, isDiag, centreOf, frameOf, quartersD, face8 } from '../sim/geom.js';
 
 const STR = 44, GSTR = 32, D3 = 0.61237, TAU = Math.PI * 2;
 const LANDS = { wcan: [1, 1, 1, 0], ccan: [.90, 1.05, .88, 0], ecan: [.84, .97, .92, 0], usnw: [.74, .96, .82, 0], ussw: [1.50, 1.14, .78, .82], ussc: [1.16, 1.04, .80, .25], usmw: [.94, 1.08, .84, 0], usse: [.86, 1.07, .80, 0], usne: [.88, 1.02, .90, 0] };
@@ -167,9 +167,10 @@ export class Renderer {
   }
   // Stands at an angle that share their corners with a straight one. They get no slab and no lines round them: the concrete runs on from the
   // neighbours', into every bit of grass that is shut in between them, and only the way in is painted on it.
-  opens(st) {
+  opens(st, gr) {
     const O = this.open = new Set(); for (const id in st.objects) {
       const o = st.objects[id]; if (!isDiag(o) || !o.size || o.size === 'S' || o.kind === 'ga') continue; const Q = quartersD(o).filter(([x, y]) => x > 0 && y > 0 && x < N - 1 && y < N - 1), own = (x, y) => st.objects[st.occ[y * N + x]]; if (!Q.some(([x, y]) => { const p = own(x, y); return p && p.size && !isDiag(p); })) continue; O.add(o.id);
+      const en = standEntry(o), bk = (face8(o.rot) + 4) & 7; if (en >= 0 && (gr.links[en] === 1 << bk || gr.nips.has(en))) this.nook[en] = 1; // the last bit of the way in belongs to the ramp
       const soft = (x, y) => { const g = st.ground[y * N + x]; return (g === G.GRASS || g === G.FIELD) && !st.occ[y * N + x]; }, put = (x, y) => { const t = y * N + x; if (soft(x, y) ? !st.scen[t] : st.occ[t] === o.id) this.nook[t] = 1; }; for (const [x, y] of Q) put(x, y);
       const shut = (x, y) => DIR.every(([dx, dy]) => { for (let k = 1; k < 5; k++) { const i = x + dx * k, j = y + dy * k; if (i < 0 || j < 0 || i >= N || j >= N) return false; if (!soft(i, j)) return true; } return false; });
       const x0 = Math.min(...Q.map(q => q[0])), x1 = Math.max(...Q.map(q => q[0])), y0 = Math.min(...Q.map(q => q[1])), y1 = Math.max(...Q.map(q => q[1])); for (let y = Math.max(1, y0 - 1); y <= Math.min(N - 2, y1 + 1); y++) for (let x = Math.max(1, x0 - 1); x <= Math.min(N - 2, x1 + 1); x++) if (soft(x, y) && shut(x, y)) put(x, y);
@@ -178,7 +179,7 @@ export class Renderer {
   isRwy(st, x, y) { const o = st.objects[st.occ[y * N + x]]; return !!o && o.type === 'runway'; }
   rebuild(st, game) { const w = this.paver.wipes; this.lay(st, game); if (this.paver.full || this.paver.wipes !== w) { if (this.paver.full) this.paver.reset(); this.paver.full = false; this.lay(st, game); this.paver.full = false; } }   // the paint box ran out half way: once more from the start
   lay(st, game) {
-    const gr = graphOf(game), pr = this.paver.roads(st, gr); this.nooks(st, gr); this.opens(st); const turned = t => { const o = st.objects[st.occ[t]]; return !!o && isDiag(o); };
+    const gr = graphOf(game), pr = this.paver.roads(st, gr); this.nooks(st, gr); this.opens(st, gr); const turned = t => { const o = st.objects[st.occ[t]]; return !!o && isDiag(o); };
     const g = this.ground, S = this.stat, sh = this.gshadow, L = this.glowS; g.reset(); S.reset(); sh.reset(); L.reset(); this.poolS.reset(); this.ao.a = []; this.ao.dirty = true;
     const H = (x, y) => st.height[y * (N + 1) + x], own = (x, y) => { const px = Math.floor((x - BORDER) / PARCEL), py = Math.floor((y - BORDER) / PARCEL); return px >= 0 && py >= 0 && px < 5 && py < 5 && st.owned[py * 5 + px]; };
     const road = (x, y) => { if (x < 0 || y < 0 || x >= N || y >= N) return false; const t = st.ground[y * N + x]; return t === G.ROAD || t === G.HIGHWAY; };
@@ -206,7 +207,7 @@ export class Renderer {
     for (const [n, x, y] of pr.tiles) this.put(g, n, x, y, 0, null, null, 1, 0);
     for (const [n, x, y, un, m] of over) this.put(g, n, x, y, 0, null, null, m, un);
     this.rwL = []; for (const id in st.objects) if (st.objects[id].type === 'runway' && this.rwL.length < 12) this.rwL.push(+id);
-    const pv = this.paver.build(st, gr); for (const [n, x, y, rw] of pv.tiles) this.put(g, n, x, y, 0, null, null, rw ? this.rwMode(rw) : 1, 0);
+    const pv = this.paver.build(st, gr, this.open); for (const [n, x, y, rw] of pv.tiles) this.put(g, n, x, y, 0, null, null, rw ? this.rwMode(rw) : 1, 0);
     const all = (x, y, f) => f(x, y) && f(x - 1, y) && f(x, y - 1) && f(x - 1, y - 1), isR = (x, y) => st.ground[y * N + x] === G.ROAD;
     for (let y = 1; y < N; y++) for (let x = 1; x < N; x++) { if (all(x, y, isR)) this.put(g, 'g_road_fill', x - .5, y - .5, 0, null, null, 1, 0); }
     for (let x = 0; x < N; x++) { this.put(g, 'edge_y_' + hash(x, 7) % 3, x, N - 1, 0, null, null, 2, 0); this.put(g, 'edge_x_' + hash(x, 9) % 3, N - 1, x, 0, null, null, 2, 0); }
@@ -499,7 +500,7 @@ export class Renderer {
       const o = st.objects[id];
       if (o.type === 'runway') { const T = o.lights && this.thr && this.thr.get(o.id); if (T) for (const [x, y, e] of T) if (this.seen(x, y, 0)) this.glow(GL, x, y, .03, 6, e === (o.active || 0) ? [60, 255, 130] : [255, 60, 40], 1); /* green at the end they come in over, red at the far one */ const Z = this.socks || (this.socks = {}), z = Z[o.id]; let p = z && z.v === this.laid ? z.p : 0; if (p === 0) { p = this.sockAt(st, o); Z[o.id] = { v: this.laid, p }; } if (!p) continue; const wd = st.weather.windDir, to = ((wd + 180 - 90) % 360 + 360) % 360, wob = Math.sin(t * 2.2) * 4 + Math.sin(t * 3.7) * 3; this.put(D, 'windsock@' + ((Math.round((to + wob) / 22.5) % 16) + 16) % 16, p[0], p[1], 0); continue; }
       const it = ITEMS[o.type]; if (!it) continue;
-      if (o.gate && (o.size === 'M' || o.size === 'L') && o.kind === 'pax') { const f = Math.max(o.rot === 4 || o.rot === 6 ? 1 : 0, Math.round(clamp(o.bridge || 0, 0, 1) * 3)), n = `bridge_${o.size.toLowerCase()}_r${o.rot}_${f}`, [bx, by] = isDiag(o) ? centreOf(o) : [o.x, o.y]; this.put(D, n, bx, by, 0); this.put(Sh, n + '~s', bx, by, 0); }
+      if (o.gate && (o.size === 'M' || o.size === 'L') && o.kind === 'pax') { const F = o.cg ? frameOf(o) : null, f = Math.max(!F && (o.rot === 4 || o.rot === 6) ? 1 : 0, Math.round(clamp(o.bridge || 0, 0, 1) * 3)), n = `bridge_${F ? 'c' : ''}${o.size.toLowerCase()}_r${o.rot}_${f}`, [bx, by] = F ? [F.cx + F.ux * F.n / 2, F.cy + F.uy * F.n / 2] : isDiag(o) ? centreOf(o) : [o.x, o.y]; this.put(D, n, bx, by, 0); this.put(Sh, n + '~s', bx, by, 0); }
       if (o.type === 'radar') this.put(D, 'radar_top@' + Math.floor(t * 3.4 + o.id * 5) % 16, o.x + .5, o.y + .644, .925);
       if (o.type === 'beacon' && nt > .1) { const a = t * 1.5 + o.id, X = o.x + .5, Y = o.y + .5; for (const [q, c] of [[a, [120, 255, 160]], [a + Math.PI, [255, 250, 235]]]) { const f = Math.max(0, Math.cos(q - Math.PI / 4)); this.glow(GL, X, Y, 1.265, 9 + 40 * f ** 6, c, nt * (.25 + .75 * f ** 4), 0, 0, .8); for (let k = 1; k < 5; k++) this.glow(this.poolD, X + Math.cos(q) * k * 1.3, Y + Math.sin(q) * k * 1.3, .02, 50 + k * 16, c, .30 * nt * (1 - k / 5.5), 2, 25 + k * 8); } }
       if ((o.type === 'tower' || o.type === 'tower_l') && t % 2 < .25) this.glow(GL, o.x + o.w / 2, o.y + o.h / 2, o.type === 'tower' ? 1.95 : 3.5, 10, [255, 50, 40], .9 * (.35 + .65 * nt), 0, 0, 2);
