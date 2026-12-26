@@ -115,11 +115,13 @@ function paintBox(ui, id) {
 const PH = { inbound: 'Inbound', hold: 'Holding', approach: 'On approach', flare: 'Landing', rollout: 'Rolling out', taxi_in: 'Taxiing to stand', parking: 'Parking', turnaround: 'On stand', pushback: 'Pushing back', taxi_out: 'Taxiing for departure', lineup: 'Lined up', takeoff: 'Taking off', climb: 'Climbing out', goaround: 'Going around', stored: 'Stored' };
 export const phaseName = p => PH[p] || p;
 export function inspect(ui, info) {
-  return body => {
-    const dl = h('dl', { class: 'kv' }), hold = h('p', { class: 'warnline', hidden: true }), svc = h('div', { class: 'meters svc', hidden: true }), acts = h('div', { class: 'row wrap' });
-    const about = h('p', { class: 'about', hidden: true }); body.append(about, hold); if (info.kind === 'aircraft') body.append(acts, svc, dl); else body.append(svc, dl, acts);
+  return (body, win) => {
+    const air = info.kind === 'aircraft', dl = h('dl', { class: 'kv' }), hold = h('p', { class: 'warnline', hidden: true }), svc = h('div', { class: 'meters svc', hidden: true }), acts = h('div', { class: 'row wrap' });
+    const about = h('p', { class: 'about', hidden: true }); body.append(about, hold); if (!air) body.append(svc, dl, acts);
+    // an aircraft: the strip says what it is doing, the rest is underneath
+    const g1 = h('b'), g2 = h('small'), fol = btn('Follow', () => { if (ui.followed(info.id)) { ui.ctx.unfollow(); ui.refresh(); } else ui.follow(info.id); }, { cls: 'primary', icon: 'follow' }), more = h('button', { type: 'button', class: 'btn foldb', onclick: () => ui.wins.fold(win) }, icon('back', 22));
+    if (air) { body.append(h('div', { class: 'glance' }, h('div', { class: 'gtext' }, g1, g2), fol, more), svc, dl, acts); win.onFold = on => { more.setAttribute('aria-label', on ? 'Show everything' : 'Show less'); more.setAttribute('aria-expanded', !on); }; win.onFold(!!win.folded); }
     const B = {}; for (const [k, n] of [['deboard', 'Deboard'], ['unload', 'Bags off'], ['fuel', 'Fuel'], ['clean', 'Cleaning'], ['load', 'Bags on'], ['board', 'Boarding']]) { const b = bar('svcb'), v = h('span', { class: 'num' }); const t = h('span', { text: n }); B[k] = [b, v, t, n]; svc.append(t, b, v); }
-    if (info.kind === 'aircraft') acts.append(btn('Follow', () => ui.follow(info.id), { cls: 'primary', icon: 'follow' }));
     const extra = h('div', { class: 'row wrap' }); acts.append(extra); let tins = null;
     const paint = () => { if (!tins) { tins = paintBox(ui, info.id); body.append(tins); } show(tins, tins.hidden); cls(body, 'painting', !tins.hidden); if (!tins.hidden) requestAnimationFrame(() => tins.scrollIntoView({ block: 'nearest' })); };
     return () => {
@@ -128,7 +130,9 @@ export function inspect(ui, info) {
       kv(dl, (cur.lines || []).filter(l => l && l[1] !== '' && l[1] != null && !(info.kind === 'aircraft' && /^(Note|Passengers off|Bags off|Fuel|Cleaning|Boarding|Bags on|Cargo off|Checks|Cargo on)$/.test(l[0]))));
       show(about, cur.about); if (cur.about) set(about, cur.about);
       const a = cur.kind === 'aircraft' && (ui.game.state.aircraft || []).find(a => a.id === cur.id);
-      show(hold, a && a.hold); if (a && a.hold) set(hold, a.hold);
+      if (air) {
+        const V = Object.fromEntries((cur.lines || []).filter(l => l && l[1] != null)), go = ui.followed(info.id); set(g1, V.Status || ''); cls(g2, 'warn', a && a.hold); set(g2, a && a.hold ? a.hold : [V.Aircraft, V.Where || (V.To && V.From ? /^(Taxiing out|Lining|Taking|Climbing|Pushing)/.test(V.Status || '') ? 'to ' + V.To : 'from ' + V.From : V['Going to'] ? 'to ' + V['Going to'] : V.Operator), V.Stand && 'stand ' + String(V.Stand).replace(/ \(.*/, '')].filter(Boolean).join(', ')); set(fol.lastChild, go ? 'Following' : 'Follow'); cls(fol, 'on', go); fol.setAttribute('aria-pressed', go);
+      } else { show(hold, a && a.hold); if (a && a.hold) set(hold, a.hold); }
       const on = !!(a && a.phase === 'turnaround' && a.svc); show(svc, on);
       if (on) for (const k in B) { const F = a.mil ? { fuel: 'Fuel' } : a.freight ? { unload: 'Cargo off', fuel: 'Fuel', clean: 'Checks', load: 'Cargo on' } : null, off = F && !F[k]; for (const q of B[k].slice(0, 3)) q.hidden = !!off; if (off) continue; set(B[k][2], F ? F[k] : B[k][3]); const v = a.svc[k] || 0; B[k][0].set(v); cls(B[k][0], 'done', v >= 1); set(B[k][1], v >= 1 ? 'Done' : v > 0 ? Math.round(v * 100) + '%' : ''); }
       keyed(extra, (cur.actions || []).filter(x => x.id !== 'follow' || info.kind !== 'aircraft'), x => x.id + x.label, x => x.id === 'demolish' && info.kind === 'object' ? askBtn(x.label, () => ui.demolishQuestion(info), 'Demolish it', () => ui.inspectAction(info, x), { cls: 'danger' }) : btn(x.label, () => { if (x.id === 'paint') return paint(); ui.inspectAction(info, x); }, { icon: x.id === 'move' ? 'move' : null, cls: /demol|sell|cancel/.test(x.id) ? 'danger' : '' }));

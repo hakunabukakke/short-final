@@ -345,7 +345,7 @@ export class UI {
     if (!info) { this.wins.close('inspect'); return; }
     if (info.kind === 'ground' && !(info.actions || []).length && !(info.lines || []).length) return;
     const ic = info.kind === 'aircraft' ? 'arrival' : info.kind === 'parcel' ? 'land' : this.objIcon(info.id);
-    this.card = info; this.front(info); this.wins.show('inspect', { title: info.title || 'Inspect', icon: ic, width: 340, fresh: true, build: inspect(this, info) });
+    this.card = info; this.front(info); this.wins.show('inspect', { title: info.title || 'Inspect', icon: ic, width: 340, fresh: true, folds: info.kind === 'aircraft', build: inspect(this, info) });
   }
   // the way of the airplane whose card is open, and who is standing in it
   route() { const R = this.ctx.overlay && this.ctx.overlay(); if (!R) return; const w = this.wins.get('inspect'), id = w && this.card && this.card.kind === 'aircraft' ? this.card.id : 0; R.way = id ? this.game.wayOf(id) : null; R.block = id ? this.game.blocker(id) : null; }
@@ -389,7 +389,13 @@ export class UI {
     const o = this.game.state.objects[info.id]; let r = null; try { const [x, y] = this.tileOf(o); r = this.game.canDemolish(x, y, x, y); } catch (_) { r = null; }
 const cut = r && (r.ok || r.busy) ? this.game.strandText(r.cut) : ''; return (cut ? cut + ' ' : '') + 'Take it down?' + (r && (r.ok || r.busy) && r.refund ? ` You get ${moneyS(r.refund)} back${r.busy ? ', as soon as it is clear' : ''}.` : '');
   }
-  follow(id) { const a = this.game.state.aircraft.find(a => a.id === id); if (a) { this.ctx.focus(a.x, a.y, a.id); if (!this.desk) this.wins.closeAll(); return; } if (!a) return this.toast('That aircraft has left the area', 'info'); this.ctx.focus(a.x, a.y, a.id); if (!this.desk) this.wins.closeAll(); }
+  // The map keeps up with it. On a phone its card stays, as the strip, so that one can read along.
+  follow(id) {
+    const a = this.game.state.aircraft.find(a => a.id === id); if (!a) return this.toast('That aircraft has left the area', 'info'); this.ctx.focus(a.x, a.y, a.id); if (this.desk) return this.refresh();
+    const w = this.wins.get('inspect'); if (w && this.card && this.card.kind === 'aircraft' && this.card.id === id) { this.wins.fold(w, true); return this.refresh(); }
+    this.wins.closeAll(); this.showInspect({ kind: 'aircraft', id: a.id, title: a.flight, lines: [], ...(this.game.inspectAircraft && this.game.inspectAircraft(a.id)) });
+  }
+  followed(id) { return !!this.ctx.following && this.ctx.following() === id; }
   followFlight(r) {
     const L = this.game.state.aircraft || [], a = L.find(a => r.id != null ? a.id === r.id : a.flight === r.flight);
     if (!a) return this.toast(`${r.flight} is not in the area yet`, 'info'); this.ctx.focus(a.x, a.y, a.id);

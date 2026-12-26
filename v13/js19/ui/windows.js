@@ -22,7 +22,7 @@ export class Windows {
     const size = from || (swap && trail.length ? swap : null), keepH = size && !this.ui.desk && id !== 'inspect' ? size.el.offsetHeight : 0, spot = from && this.ui.desk ? this.pos[from.id] : null;
     if (from) this.stash(from); if (swap) { this.open.delete(id); if (swap.spec.closed) swap.spec.closed(); swap.el.remove(); }
     if (!this.ui.desk) for (const k of [...this.open.keys()]) this.close(k, true);
-    w = this.make(id, spec); w.trail = trail; if (spot) this.pos[id] = { ...spot };
+    w = this.make(id, spec); if (spec.folds) this.fold(w, true); w.trail = trail; if (spot) this.pos[id] = { ...spot };
     this.mount(w, trail.length ? 'fwd' : 'enter', keepH);
     w.update = spec.build(w.body, w) || null; this.dress(w);
     if (this.ui.desk) this.place(w);
@@ -37,8 +37,11 @@ export class Windows {
     el.addEventListener('pointerdown', () => { this.raise(w); w.held = true; });
     const up = () => { w.held = false; w.touchedAt = performance.now(); };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('pointerleave', up);
+    if (spec.folds) bar.addEventListener('click', e => { if (!this.ui.desk && !e.target.closest('button')) this.fold(w); });
     this.drag(w); return w;
   }
+  // a card that opens as a strip along the bottom, and shows the rest when asked. on: fold it; left out: the other way
+  fold(w, on = !w.folded) { if (!w || !w.spec.folds) return; w.folded = on; w.el.classList.toggle('folded', on); w.body.scrollTop = 0; if (w.onFold) w.onFold(on); }
   // put a window on the stage. how: enter (new), fwd (one step in), rev (one step back)
   mount(w, how, keepH) {
     this.open.set(w.id, w); const el = w.el; el.classList.remove('enter', 'fwd', 'rev', 'pull'); el.removeAttribute('style'); this.root.append(el); w.back.hidden = !w.trail.length; el.classList.toggle('deep', !!w.trail.length);
@@ -92,14 +95,14 @@ export class Windows {
       if (this.ui.desk) return this.move(w, s.l + dx, s.t + dy);
       if (!s.on) {
         const X = Math.abs(dx), Y = Math.abs(dy); if (Math.max(X, Y) < 10) return; const wide = X > Y * 1.3;
-        if (view.mode === 'land' ? !wide || dx < 0 : wide ? dx < 0 || !w.trail.length : !s.bar || dy < 0) { s = null; return; }
+        if (view.mode === 'land' ? !wide || dx < 0 : wide ? dx < 0 || !w.trail.length : !s.bar || dy < 0) { if (view.mode !== 'land' && !wide && s.bar && dy < 0 && w.folded) { this.fold(w, false); swallowClick(); } s = null; return; }
         s.on = true; s.side = wide; el.classList.add('pull'); try { el.setPointerCapture(e.pointerId); } catch (_) { /* gone */ }
       }
       s.d = Math.max(0, s.side ? dx : dy); el.style.transform = s.side ? `translateX(${s.d}px)` : `translateY(${s.d}px)`; swallowClick();
     };
     const end = e => {
       if (!s || e.pointerId !== s.id) return; const q = s; s = null; if (this.ui.desk || !q.on) return; swallowClick();
-      if (e.type !== 'pointercancel' && (q.d > 90 || (q.d > 24 && q.d / Math.max(1, e.timeStamp - q.at) > .5))) { if (q.side && w.trail.length) this.back(w.id); else this.close(w.id); } else reset();
+      if (e.type !== 'pointercancel' && (q.d > 90 || (q.d > 24 && q.d / Math.max(1, e.timeStamp - q.at) > .5))) { if (q.side && w.trail.length) this.back(w.id); else if (!q.side && w.spec.folds && !w.folded) { reset(); this.fold(w, true); } else this.close(w.id); } else reset();
     };
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
   }
