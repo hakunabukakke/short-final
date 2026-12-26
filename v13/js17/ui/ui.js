@@ -313,7 +313,7 @@ export class UI {
   watchPloughs(s) { // once a second
     const W = this.ploughing || (this.ploughing = {}); for (const id in s.objects) { const o = s.objects[id]; if (o.type !== 'runway') continue; const on = o.plough === 'working'; if (on && s.speed) this.sound('plough', { x: o.x + o.w / 2, y: o.y + o.h / 2 }); if (W[id] && !on && !o.snowed) this.toast(`Runway ${(o.names || []).join('/')} is clear`, 'good'); W[id] = on; }
   }
-  jump(a, lead = '') { if (!a) return; if (a.x != null && a.y != null) this.ctx.focus(a.x, a.y); set(this.callT0, lead + a.text); this.callFuel(a); { const m = /^(?:rwsnow|snowed)(\d+)$/.exec(a.id); this.callR = m ? +m[1] : 0; if (m) set(this.callB.lastChild, 'Plough'); show(this.callB, m || this.callDo); } show(this.call, true); this.callT = this.real + 6; if (!this.desk) this.wins.closeAll(); }
+  jump(a, lead = '') { if (!a) return; if (a.x != null && a.y != null) this.ctx.focus(a.x, a.y); set(this.callT0, lead + a.text); this.callFuel(a); { const m = /^(?:rwsnow|snowed)(\d+)$/.exec(a.id); this.callR = m ? +m[1] : 0; if (m) set(this.callB.lastChild, 'Plough'); show(this.callB, m || this.callDo); } show(this.call, true); this.callT = this.real + (this.callDo ? 12 : 6); if (!this.desk) this.wins.closeAll(); }
   // what can be done about it on the spot: a button in the note itself
   callFuel(a) {
     const F = this.game.state.fuel, room = Math.floor(F.cap - F.tonnes); this.callDo = null; const say = (t, f) => { this.callDo = f; set(this.callB.lastChild, t); };

@@ -33,6 +33,7 @@ const tileC = t => [(t % N) + .5, ((t / N) | 0) + .5];
 export const sizeOf = t => AIRCRAFT[t].stand;
 export const acById = (g, id) => g._ac.get(id);
 export const isAir = p => p === 'approach' || p === 'flare' || p === 'climb' || p === 'goaround';
+export const asleep = ac => ac.phase === 'stored' || ac.phase === 'turnaround' && ac.zz === 1; // everybody has gone home, and the lamps are out
 export const isMoving = p => p !== 'turnaround' && p !== 'stored' && p !== 'inbound' && p !== 'hold';
 export const rwName = rw => rw.names[rw.active];
 
@@ -666,7 +667,7 @@ export function stepAircraft(g, ac, dt) {
   }
   const p = ac.phase, eng = ac.phase === 'turnaround' || ac.phase === 'stored' ? 0 : p === 'pushback' ? (ac.stage >= 2 ? 1 : ac.s > 1 ? .5 : 0) : 1;
   ac.props += clamp(eng - ac.props, -.35 * dt, .35 * dt);
-  const l = ac.lights; l.beacon = eng > 0; l.nav = p !== 'stored' && (g._dark || eng > 0); l.strobe = isAir(p) || p === 'takeoff' || p === 'rollout' || p === 'lineup'; l.landing = p === 'approach' || p === 'flare' || p === 'rollout' || p === 'takeoff' || (p === 'climb' && ac.z < 4);
+  const l = ac.lights; l.beacon = eng > 0; l.nav = !asleep(ac) && (g._dark || eng > 0); l.strobe = isAir(p) || p === 'takeoff' || p === 'rollout' || p === 'lineup'; l.landing = p === 'approach' || p === 'flare' || p === 'rollout' || p === 'takeoff' || (p === 'climb' && ac.z < 4);
 }
 const offMap = ac => ac.x < -26 || ac.y < -26 || ac.x > N + 26 || ac.y > N + 26;
 

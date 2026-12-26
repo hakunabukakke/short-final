@@ -33,6 +33,7 @@ export function diagTiles(axis, x, y, n) {
 }
 export function tilesOf(o) {
   if (o.type === 'runway' && o.axis > 1) return diagTiles(o.axis, o.x, o.y, o.n);
+  if (o.cut && o.cut.length) { const cut = new Set(o.cut); return tilesOf({ ...o, cut: null }).filter(([a, b]) => !cut.has(b * 96 + a)); } // corners it shares with the stand next door, which was there first
   if (o.rot > 3) return ownD(o); const mid = o.type === 'deice'; // the row through the middle of a de-ice bay is ordinary taxiway
   const out = []; for (let b = o.y; b < o.y + o.h; b++) for (let a = o.x; a < o.x + o.w; a++) if (!mid || (o.rot & 1 ? a !== o.x + 1 : b !== o.y + 1)) out.push([a, b]); return out;
 }
