@@ -80,8 +80,9 @@ function frame(t) {
 }
 // Opened from the Home Screen: iOS starts the page one status bar short, and reports the camera's margin on both sides of a phone lying down.
 const APP = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches;
+if (APP) document.documentElement.classList.add('app');
 function fitApp() {
-  const d = document.documentElement, set = (k, v) => v === null ? d.style.removeProperty(k) : d.style.setProperty(k, v); if (APP) d.classList.add('app'); const w = innerWidth, h = APP ? Math.max(innerHeight, Math.min(screen.height, Math.round(d.getBoundingClientRect().height))) : innerHeight;
+  const d = document.documentElement, set = (k, v) => v === null ? d.style.removeProperty(k) : d.style.setProperty(k, v); if (APP) d.classList.add('app'); const w = innerWidth, h = innerHeight, tall = w > h ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height); d.classList.toggle('strip', APP && tall - h > 20 && tall - h < 100);
   const long = Math.max(screen.width, screen.height), short = Math.min(screen.width, screen.height), side = /iPhone/.test(navigator.userAgent) && long / short > 2 && w > h && w >= long - 2, o = typeof window.orientation === 'number' ? window.orientation : null; set('--l', side ? (o === -90 || o === 270 ? '12px' : '55px') : null); set('--r', side ? (o === 90 ? '12px' : '55px') : null); return [w, h];
 }
 function size() { const [W, H] = fitApp(); app.r.size(W, H); app.r.minS = Math.max(8, Math.min(innerWidth, innerHeight) / 62); app.r.clampLook(); app.r.aim(); }

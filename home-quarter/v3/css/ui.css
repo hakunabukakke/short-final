@@ -2,8 +2,9 @@
 @font-face{font-family:Overpass;font-weight:700;src:url(../fonts/overpass-latin-700-normal.woff2) format('woff2');font-display:block}
 @font-face{font-family:Overpass;font-weight:900;src:url(../fonts/overpass-latin-900-normal.woff2) format('woff2');font-display:block}
 :root{color-scheme:light;--sky:#174f78;--deep:#0f3550;--ink:#102c40;--soft:#4c6576;--line:#d5dfe6;--pale:#eaf1f5;--gold:#f6c91b;--good:#1f7a45;--bad:#b2301f;--t:env(safe-area-inset-top,0px);--b:env(safe-area-inset-bottom,0px);--l:env(safe-area-inset-left,0px);--r:env(safe-area-inset-right,0px)}
-html.app{height:min(100lvh,calc(100% + var(--t)))}html.app body{height:100%}html.app :is(#map,#tags,#ui){position:absolute}
-@media (orientation:portrait){html.app{--t:max(env(safe-area-inset-top,0px),0px)}html.app #top{padding-top:calc(var(--t) + 14px)}html.app #says{top:calc(var(--t) + 74px)}}
+/* Home Screen app: iOS shows nothing we draw in the last strip of the screen, only the page colour. So that colour is the menu bar's own, and the menu does not need its bottom margin as well. */
+html.app,html.app body{background:var(--sky)}html.app:has(#load:not(.off)),html.app:has(#load:not(.off)) body{background:#e9c62b}html.strip{--b:0px}
+@media (orientation:portrait){html.app{--t:max(env(safe-area-inset-top,0px),0px)}html.app{--under:26px}html.app #top{padding-top:calc(var(--t) + var(--under))}html.app #says{top:calc(var(--t) + var(--under) + 60px)}}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0;overflow:hidden;background:#8fa7a0;color:var(--ink);font:400 16px/1.35 Overpass,system-ui,sans-serif;overscroll-behavior:none;-webkit-text-size-adjust:100%;user-select:none;-webkit-user-select:none}
 button,input,select{font:inherit;color:inherit}
