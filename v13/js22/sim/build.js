@@ -71,7 +71,7 @@ export function refresh(g) {
   for (const id in objects) {
     const o = objects[id], I = ITEMS[o.type]; if (!I || o.type === 'runway' || I.size) continue; o.ok = true; o.issue = null;
     if (I.terminal) { const f = touching(o, o.rot); if (!joined(f)) { o.ok = false; o.issue = any(f) ? 'No road to the highway' : 'The front needs a road'; } }
-    else if (I.spaces || o.type === 'hotel' || o.type === 'fbo') { const f = touching(o, -1); if (!joined(f)) { o.ok = false; o.issue = any(f) ? 'No road to the highway' : 'Must touch a road'; } }
+    else if (I.spaces || o.type === 'hotel' || o.type === 'fbo' || o.type === 'lounge') { const f = touching(o, -1); if (!joined(f)) { o.ok = false; o.issue = any(f) ? 'No road to the highway' : 'Must touch a road'; } }
     else if (I.concourse) { o.ok = false; o.issue = 'Must touch a working terminal'; }
     else if (I.lane && !laneOk(st, o)) { o.ok = false; o.issue = 'The taxiway has to run on at both ends'; }
   }
@@ -259,7 +259,7 @@ function planAt(g, item, I, x, y, rot, free) {
   if (!free) { const C = graphOf(g).corner; if (C.size) for (const t of tiles) if (t.ok && C.has(idx(t.x, t.y))) { t.ok = false; t.why = 'Too close to a diagonal taxiway'; } }
   let reason = sum(tiles); const o = { type: item, x: x0, y: y0, w, h, rot, size: I.size, kind: I.kind }, preview = {};
   if (I.size) { setTail(o, t => st.ground[t] === G.TAXI, N); const e = standEntry(o); preview.gate = isGate(st, o, I.kind); preview.nogate = preview.gate ? null : noGate(st, o, I.kind); preview.connects = e >= 0 && st.ground[e] === G.TAXI && !!graphOf(g).hasRw[graphOf(g).comp[e]]; preview.entry = e >= 0 ? { x: e % N, y: Math.floor(e / N) } : null; }
-  else if (I.terminal) preview.connects = touching(o, rot).some(t => isRoad(st.ground[t])); else if (I.spaces || item === 'hotel' || item === 'fbo') preview.connects = touching(o, -1).some(t => isRoad(st.ground[t]));
+  else if (I.terminal) preview.connects = touching(o, rot).some(t => isRoad(st.ground[t])); else if (I.spaces || item === 'hotel' || item === 'fbo' || item === 'lounge') preview.connects = touching(o, -1).some(t => isRoad(st.ground[t])); if (item === 'lounge') preview.ramps = g._stands.filter(s => s.kind === 'ga' && s.w < 3 && Math.hypot(centreOf(s)[0] - o.x - o.w / 2, centreOf(s)[1] - o.y - o.h / 2) <= 7).length;
   if (I.terminal || I.concourse) for (const p of wings(g, o)) { const L = linkOf(st, o, p); if (L) { preview.link = L; break; } }
   if (I.lane) { const [p, , q] = laneOf(o), d = rot & 1 ? [0, 1] : [1, 0], T = (a, b) => inMap(a, b) && st.ground[idx(a, b)] === G.TAXI; preview.connects = T(p[0] - d[0], p[1] - d[1]) && T(q[0] + d[0], q[1] + d[1]); }
   if (I.concourse) { preview.connects = !!preview.link || touching(o, -1).some(t => { const q = st.objects[st.occ[t]], J = q && ITEMS[q.type]; return J && (J.terminal || J.concourse); }); if (!reason && !preview.connects) reason = 'A concourse must touch a terminal or another concourse'; }
@@ -455,7 +455,7 @@ export function realExits(g, id) {
 }
 // What is left without a way out, a road or a runway when these go: counted for the warning, and marked on the ground.
 export function strands(g, objs, line) {
-  const st = g.state, dead = new Set(objs.map(o => o.id)), g0 = st.ground, oc = st.occ, ob = st.objects, gr0 = g._graph, r0 = g._rws, was = g._stands.filter(s => s.linked && !dead.has(s.id)), T = [...(g._byKind.term || []), ...(g._byKind.lot || []), ...(g._byKind.fbo || []), ...(g._byKind.hotel || [])].filter(o => o.ok && !dead.has(o.id)), out = { gates: 0, stands: 0, planes: 0, blds: [], tiles: [], ids: [], noTerm: false, noRwy: false, tails: 0 };
+  const st = g.state, dead = new Set(objs.map(o => o.id)), g0 = st.ground, oc = st.occ, ob = st.objects, gr0 = g._graph, r0 = g._rws, was = g._stands.filter(s => s.linked && !dead.has(s.id)), T = [...(g._byKind.term || []), ...(g._byKind.lot || []), ...(g._byKind.fbo || []), ...(g._byKind.lounge || []), ...(g._byKind.hotel || [])].filter(o => o.ok && !dead.has(o.id)), out = { gates: 0, stands: 0, planes: 0, blds: [], tiles: [], ids: [], noTerm: false, noRwy: false, tails: 0 };
   out.noTerm = objs.some(o => ITEMS[o.type].terminal) && !(g._byKind.term || []).some(o => o.ok && !dead.has(o.id)) && (st.contracts.length > 0 || !!st.own); out.noRwy = objs.some(o => o.type === 'runway') && !r0.some(r => !dead.has(r.id)); if (!line.length && !objs.some(o => o.type === 'runway')) return out;
   const lineSet = new Set(line), fill = objs.filter(o => o.type === 'runway').flatMap(o => rejoin(g, o, lineSet)); st.ground = g0.slice(); st.occ = oc.slice(); st.objects = {}; for (const id in ob) if (!dead.has(+id)) st.objects[id] = ob[id];
   for (const o of objs) for (const [a, b] of tilesOf(o)) { const t = idx(a, b); if (st.occ[t] === o.id) { st.occ[t] = 0; st.ground[t] = G.GRASS; } } for (const t of line) st.ground[t] = G.GRASS; for (const t of fill) if (!st.occ[t]) st.ground[t] = G.TAXI; g._graph = null; g._rws = r0.filter(r => !dead.has(r.id));

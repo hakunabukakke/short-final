@@ -17,7 +17,7 @@ const hero = (type, o, cap) => h('div', { class: 'hero' + (o.dark ? ' un' : '') 
 // ---- needs, with a way to act on the ones still missing
 const FIX = [[/terminal/i, 'terminal'], [/stands?\b/i, "stands"], [/lights|instrument/i, 'upgrades'], [/runway/i, 'airfield'], [/fire|fuel|tower|warehouse|hangar|winter/i, 'services'], [/parking|road|hotel/i, 'landside']];
 // the very thing that is missing, to be shown in the list it is in
-const WANT = [[/heavy cargo stand/i, 'cargo_l'], [/cargo stand/i, 'cargo_m'], [/light stand/i, 'stand_s'], [/standard stand/i, 'stand_m'], [/heavy stand/i, 'stand_l'], [/taxiway/i, 'taxi'], [/runway/i, 'runway'], [/warehouse/i, 'warehouse'], [/fuel/i, 'fuel'], [/fire|emergency/i, 'fire'], [/tower/i, 'tower'], [/hangar/i, 'base_m'], [/winter/i, 'snow'], [/parking/i, 'parking'], [/hotel/i, 'hotel'], [/road/i, 'road'], [/international terminal/i, 'term_l'], [/national terminal/i, 'term_m'], [/terminal/i, 'term_s']];
+const WANT = [[/heavy cargo stand/i, 'cargo_l'], [/cargo stand/i, 'cargo_m'], [/light stand/i, 'stand_s'], [/standard stand/i, 'stand_m'], [/heavy stand/i, 'stand_l'], [/taxiway/i, 'taxi'], [/runway/i, 'runway'], [/warehouse/i, 'warehouse'], [/fuel/i, 'fuel'], [/fire|emergency/i, 'fire'], [/tower/i, 'tower'], [/lounge/i, 'lounge'], [/hangar/i, 'base_m'], [/winter/i, 'snow'], [/parking/i, 'parking'], [/hotel/i, 'hotel'], [/road/i, 'road'], [/international terminal/i, 'term_l'], [/national terminal/i, 'term_m'], [/terminal/i, 'term_s']];
 export const wanted = t => { const w = WANT.find(x => x[0].test(t) && ITEMS[x[1]]); return w ? w[1] : null; };
 export function needList(ui, act) {
   const ul = h('ul', { class: 'needs' });

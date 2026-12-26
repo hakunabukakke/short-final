@@ -3,7 +3,7 @@ import { AIRCRAFT, DESTS, SPECIALS } from '../config.js';
 import { clamp, rnd, rr, ri, SIZE_N, money, clock } from './util.js';
 import { earn, spend, build$ } from './economy.js';
 import { hurry, newAircraft, makeReg, destName, flyIn, darkAt, unlit, nextLight } from './flights.js';
-import { standFits, runwayFits, freeStands, tryShift } from './aircraft.js';
+import { standFits, runwayFits, freeStands, tryShift, bizJet, privType, coRamp } from './aircraft.js';
 import { sendHome } from './vehicles.js';
 import { parkPoint, standAng } from './graph.js';
 import { news } from './news.js';
@@ -48,15 +48,15 @@ export function setHome(g, id, hid) { // two that swap homes keep one each, if t
   const p = planeOf(g, id), s = g.state.objects[hid]; if (!p || !s || s.kind !== 'base') return { ok: false, reason: 'No such hangar' }; if (!fitsIn(s, p.type)) return { ok: false, reason: 'A ' + AIRCRAFT[p.type].name + ' does not fit in there' }; const q = g.state.own.planes.find(q => q !== p && q.home === s.id), old = homeOf(g, p); if (q) { if (old && fitsIn(old, q.type)) q.home = old.id; else delete q.home; } p.home = s.id; return { ok: true, name: s.code };
 }
 export function ownShifted(g, ac, stand) { // it has come to rest in the hangar, or at a gate
-  const p = planeOf(g, ac.pid), way = ac.shift; delete ac.shift; ac.isReady = false; ac.gate = !!(stand && stand.gate) && AIRCRAFT[ac.type].stand !== 'S'; if (!p) { ac.phase = 'stored'; return; }
+  const p = planeOf(g, ac.pid), way = ac.shift; delete ac.shift; ac.isReady = false; ac.gate = !!(stand && stand.gate) && AIRCRAFT[ac.type].stand !== 'S' && !bizJet(ac.type); if (!p) { ac.phase = 'stored'; return; }
   if (way === 'in') { ac.phase = 'stored'; ac.inH = 1; ac.hold = 'In its hangar'; ac.gate = false; p.status = 'stored'; } else { delete ac.inH; p.status = 'turnaround'; resume(g, ac); ac.std = Math.max(ac.std, g.state.time + AIRCRAFT[ac.type].turn * .7); }
 }
-export function homes(g, type) { const T = AIRCRAFT[type], frt = !!T.freighter; return g._stands.filter(s => s.linked && standFits(g, s, { type, freight: frt })).length + hangars(g).filter(s => fitsIn(s, type)).length; }
+export function homes(g, type) { const T = AIRCRAFT[type], frt = !!T.freighter; return g._stands.filter(s => s.linked && standFits(g, s, { type, freight: frt, kind: 'own' })).length + hangars(g).filter(s => fitsIn(s, type)).length; }
 export function buyPlane(g, type) {
   const st = g.state, T = AIRCRAFT[type]; if (!st.own) return { ok: false, reason: 'Found an airline first' }; if (!T || !priceOf(type)) return { ok: false, reason: 'That type is not for sale' }; const cost = priceOf(type); if (SPECIALS[type] && !st.unlocks[type]) return { ok: false, reason: 'Unlock the ' + T.name + ' first' }; if (!SPECIALS[type] && T.lvl > st.level) return { ok: false, reason: 'Needs level ' + T.lvl };
   if (st.cash < cost) return { ok: false, reason: 'Costs ' + money(cost), cost }; if (!g._rws.some(r => runwayFits(r, type))) return { ok: false, reason: 'Your runway is too short: it needs ' + T.rwy + ' tiles' };
   const same = st.own.planes.filter(p => p.status !== 'sold' && SIZE_N[AIRCRAFT[p.type].stand] === SIZE_N[T.stand]).length; if (same >= homes(g, type)) return { ok: false, reason: 'Nowhere to keep it: build another stand or a hangar' };
-  build$(g, cost, 'fleet'); const p = { id: ++g.x.pid, type, reg: makeReg(g, 'OWN'), dest: null, fare: 1, acId: 0, status: 'delivery', cond: 100, flown: 0, profit: 0, back: st.time + 50, num: 100 + g.x.pid * 10, loads: null }; st.own.planes.push(p); g.log('good', 'Bought ' + p.reg + ', a ' + T.name + '. It is on its way.'); return { ok: true, cost, id: p.id };
+  build$(g, cost, 'fleet'); const p = { id: ++g.x.pid, type, reg: makeReg(g, 'OWN'), dest: null, fare: 1, acId: 0, status: 'delivery', cond: 100, flown: 0, profit: 0, back: st.time + 50, num: 100 + g.x.pid * 10, loads: null }; st.own.planes.push(p); g.log('good', 'Bought ' + p.reg + ', a ' + T.name + '. It is on its way.'); if (privType(type) && !g._byKind.lounge && !g.x.lngTip) { g.x.lngTip = 1; g.log('info', 'Private flyers like a place of their own: a company lounge, under Services, keeps the private ramps beside it for your own aircraft.'); } return { ok: true, cost, id: p.id };
 }
 export function sellPlane(g, id) {
   const p = planeOf(g, id), st = g.state; if (!p) return { ok: false, reason: 'No such aircraft' }; if (p.status === 'sold') return { ok: false, reason: 'Already sold' }; const ac = p.acId && g._ac.get(p.acId); if (ac && ac.phase !== 'turnaround' && ac.phase !== 'stored') return { ok: false, reason: 'Wait until it is parked' }; if (ac && ac.phase === 'turnaround' && ac.outPax && ac.svc.board > 0) return { ok: false, reason: 'Passengers are boarding' };
@@ -65,11 +65,13 @@ export function sellPlane(g, id) {
 export function assignRoute(g, id, dest, fare) {
   const p = planeOf(g, id); if (!p || p.status === 'sold') return { ok: false, reason: 'No such aircraft' }; if (dest == null || dest === '') { p.dest = null; return { ok: true }; } const e = routeEstimate(g, p.type, dest, fare); if (!e.ok) return { ok: false, reason: e.reason }; p.dest = dest; p.fare = clamp(+fare || 1, .5, 2); return { ok: true, estimate: e };
 }
+const LOUNGE = 1.15; // what a private flyer pays for being received properly
 const quiet = g => { const h = g.state.time % 1440 / 60; return h >= 22 || h < 5.75; };
 
 // ---- hooks from the turnaround -----------------------------------------------------------------
 export function ownParked(g, ac) {
   const p = planeOf(g, ac.pid); if (!p) return; p.status = 'turnaround'; ac.go = false; const T = AIRCRAFT[p.type]; if (!ac.fuelTaken) ac.fuelNeed = +(costs(p.type, p.dest ? DESTS.find(d => d.id === p.dest).km : 500).burn).toFixed(2);
+  if (ac.rev && privType(p.type) && coRamp(g, g.state.objects[ac.stand])) ac.rev = Math.round(ac.rev * LOUNGE);
   if (ac.rev) { earn(g, 'tickets', ac.rev, ac.x, ac.y, 'Tickets'); p.profit += ac.rev; ac.rev = 0; const late = ac.delay > 20, o = g.state.own; o.pop = clamp(o.pop + (late ? -.5 : .25) + (p.fare < .95 ? .15 : p.fare > 1.25 ? -.25 : 0) + (p.cond < 40 ? -.4 : 0), 0, 100); }
   ac.std = g.state.time + T.turn * 1.2;
 }
@@ -78,11 +80,12 @@ export function ownReadyToBoard(g, ac) {
   if (ac.ferry) { delete ac.ferry; ac.go = true; ac.to = p.last || p.dest || DESTS[0].id; ac.outPax = 0; ac.outCargo = 0; ac.outF = g.state.own.code + p.num; ac.std = st.time; ac.etd = Math.round(st.time); return true; } // out of the way of the crews, empty
   const v = ac.svc, T = AIRCRAFT[p.type]; if (v.deboard < 1 || v.unload < 1) return false; const d = p.dest && DESTS.find(d => d.id === p.dest);
   const dark = d && unlit(g, p.type) && darkAt(st.time + T.turn * .6 + 40 + awayMin(d.km)); if (!d || quiet(g) || dark || p.cond < 12) { if (v.clean >= 1 && v.fuel >= 1) { ac.phase = 'stored'; ac.hold = !d ? 'No route assigned' : p.cond < 12 ? 'Grounded for maintenance' : dark && !quiet(g) ? 'Waiting: it would be back after dark, and the runway has no lights' : 'Parked for the night'; p.status = 'stored'; ac.pax = 0; for (const j of ac.jobs || []) if (j.v) sendHome(g, j.v); ac.jobs = null; } return false; }
-  if (v.clean < 1) return false; const lf = clamp(loadFactor(g, p.type, d, p.fare, p.id) * rr(g, .9, 1.08), 0, 1); ac.go = true; ac.to = d.id; ac.outPax = Math.round(T.pax * lf); ac.outCargo = +(T.cargo * rr(g, .25, .75)).toFixed(1); ac.outF = g.state.own.code + p.num; ac.std = Math.max(st.time + T.turn * .55, ac.parkT + T.turn); ac.etd = Math.round(ac.std); return true;
+  if (v.clean < 1) return false; const lf = clamp(loadFactor(g, p.type, d, p.fare, p.id) * rr(g, .9, 1.08), 0, 1); ac.go = true; if (privType(p.type) && coRamp(g, st.objects[ac.stand])) ac.lng = 1; else delete ac.lng; ac.to = d.id; ac.outPax = Math.round(T.pax * lf); ac.outCargo = +(T.cargo * rr(g, .25, .75)).toFixed(1); ac.outF = g.state.own.code + p.num; ac.std = Math.max(st.time + T.turn * .55, ac.parkT + T.turn); ac.etd = Math.round(ac.std); return true;
 }
 export function ownCargo(g, ac, k, cost) { const p = planeOf(g, ac.pid); if (p) p.profit -= cost; }
 export function ownAirborne(g, ac) {
   const p = planeOf(g, ac.pid), st = g.state; if (!p || p.status === 'sold') return; const d = DESTS.find(d => d.id === ac.to); if (!d) return; const T = AIRCRAFT[p.type], c = costs(p.type, d.km); let rev = T.freighter ? Math.round(ac.outCargo * premium(p.type) * freightRate(d.km) * p.fare * 1.4) : Math.round(ac.outPax * ticket(d.km, p.type) * p.fare + ac.outCargo * 60);
+  if (ac.lng) { rev = Math.round(rev * LOUNGE); delete ac.lng; }
   earn(g, 'tickets', rev, ac.x, ac.y, 'Tickets'); const cost = Math.round(c.ops + c.burn * st.fuel.price); spend(g, 'airline', cost); p.profit += rev - cost; p.flown++; p.status = 'outbound'; p.last = d.id;
   const mx = Math.round((priceOf(p.type) * .0002 + (T.pax < 12 ? 60 : 300)) * (homeOf(g, p) ? .7 : 1)); spend(g, 'airline', mx); p.profit -= mx; p.cond = Math.max(0, p.cond - rr(g, .9, 1.6) - awayMin(d.km) / 700);
 }
@@ -107,8 +110,8 @@ export function ownTick(g, dm) { // every game minute
     const doomed = inH && g.x.reserve && g.x.reserve.stands.includes(here.id); if (!p.bay && ac.visible && hurry(g, ac) && (!inH || doomed) && !(unlit(g, p.type) && darkAt(T0 + 10))) { p.status = 'turnaround'; delete ac.inH; resume(g, ac); ac.ferry = 1; continue; }
     p.cond = Math.min(100, p.cond + dm * (inH || p.bay ? .16 : (g._byKind.hangar || []).length ? .06 : .025)); if (p.cond < 12 && T0 > (p.mxT || 0)) { p.mxT = T0 + 600; const c = Math.round(priceOf(p.type) * .012); spend(g, 'airline', c); p.profit -= c; p.cond = 55; g.log('warn', p.reg + ' needed a heavy check. ' + money(c) + '.'); }
     const dd = p.dest && DESTS.find(d => d.id === p.dest); if ((p.dest && !quiet(g) && p.cond >= 12 && !g.x.closed && !(unlit(g, p.type) && darkAt(T0 + T.turn * .6 + 40 + awayMin(dd.km)))) || p.status === 'sold') {
-      if (p.bay) { const l = freeStands(g, ac).sort((a, b) => SIZE_N[a.size] - SIZE_N[b.size] || (b.gate ? 1 : 0) - (a.gate ? 1 : 0)); const mid = l[0]; if (!mid) { ac.hold = 'In the hangar, waiting for a free stand'; continue; } p.bay = false; ac.stand = mid.id; mid.aircraft = ac.id; ac.visible = true;[ac.x, ac.y] = parkPoint(mid, ac.type); ac.hdg = standAng(mid); ac.gate = !!mid.gate; }
-      if (inH && p.status !== 'sold') { const l = freeStands(g, ac); if (l.length) ask(l); if (ac.phase === 'stored') ac.hold = l.length ? 'In its hangar, about to come out' : 'In its hangar, waiting for a free ' + (ac.freight ? 'cargo stand' : 'gate'); continue; }
+      if (p.bay) { const l = freeStands(g, ac).sort((a, b) => SIZE_N[a.size] - SIZE_N[b.size] || (b.gate ? 1 : 0) - (a.gate ? 1 : 0)); const mid = l[0]; if (!mid) { ac.hold = 'In the hangar, waiting for a free stand'; continue; } p.bay = false; ac.stand = mid.id; mid.aircraft = ac.id; ac.visible = true;[ac.x, ac.y] = parkPoint(mid, ac.type); ac.hdg = standAng(mid); ac.gate = !!mid.gate && !bizJet(ac.type); }
+      if (inH && p.status !== 'sold') { const l = freeStands(g, ac); if (l.length) ask(l); if (ac.phase === 'stored') ac.hold = l.length ? 'In its hangar, about to come out' : 'In its hangar, waiting for a free ' + (ac.freight ? 'cargo stand' : bizJet(ac.type) ? 'private ramp' : 'gate'); continue; }
       delete ac.inH; if (p.status !== 'sold') p.status = 'turnaround'; resume(g, ac);
     }
   }
