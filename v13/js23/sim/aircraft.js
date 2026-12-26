@@ -248,10 +248,16 @@ function departEntry(rw, act, type, c, R) {
 export function runwayFits(rw, type) { return effLen(rw) >= AIRCRAFT[type].rwy && !rw.closed; }
 // The big business jets. Whoever owns one, it belongs on a private ramp and brings its own stairs: a jet bridge is not for it.
 export const bizJet = type => type === 'fa50' || type === 'f900' || type === 'fa7x' || type === 'glf6';
+export const privType = type => { const T = AIRCRAFT[type]; return bizJet(type) || T.stand === 'S' && !T.freighter && !T.mil; };
+// The ramps beside the airline's own lounge are the company's: its business jets and small aircraft go there, and nobody else, as long as it has any. A large ramp stays open, the military needs it.
+export const LOUNGE_REACH = 7;
+export function byLounge(g, s) { const L = g._byKind.lounge; if (!L || !s || s.kind !== 'ga' || s.w > 2) return false; const [x, y] = centreOf(s); return L.some(o => o.ok !== false && Math.hypot(o.x + o.w / 2 - x, o.y + o.h / 2 - y) <= LOUNGE_REACH); }
+export const coRamp = (g, s) => !!s && !s.pub && byLounge(g, s);
+export const kept = (g, s) => !!g.state.own && coRamp(g, s) && g.state.own.planes.some(p => p.status !== 'sold' && privType(p.type));
 const rampFor = (g, T) => g._stands.some(s => s.kind === 'ga' && s.linked && !s.shut && T.span <= s.w * 19);
 export function standFits(g, s, ac) {
   const T = AIRCRAFT[ac.type], freight = ac.freight && T.stand !== 'S';
-  if (s.kind === 'base' || s.shut || SIZE_N[s.size] < SIZE_N[T.stand] || ac.based && s.kind !== 'ga') return false; if (s.kind === 'ga') return !freight && (ac.kind === 'visitor' || ac.kind === 'own' && bizJet(ac.type)) && T.span <= s.w * 19; if (T.mil && (T.stand !== 'S' || s.size !== 'S')) return false; // the military keeps to the ramps and the small stands
+  if (s.kind === 'base' || s.shut || SIZE_N[s.size] < SIZE_N[T.stand] || ac.based && s.kind !== 'ga') return false; if (s.kind === 'ga') return !freight && T.span <= s.w * 19 && (ac.kind === 'visitor' ? !kept(g, s) : ac.kind === 'own' && (bizJet(ac.type) || privType(ac.type) && coRamp(g, s))); if (T.mil && (T.stand !== 'S' || s.size !== 'S')) return false; // the military keeps to the ramps and the small stands
   if (ac.kind === 'visitor' && T.stand !== 'S' && s.gate) return false; // private jets want a ramp, not a jet bridge
   if (s.gate && ac.kind === 'own' && bizJet(ac.type) && rampFor(g, T)) return false; // the player's own: a gate only on a field without a ramp
   return (s.kind === 'cargo') === freight;
@@ -260,12 +266,13 @@ export function standFits(g, s, ac) {
 export const FBO_REACH = 8;
 export function fboRamp(g, s) { if (!s || s.kind === 'cargo' || s.kind === 'base' || s.size === 'L') return false; const [x, y] = centreOf(s); return (g._byKind.fbo || []).some(o => o.ok !== false && Math.hypot(o.x + o.w / 2 - x, o.y + o.h / 2 - y) <= FBO_REACH); }
 // Free private ramps a light visitor may have. From class 2 on one is kept for the big private jets.
-export const spareRamps = g => Math.max(0, g._stands.filter(s => s.kind === 'ga' && s.linked && !s.aircraft && s.w < 3).length - (g.state.level >= 2 ? 1 : 0));
+export const spareRamps = g => Math.max(0, g._stands.filter(s => s.kind === 'ga' && s.linked && !s.aircraft && s.w < 3 && !kept(g, s)).length - (g.state.level >= 2 ? 1 : 0));
 // How much further it may be to a stand that suits better: a gate for an airliner, a ramp for a private aircraft, no stand that is too big.
 function standPen(g, s, ac, S) {
+  const mine = ac.kind === 'own' && g._byKind.lounge && privType(ac.type); if (mine && coRamp(g, s)) return 0;
   if (s.kind === 'ga' && S === 'S' && ac.kind === 'visitor' && !ac.mil) return s.w < 3 && spareRamps(g) > 0 ? -6 : 60;
-  if (S !== 'S' && !ac.freight && (ac.kind === 'visitor' || ac.kind === 'own' && bizJet(ac.type))) return s.kind === 'ga' ? (SIZE_N[s.size] - SIZE_N[S]) * 60 : (fboRamp(g, s) ? 400 : 440) + (SIZE_N[s.size] - SIZE_N[S]) * 60; // a big private jet takes a ramp if there is one it can get to, however far it is
-  return (SIZE_N[s.size] - SIZE_N[S]) * 60 + (s.gate || S === 'S' || ac.freight || ac.kind === 'visitor' ? 0 : 45) + ((g._byKind.fbo || s.kind === 'ga') && ac.kind !== 'own' ? ((s.kind === 'ga' || fboRamp(g, s)) === (ac.kind === 'visitor') ? 0 : 40) : 0);
+  if (S !== 'S' && !ac.freight && (ac.kind === 'visitor' || ac.kind === 'own' && bizJet(ac.type))) return s.kind === 'ga' ? (SIZE_N[s.size] - SIZE_N[S]) * 60 + (mine ? 200 : 0) : (fboRamp(g, s) ? 400 : 440) + (SIZE_N[s.size] - SIZE_N[S]) * 60; // a big private jet takes a ramp if there is one it can get to, however far it is
+  return (mine ? 200 : 0) + (SIZE_N[s.size] - SIZE_N[S]) * 60 + (s.gate || S === 'S' || ac.freight || ac.kind === 'visitor' ? 0 : 45) + ((g._byKind.fbo || s.kind === 'ga') && ac.kind !== 'own' ? ((s.kind === 'ga' || fboRamp(g, s)) === (ac.kind === 'visitor') ? 0 : 40) : 0);
 }
 export function freeStands(g, ac) { return g._stands.filter(s => !s.aircraft && standFits(g, s, ac) && s.linked); }
 

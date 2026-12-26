@@ -3,7 +3,7 @@ import { AIRCRAFT, AIRLINES, DESTS, G, N } from '../config.js';
 import { graphOf } from './graph.js';
 import { D8 } from './geom.js';
 import { rr, ri, pick, money } from './util.js';
-import { unclear, runwayFits, standFits } from './aircraft.js';
+import { kept, byLounge, unclear, runwayFits, standFits } from './aircraft.js';
 import { touches, refresh } from './build.js';
 import { earn } from './economy.js';
 import { newAircraft, makeReg, darkAt, unlit } from './flights.js';
@@ -12,6 +12,9 @@ import { newAircraft, makeReg, darkAt, unlit } from './flights.js';
 // runway.closed: nobody new lands or leaves there, whoever is cleared to it already still does. stand.shut: nobody new is sent there.
 // state.shutT: taxiway tiles nobody is routed over, unless there is no other way at all, so that nobody can be locked in.
 const nameOf = o => o.type === 'runway' ? 'Runway ' + o.names.join('/') : (o.kind === 'ga' ? 'Private ramp ' : o.kind === 'base' ? 'Hangar ' : 'Stand ') + o.code;
+export function setRamp(g, id, open) { // a ramp beside the company lounge: only for the airline's own, or for visitors too
+  const o = g.state.objects[id]; if (!o || !byLounge(g, o)) return { ok: false, reason: 'No company lounge near this ramp' }; if (open) o.pub = 1; else delete o.pub; return { ok: true };
+}
 export function setShut(g, id, on) {
   const st = g.state, o = st.objects[id]; if (!o || o.type !== 'runway' && !o.size) return { ok: false, reason: 'That cannot be closed' }; const rw = o.type === 'runway', was = !!(rw ? o.closed : o.shut); if (was === !!on) return { ok: true, on: was };
   if (rw && on && !g._rws.some(r => r !== o && !r.closed)) return { ok: false, reason: 'This is the only open runway. To close everything: Offices, Construction, Close airport' };
@@ -39,7 +42,7 @@ export function openAll(g) { const st = g.state; for (const r of g._rws) delete 
 const OWN = [['pc12', 'a rancher'], ['be20', 'an oil company'], ['b350', 'a construction family'], ['c25b', 'a law firm'], ['e50p', 'an owner-pilot'], ['hdjt', 'a car dealer'], ['sf50', 'a software couple'], ['c501', 'a dentist'], ['e55p', 'an orthodontist'], ['fa50', 'a hotel owner'], ['glf6', 'a mining company']];
 const RENT = { S: 1400, M: 5200 }, PAINT = [['#e9e6da', '#2f5d8a'], ['#f2efe6', '#8a2f2f'], ['#dfe4e8', '#2f6b4a'], ['#ece7d8', '#3b3b46'], ['#1f3350', '#d9c27a']];
 export const rentOf = t => RENT[AIRCRAFT[t].stand] || RENT.S;
-export function basedRoom(g) { const r = g._stands.filter(s => s.kind === 'ga' && s.linked && !s.shut).length, f = (g._byKind.fbo || []).filter(o => o.ok !== false).length; return f ? Math.max(0, Math.min(f * 4, r - 1)) : 0; } // one ramp stays free for whoever drops in
+export function basedRoom(g) { const r = g._stands.filter(s => s.kind === 'ga' && s.linked && !s.shut && !kept(g, s)).length, f = (g._byKind.fbo || []).filter(o => o.ok !== false).length; return f ? Math.max(0, Math.min(f * 4, r - 1)) : 0; } // one ramp stays free for whoever drops in
 export function basedTick(g) { // every ten minutes
   const st = g.state, x = g.x, B = st.based || (st.based = []), t = st.time, hr = t % 1440 / 60; if (g.x.closed) return;
   if (x.nextBase === undefined) x.nextBase = t + rr(g, .4, 1.2) * 1440;

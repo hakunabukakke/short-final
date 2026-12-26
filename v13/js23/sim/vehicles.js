@@ -203,7 +203,7 @@ export function roadTrees(g) { // shortest-path trees from both ends of the high
   if (g._rt && g._rt.rev === g.state.mapRev) return g._rt; const { ground } = g.state, RL = graphOf(g).roads;
   const tree = s => { const p = new Int32Array(NN).fill(-2), q = [s]; p[s] = -1; for (let i = 0; i < q.length; i++) { const t = q[i], x = t % N, y = (t / N) | 0; for (let d = 0; d < 8; d++) { const nx = x + D8[d][0], ny = y + D8[d][1]; if (!inMap(nx, ny)) continue; const nt = idx(nx, ny); if (p[nt] !== -2 || !isRoad(ground[nt])) continue; if (ground[t] === G.ROAD && ground[nt] === G.ROAD ? !(RL[t] >> d & 1) : d & 1) continue; p[nt] = t; q.push(nt); } } return p; };
   const r = g._rt = { rev: g.state.mapRev, W: tree(idx(0, HWY_Y)), E: tree(idx(N - 1, HWY_Y)), spots: [] };
-  for (const id in g.state.objects) { const o = g.state.objects[id], k = g.kindOf(o); if (k !== 'term' && k !== 'lot' && k !== 'hotel' && k !== 'fbo') continue; if (!o.ok) continue; for (const t of g.touching(o, k === 'term' ? o.rot : -1)) if (r.W[t] !== -2) r.spots.push({ t, o: o.id, kerb: k === 'term' }); }
+  for (const id in g.state.objects) { const o = g.state.objects[id], k = g.kindOf(o); if (k !== 'term' && k !== 'lot' && k !== 'hotel' && k !== 'fbo' && k !== 'lounge') continue; if (!o.ok) continue; for (const t of g.touching(o, k === 'term' ? o.rot : -1)) if (r.W[t] !== -2) r.spots.push({ t, o: o.id, kerb: k === 'term' }); }
   return r;
 }
 const lane = pts => sideways(pts, .2).map(p => [p[0], p[1], .3]); // keep right

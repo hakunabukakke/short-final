@@ -232,7 +232,7 @@ export class Renderer {
       const r = (w + h) * 48 * .62 + 40; this.glow(P, x, y, 0, r, WARM, green ? .22 : .46, 2, r * .5); }
   }
   // the two colours of a building: what the player chose, else what it came in
-  tins(o) { const m = this.atlas.meta[o.type], T = m && m.paint, own = this.own, c = o.c || (own && ITEMS[o.type] && ITEMS[o.type].kind === 'base' ? [own.c1, own.c2] : ['', '']); return T ? [this.col(c[0] || T[0]), this.col(c[1] || T[1])] : [null, null]; }
+  tins(o) { const m = this.atlas.meta[o.type], T = m && m.paint, own = this.own, c = o.c || (own && ITEMS[o.type] && (ITEMS[o.type].kind === 'base' || o.type === 'lounge') ? [own.c1, own.c2] : ['', '']); return T ? [this.col(c[0] || T[0]), this.col(c[1] || T[1])] : [null, null]; }
   // the piece of building in the corner between a straight wing and one at an angle, in the colours of the wing it goes with
   addLink(st, L, S, sh, tint = 0) { const o = [L.a, L.b].map(i => st.objects[i]).find(o => o && (L.m === 'link' ? o.type === 'concourse' : /_s$/.test(o.type))), n = L.m + '_r' + L.k, [t1, t2] = this.tins({ type: L.m, c: o && o.c }); this.put(S, n, L.x, L.y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', L.x, L.y, 0); if (L.s) { const k = L.s.m + '_r' + L.s.r, [a, b] = this.tins({ type: L.s.m, c: o && o.c }); this.put(S, k, L.s.x, L.s.y, 0, a, b, tint ? 0 : 4, tint); if (sh) this.put(sh, k + '~s', L.s.x, L.s.y, 0); } }
   addObject(st, o, g = this.ground, S = this.stat, sh = this.gshadow, tint = 0) {

@@ -111,6 +111,7 @@ export class Game {
   parcelPrice(px, py) { return B.parcelPrice(this, px, py); }
   acceptOffer(id) { const r = F.acceptOffer(this, id); if (r.ok) { this.x.signed++; this.after(); } return r; }
   declineOffer(id) { const L = this.state.offers, i = L.findIndex(o => o.id === id); if (i < 0) return { ok: false, reason: 'That offer is no longer open' }; L.splice(i, 1); return { ok: true }; }
+  setRamp(id, open) { const r = X.setRamp(this, id, open); if (r.ok) this.after(); return r; }
   setShut(id, on) { const r = X.setShut(this, id, on); if (r.ok) this.after(); return r; }   // one runway or stand, like a notice to pilots
   shutTaxi(t, on) { return X.shutTaxi(this, t, on); }
   stretch(t) { return X.stretch(this, t); }
@@ -141,6 +142,7 @@ export class Game {
   inspect(x, y, id) { return id !== undefined && id !== null ? this.inspectAircraft(id) : inspect(this, x, y); }
   inspectAircraft(id) { const a = this._ac.get(id); return a ? inspectAircraft(this, a) : null; }
   board() { return board(this); }
+  dayPlan() { return F.dayPlan(this); } // booked flights by the hour, and how full the runways are
   wayOf(id) { const a = this._ac.get(id); return a ? wayOf(this, a) : null; }   // where it still has to taxi
   blocker(id) { const a = this._ac.get(id); return a ? blocker(this, a) : null; }
   based() { return { list: (this.state.based || []).filter(b => b.came), room: X.basedRoom(this) }; }

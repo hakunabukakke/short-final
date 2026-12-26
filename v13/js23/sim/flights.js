@@ -3,7 +3,7 @@ import { maybeEmergency, incidentTouchdown } from './incident.js';
 import { N, AIRCRAFT, AIRLINES, SPECIAL_OPERATORS, MILITARY, DESTS, G } from '../config.js';
 import { clamp, rnd, rr, ri, pick, chance, clock, SIZE_N, LEN, money, shortMoney, effLen, opName, pad2 } from './util.js';
 import { useFuel, earn, spend, addRating } from './economy.js';
-import { spareRamps, regate, tryDeparture, bayWay, releaseAll, runwayFits, standFits, sizeOf, fboRamp } from './aircraft.js';
+import { kept, spareRamps, regate, tryDeparture, bayWay, releaseAll, runwayFits, standFits, sizeOf, fboRamp } from './aircraft.js';
 import { dispatch, sendHome, sendFire } from './vehicles.js';
 import { ownParked, ownAirborne, ownGone, ownReadyToBoard, ownCargo } from './airline.js';
 import { news } from './news.js';
@@ -51,6 +51,11 @@ export function standBudget(g, size, freight) { // {have, used} in stand-minutes
   if (st.own && !freight) for (const p of st.own.planes) { const T = AIRCRAFT[p.type]; if (size === 'S' ? T.stand === 'S' : SIZE_N[T.stand] >= SIZE_N[size]) used += 480; }
   return { have, used };
 }
+// Turns a day the runways are booked for, and how many they can be: 22 each, 13 with a single exit. An aircraft of the player's own counts as four.
+export function runwayBook(g) {
+  const st = g.state; let cap = 0, used = 0; for (const r of g._rws) cap += g.conns(r.id).length >= 2 ? 22 : g.conns(r.id).length ? 13 : 0; for (const c of st.contracts) used += c.perDay; if (st.own) used += st.own.planes.length * 4; return { cap, used };
+}
+export function dayPlan(g) { const hours = new Array(24).fill(0); for (const c of g.state.contracts) for (const s of c.slots) hours[Math.floor(s / 60) % 24]++; return { hours, ...runwayBook(g) }; }
 const isJetBig = t => AIRCRAFT[t].stand !== 'S' && AIRCRAFT[t].rwy >= 38;
 export function needsFor(g, o) {
   const T = AIRCRAFT[o.type], n = [], st = g.state, frt = !!T.freighter, sz = T.stand;
@@ -59,7 +64,7 @@ export function needsFor(g, o) {
   const count = g._stands.filter(s => s.linked && standFits(g, s, { type: o.type, freight: frt })).length, room = b.have - b.used >= o.perDay * standBusyMin(g, o.type) * .9;
   n.push({ text: !count ? 'A ' + nm + ' with a taxi route' : room ? 'Room on a ' + nm : 'One more ' + nm + ' (yours are fully booked)', ok: count > 0 && room });
   if (T.pax >= 20 && !frt) { const cap = g._termCap, need = T.pax * .75; n.push({ text: 'Terminal space for ' + Math.round(need) + ' passengers an hour', ok: cap >= need * .85 && cap > 0 && paxPerHourBooked(g) + o.perDay * T.pax * 1.6 / 14 <= cap * 1.15 }); }
-  const fit = g._rws.filter(r => effLen(r) >= T.rwy); if (fit.length) { let cap = 0, used = 0; for (const r of g._rws) cap += g.conns(r.id).length >= 2 ? 22 : g.conns(r.id).length ? 13 : 0; for (const c of st.contracts) used += c.perDay; if (st.own) used += st.own.planes.length * 4; if (used + o.perDay > cap) n.push({ text: g._rws.some(r => g.conns(r.id).length < 2) ? 'A second taxiway exit: the runway has no time left' : 'Another runway: this one has no time left', ok: false }); }
+  const fit = g._rws.filter(r => effLen(r) >= T.rwy); if (fit.length) { const { cap, used } = runwayBook(g); if (used + o.perDay > cap) n.push({ text: g._rws.some(r => g.conns(r.id).length < 2) ? 'A second taxiway exit: the runway has no time left' : 'Another runway: this one has no time left', ok: false }); }
   if (isJetBig(o.type)) n.push({ text: 'Emergency services', ok: !!(g._byKind.fire && g._byKind.fire.length) });
   if (frt) n.push({ text: 'Cargo warehouse', ok: !!(g._byKind.warehouse && g._byKind.warehouse.length) });
   if (o.night || (o.slots && o.slots.some(darkAt))) n.push({ text: 'Runway lights, because some flights land after dark', ok: g._rws.some(r => r.lights && effLen(r) >= T.rwy) });
@@ -185,9 +190,9 @@ const PEOPLE = {
 const BIGJETS = ['fa50', 'f900', 'fa7x', 'glf6'], isBig = t => BIGJETS.includes(t);
 const PAINT = [['#e9e6da', '#2f5d8a'], ['#f2efe6', '#8a2f2f'], ['#dfe4e8', '#2f6b4a'], ['#ece7d8', '#3b3b46'], ['#e8ecef', '#b0772a'], ['#1f3350', '#d9c27a'], ['#c9ced3', '#a3262a'], ['#f0ead6', '#5a3f7a']];
 function visitor(g) { // private aircraft dropping in
-  const st = g.state, hr = st.time % 1440 / 60, fbo = (g._byKind.fbo || []).filter(o => o.ok !== false).length, own = g._stands.some(s => s.kind === 'ga' && s.linked && !s.aircraft) ? 1 : 0; g.x.nextGA = st.time + rr(g, 70, 170) * visitSlow(st.fees) / (1 + st.level * .1 + Math.min(2, fbo) * .55 + own * .3);
+  const st = g.state, hr = st.time % 1440 / 60, fbo = (g._byKind.fbo || []).filter(o => o.ok !== false).length, own = g._stands.some(s => s.kind === 'ga' && s.linked && !s.aircraft && !kept(g, s)) ? 1 : 0; g.x.nextGA = st.time + rr(g, 70, 170) * visitSlow(st.fees) / (1 + st.level * .1 + Math.min(2, fbo) * .55 + own * .3);
   if (hr < 7 || hr > 19.5 || g._visBad || shutIn(g, 58, false) || st.aircraft.filter(a => a.phase === 'hold').length > (fbo ? 1 : 0) || g._rws.every(r => r.snowed)) return;
-  if (st.level >= 2 && !g._stands.some(s => s.kind === 'ga') && g._rws.some(r => runwayFits(r, 'fa50')) && st.time > (g.x.rampTip || 0) && chance(g, .4)) { g.x.rampTip = st.time + 1440 * 5; g.emit({ type: 'incident', ok: false, text: 'A Gulfstream wanted to stop by, but you have no private ramp for it.' }); g.log('info', 'A Gulfstream wanted to stop by. Big private jets need a private ramp, not a gate.'); }
+  if (st.level >= 2 && !g._stands.some(s => s.kind === 'ga' && !kept(g, s)) && g._rws.some(r => runwayFits(r, 'fa50')) && st.time > (g.x.rampTip || 0) && chance(g, .4)) { g.x.rampTip = st.time + 1440 * 5; g.emit({ type: 'incident', ok: false, text: 'A Gulfstream wanted to stop by, but you have no private ramp for it.' }); g.log('info', 'A Gulfstream wanted to stop by. Big private jets need a private ramp, not a gate.'); }
   let book = 0; for (const c of st.contracts) book += c.perDay; if (book > 16 * g._rws.length && chance(g, fbo || own ? .5 : .82) || g.x.lateAvg > .45 && chance(g, .75)) return;
   const room = size => { let near = 0; const k = st.time + (size === 'S' ? 110 : 190); for (const c of st.contracts) if (c.size === size) for (const d of c.due) if (d < k) near++; return g._stands.filter(s => s.size === size && s.kind === 'pax' && s.linked && !s.aircraft).length - st.aircraft.filter(a => AIRCRAFT[a.type].stand === size && (a.phase === 'inbound' || a.phase === 'hold')).length - near; };
   const l = room('S') + spareRamps(g) >= 1 ? ['c172', 'c172', 'be20', 'b350', 'b350', 'c501', 'c501', 'pc12', 'c25b', 'dhc6', 'c208', 'e50p', 'e55p', 'e55p', 'sf50', 'sf50', 'hdjt', 'hdjt'] : []; const big = g._stands.filter(s => s.linked && !s.aircraft && standFits(g, s, { type: 'glf6', kind: 'visitor' })), ramps = big.filter(s => s.kind === 'ga').length - st.aircraft.filter(a => isBig(a.type) && (a.phase === 'inbound' || a.phase === 'hold')).length; // a big jet comes for a ramp of its own, or for a stand away from the gates that the airlines leave free
