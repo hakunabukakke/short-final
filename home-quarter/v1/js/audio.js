@@ -1,0 +1,26 @@
+// All sound is made here, quietly: engines, birds, wind, rain, the train and a few taps.
+export class Sound {
+  constructor() { this.on = true; this.vol = .5; }
+  start() { // must follow a touch
+    if (this.c) { if (this.c.state === 'suspended') this.c.resume(); return; } const A = window.AudioContext || window.webkitAudioContext; if (!A) return; const c = this.c = new A(); this.out = c.createGain(); this.out.gain.value = this.on ? this.vol : 0; const lim = c.createDynamicsCompressor(); this.out.connect(lim); lim.connect(c.destination);
+    const n = this.nb = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = n.getChannelData(0); let b = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; b = (b + .03 * w) / 1.03; d[i] = w * .35 + b * 3; }
+    const noise = (type, f, q) => { const s = c.createBufferSource(), F = c.createBiquadFilter(), g = c.createGain(); s.buffer = n; s.loop = true; F.type = type; F.frequency.value = f; F.Q.value = q; g.gain.value = 0; s.connect(F); F.connect(g); g.connect(this.out); s.start(); return { g, F }; };
+    this.wind = noise('lowpass', 340, .6); this.rainN = noise('highpass', 2400, .3); this.rail = noise('bandpass', 170, 1.2); this.air = noise('bandpass', 620, .8);
+    this.eng = c.createGain(); this.eng.gain.value = 0; this.engF = c.createBiquadFilter(); this.engF.type = 'lowpass'; this.engF.frequency.value = 240; this.eng.connect(this.engF); this.engF.connect(this.out); this.osc = [42, 63.5, 84.6].map((f, i) => { const o = c.createOscillator(), g = c.createGain(); o.type = i ? 'sawtooth' : 'triangle'; o.frequency.value = f; g.gain.value = [.6, .22, .14][i]; o.connect(g); g.connect(this.eng); o.start(); return o; });
+  }
+  set(on, vol) { this.on = on; if (vol !== undefined) this.vol = vol; if (this.out) this.out.gain.setTargetAtTime(on ? this.vol : 0, this.c.currentTime, .1); }
+  tone(f, t, d, v, type = 'sine', to) { const c = this.c; if (!c || !this.on) return; const o = c.createOscillator(), g = c.createGain(), T = c.currentTime + t; o.type = type; o.frequency.setValueAtTime(f, T); if (to) o.frequency.exponentialRampToValueAtTime(to, T + d); g.gain.setValueAtTime(0, T); g.gain.linearRampToValueAtTime(v, T + Math.min(.02, d / 4)); g.gain.exponentialRampToValueAtTime(.0004, T + d); o.connect(g); g.connect(this.out); o.start(T); o.stop(T + d + .05); }
+  play(k) {
+    if (!this.c || !this.on) return; const t = this.tone.bind(this);
+    if (k === 'tap') t(520, 0, .06, .09, 'triangle'); else if (k === 'no') { t(210, 0, .12, .13, 'triangle'); t(160, .1, .16, .13, 'triangle'); } else if (k === 'cash') { t(1180, 0, .16, .09); t(1570, .07, .26, .09); } else if (k === 'build') { for (let i = 0; i < 3; i++) t(190 + i * 30, i * .11, .08, .2, 'square', 90); } else if (k === 'good') { t(523, 0, .2, .08, 'triangle'); t(659, .1, .2, .08, 'triangle'); t(784, .2, .35, .08, 'triangle'); } else if (k === 'bad') { t(330, 0, .22, .1, 'triangle'); t(277, .16, .32, .1, 'triangle'); }
+    else if (k === 'thunder') { const c = this.c, s = c.createBufferSource(), F = c.createBiquadFilter(), g = c.createGain(), T = c.currentTime + .4 + Math.random(); s.buffer = this.nb; F.type = 'lowpass'; F.frequency.setValueAtTime(420, T); F.frequency.exponentialRampToValueAtTime(60, T + 2.4); g.gain.setValueAtTime(0, T); g.gain.linearRampToValueAtTime(.55, T + .08); g.gain.exponentialRampToValueAtTime(.001, T + 2.6); s.connect(F); F.connect(g); g.connect(this.out); s.start(T, Math.random(), 2.7); }
+    else if (k === 'horn') { for (const [at, d] of [[0, 1.2], [1.6, 1.2], [3.2, .45], [4, 2]]) for (const f of [311, 370, 415, 494]) t(f, at, d, .028, 'sawtooth'); }
+  }
+  // called every frame. near(x, z) gives 0..1 for how close a place on the map is
+  frame(g, near, zoom) {
+    const c = this.c; if (!c || !this.on || c.state !== 'running') return; const st = g.st, T = c.currentTime, S = (p, v) => p.setTargetAtTime(v, T, .25), run = st.speed ? 1 : 0; let e = 0, field = 0; for (const m of g.mlist) if (m.at === 'out' && m.by && !m.tow) { const n = near(m.x, m.z) * (m.v ? 1 : .45); e += n; if (m.busy || m.imp && st.mach[m.imp].busy) field = Math.max(field, n); }
+    S(this.eng.gain, Math.min(.5, e * .3) * run); this.osc.forEach((o, i) => S(o.frequency, [42, 63.5, 84.6][i] * (field > .1 ? 1.25 : 1))); S(this.engF.frequency, 200 + zoom * 260); S(this.air.g.gain, field * .035 * run);
+    const w = st.days[0].wind, d = g.day; S(this.wind.g.gain, .025 + .05 * w + (d < 10 || d > 43 ? .03 : 0)); S(this.wind.F.frequency, 260 + 160 * Math.sin(T * .3) * w + 120); S(this.rainN.g.gain, st.days[0].k === 'snow' ? 0 : st.fall * .09); const t = st.train, tn = t.s === 'away' ? 0 : Math.max(near(t.x, 4.5), near(t.x - 12, 4.5), near(t.x - 24, 4.5)); S(this.rail.g.gain, tn * Math.min(1, t.v / 3) * .7 * run);
+    const f = st.t % 1; if (run && d > 13 && d < 38 && f > .2 && f < .8 && st.fall < .05 && Math.random() < .006) { const b = 2100 + Math.random() * 1500, v = .012 + Math.random() * .014; for (let i = 0; i < 2 + Math.random() * 4; i++) this.tone(b * (1 + (i % 3) * .13), i * .12, .1, v, 'sine', b * (.9 + Math.random() * .3)); } else if (run && d > 20 && d < 35 && (f < .15 || f > .92) && Math.random() < .02) for (let i = 0; i < 3; i++) this.tone(4300, i * .05, .035, .008);
+  }
+}
