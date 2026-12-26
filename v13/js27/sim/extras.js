@@ -57,8 +57,8 @@ export function basedTick(g) { // every ten minutes
 export function basedNight(g) { for (const b of g.state.based || []) { if (!b.came) continue; const v = Math.round(rentOf(b.type) * g.state.fees.parking); b.paid += v; earn(g, 'based', v); } } // rent is due whether it is home or not
 
 // ---- contracts, looked back on -----------------------------------------------------------------
-const NOTE = { good: 'Flights on time', late: 'Late flights', gate: 'Far from the terminal', fees: 'Your fees', crowd: 'Packed terminal', fuel: 'No fuel for them', dark: 'Cancelled, no lights', divert: 'Sent elsewhere', shut: 'Airport closed' };
-export const HINT = { late: 'More taxi exits, crews and free stands', gate: 'Give them a gate with a jet bridge', fees: 'Finance, Fees: above one costs goodwill', crowd: 'More terminal space or security lanes', fuel: 'Keep the tanks topped up', dark: 'Light the runway', divert: 'Free stands, an ILS, a second runway', shut: 'Open again' };
+const NOTE = { good: 'Flights on time', late: 'Late flights', gate: 'Far from the terminal', fees: 'Your fees', crowd: 'Packed terminal', fuel: 'No fuel for them', pump: 'Your fuel price', dark: 'Cancelled, no lights', divert: 'Sent elsewhere', shut: 'Airport closed' };
+export const HINT = { late: 'More taxi exits, crews and free stands', gate: 'Give them a gate with a jet bridge', fees: 'Finance, Fees: above one costs goodwill', crowd: 'More terminal space or security lanes', fuel: 'Keep the tanks topped up', pump: 'Finance, Fuel: a markup of 20% or less is fine', dark: 'Light the runway', divert: 'Free stands, an ILS, a second runway', shut: 'Open again' };
 export function mark(g, c, k, d) { // what moved an airline's mood: today's and yesterday's points by cause
   const day = Math.floor(g.state.time / 1440), M = c.mood && c.mood.d === day ? c.mood : (c.mood = { d: day, a: {}, b: c.mood && c.mood.d === day - 1 ? c.mood.a : {} }); M.a[k] = +((M.a[k] || 0) + d).toFixed(2);
 }

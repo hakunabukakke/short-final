@@ -147,6 +147,6 @@ export class Game {
   blocker(id) { const a = this._ac.get(id); return a ? blocker(this, a) : null; }
   based() { return { list: (this.state.based || []).filter(b => b.came), room: X.basedRoom(this) }; }
   ratingParts() { return E.ratingParts(this); }
-  dailyCosts() { return { upkeep: Math.round(E.upkeepPerDay(this)), staff: Math.round(E.staffPerDay(this)) }; }
+  dailyCosts() { return { upkeep: Math.round(E.upkeepPerDay(this)), staff: Math.round(E.staffPerDay(this)), crowd: Math.round(E.crowdStaff(this)) }; }
 }
 function fixIcao(s) { s = String(s || 'CYSF').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); return s.length === 4 ? s : 'CYSF'; }

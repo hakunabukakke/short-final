@@ -4,7 +4,7 @@ import { h, set, cls, show, sty, keyed, btn, askBtn, slider, toggle, bar, tabs, 
 import { icon, setIcon } from './icons.js';
 import { lineChart } from './charts.js';
 import { activeRunways, kv } from './panels_ops.js';
-import { offerSlow, visitSlow, PAXOFF } from '../sim/flights.js';
+import { offerSlow, visitSlow, PAXOFF, fuelShare, fuelMood, fuelOffers, fuelVisits } from '../sim/flights.js';
 import * as ECO from '../sim/economy.js';
 
 const IN = '#2867b0', OUT = '#c8601a';
@@ -41,10 +41,11 @@ function summary(ui) {
       paint(tb, rows); const P = (s.today.pen || []).slice().reverse(); show(ph, P.length); show(pl, P.length); keyed(pl, P, p => p.t + p.why + p.v, p => h('li', {}, h('span', { class: 'num', text: clock(p.t) }), h('span', { class: 'grow', text: p.why }), h('span', { class: 'num', text: moneyS(p.v) })), () => {});
       const F = s.today.flow || {}, Y = (s.yesterday || {}).flow || {}, line = (k, n, f) => ({ k, n, a: Math.round(f(F, a)), b: Math.round(f(Y, b)) }), C = [line('ops', 'Running the airport', (f, t) => t.income - t.expense), line('grants', 'Grants', (f, t) => t.grants), line('fuel', 'Fuel put in the tanks, less fuel used', f => (f.stock || 0) + (f.used || 0)), line('build', 'Building', f => f.build || 0), line('refund', 'Taken down and sold', f => f.refund || 0), line('land', 'Land', f => f.land || 0), line('fleet', 'Aircraft and airline', f => f.fleet || 0), line('loan', 'Loans', f => f.loan || 0)].filter(r => r.a || r.b || r.k === 'ops');
       C.push({ k: 'all', n: 'Change in cash', sum: 1, a: C.reduce((v, r) => v + r.a, 0), b: C.reduce((v, r) => v + r.b, 0) }); paint(cb, C);
-      const T = s.total || {}; set(foot, `Since opening: ${plural(T.pax || 0, 'passenger')}, ${plural(T.flights || 0, 'flight')}.`);
+      const T = s.total || {}; set(foot, `Since opening: ${plural(T.pax || 0, 'passenger')}, ${plural(T.flights || 0, 'flight')}.` + staffNote(ui));
     };
   };
 }
+function staffNote(ui) { let c = null; try { c = ui.game.dailyCosts(); } catch (_) { /* older sim */ } return c ? ` Staff cost ${money(c.staff)} a day` + (c.crowd > 500 ? `, ${money(c.crowd)} of it because the terminal is so busy.` : '.') : ''; }
 function fuelDesk(ui) {
   return body => {
     const pr = h('div', { class: 'big' }), sub = h('small'), tank = bar('tank'), tk = h('span', { class: 'num' });
@@ -62,7 +63,7 @@ function fuelDesk(ui) {
       tank.set(F.cap ? F.tonnes / F.cap : 0); cls(tank, 'low', F.cap && F.tonnes / F.cap < .15); set(tk, F.cap ? `${num(F.tonnes)} / ${num(F.cap)} t` : 'No farm');
       const room = F.cap - F.tonnes; b10.disabled = room < 1; b50.disabled = room < 11; bf.disabled = room < 1;
       set(bf.lastChild, room >= 1 ? 'Fill, ' + moneyS(room * F.price) : 'Full');
-      mk.set(F.markup || 0); auto.set(F.auto); set(sell, `Airlines pay ${money(F.price * (1 + (F.markup || 0)))} a tonne. Greed shows up in their happiness.`);
+      mk.set(F.markup || 0); auto.set(F.auto); set(sell, `Airlines pay ${money(F.price * (1 + (F.markup || 0)))} a tonne. ` + (fuelMood(F) < .01 ? 'Up to 20% over the market nobody minds.' : `At this price they buy ${Math.round((1 - fuelShare(F)) * 100)}% less, each flight costs ${fuelMood(F).toFixed(1)} goodwill, and ${Math.round((1 - 1 / fuelVisits(F)) * 100)}% fewer private aircraft drop in.`));
     };
   };
 }
@@ -72,7 +73,7 @@ function fees(ui) {
     body.append(h('p', { class: 'lead', text: 'One is the going rate. Airlines and passengers notice anything above it.' }));
     for (const [k, n, d] of D) { S[k] = slider({ label: n, min: .5, max: 2, step: .05, value: (ui.game.state.fees || {})[k] || 1, fmt: v => v.toFixed(2) + ' x', change: v => ui.act('setFee', k, v) }); body.append(S[k], h('p', { class: 'mut under', text: d })); }
     const fx = h('dl', { class: 'kv' }); body.append(h('h3', { class: 'sec', text: 'What it does' }), fx);
-    return () => { const f = ui.game.state.fees || {}; for (const k in S) S[k].set(f[k] == null ? 1 : f[k]); const o = 1 / offerSlow(f) - 1, v = 1 / visitSlow(f) - 1, q = -(f.pax - 1) * PAXOFF, g = -(f.landing + f.pax + f.parking - 3) * 1.4, pc = x => Math.abs(x) < .005 ? 'As usual' : Math.round(Math.abs(x) * 100) + '% ' + (x < 0 ? 'fewer' : 'more'); kv(fx, [['Airline offers', pc(o)], ['Private visitors', pc(v)], ['Seats filled', Math.abs(q) < .003 ? 'As usual' : Math.abs(q * 100).toFixed(0) + ' points ' + (q < 0 ? 'fewer' : 'more')], ['Goodwill, each flight', Math.abs(g) < .05 ? 'No change' : (g > 0 ? '+' : '\u2212') + Math.abs(g).toFixed(1)]]); };
+    return () => { const f = ui.game.state.fees || {}; for (const k in S) S[k].set(f[k] == null ? 1 : f[k]); const F = ui.game.state.fuel, o = 1 / (offerSlow(f) * fuelOffers(F)) - 1, v = 1 / (visitSlow(f) * fuelVisits(F)) - 1, q = -(f.pax - 1) * PAXOFF, g = -(f.landing + f.pax + f.parking - 3) * 1.4 - fuelMood(F), pc = x => Math.abs(x) < .005 ? 'As usual' : Math.round(Math.abs(x) * 100) + '% ' + (x < 0 ? 'fewer' : 'more'); kv(fx, [['Airline offers', pc(o)], ['Private visitors', pc(v)], ['Seats filled', Math.abs(q) < .003 ? 'As usual' : Math.abs(q * 100).toFixed(0) + ' points ' + (q < 0 ? 'fewer' : 'more')], ['Goodwill, each flight', Math.abs(g) < .05 ? 'No change' : (g > 0 ? '+' : '\u2212') + Math.abs(g).toFixed(1)]]); };
   };
 }
 function bank(ui) {

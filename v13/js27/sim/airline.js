@@ -23,7 +23,7 @@ const SEASONAL = { spring: 1, summer: 1.14, autumn: .97, winter: 1.04 };
 function loadFactor(g, type, d, fare, skip) {
   const st = g.state, T = AIRCRAFT[type], pop = st.own ? st.own.pop : 50; let seats = T.pax * tripsPerDay(type, d.km);
   if (st.own) for (const p of st.own.planes) if (p.id !== skip && p.dest === d.id) seats += AIRCRAFT[p.type].pax * tripsPerDay(p.type, d.km);
-  const dem = d.demand * (.55 + pop / 110) * Math.pow(fare, -1.6) * (.75 + st.level * .1) * (SEASONAL[st.season && st.season.key] || 1) * (SPECIALS[type] ? 1.5 : 1); return Math.min(.97, 1.04 * (1 - Math.exp(-1.35 * dem / Math.max(1, seats))));
+  const dem = d.demand * (.55 + pop / 110) * Math.pow(fare, -1.6) * (.75 + st.level * .1) * (SEASONAL[st.season && st.season.key] || 1) * (SPECIALS[type] ? 1.5 : 1); return Math.min(.97, 1.04 * (1 - Math.exp(-1.35 * dem / Math.max(1, seats)))) * (fare > 1 ? Math.max(.1, 1 - .65 * (fare - 1)) : 1); // however many want to go, some of them will not pay over the odds
 }
 function costs(type, km) { const T = AIRCRAFT[type], sm = small(type), burn = T.fuel * clamp(.55 + km / T.range * .9, .5, 1.4); return { burn, ops: (sm ? 420 : 1500 + T.pax * 14 + T.cargo * (T.freighter ? 60 : 12)) + awayMin(km) * (sm ? 3 : 6 + T.pax * .16 + (T.freighter ? 40 : 0)) + T.pax * km * .03 * (sm ? 2 : 1) }; }
 export function routeEstimate(g, type, destId, fare = 1) {
@@ -97,6 +97,7 @@ export function ownGone(g, ac, lost) {
 function resume(g, ac) { ac.phase = 'turnaround'; ac.go = false; ac.jobs = []; ac.hold = null; ac.isReady = false; ac.svc.board = 0; ac.svc.load = 0; ac.svc.deboard = ac.svc.unload = ac.svc.clean = 1; ac.arrLate = 0; ac.parkT = g.state.time - 5; ac.std = g.state.time + AIRCRAFT[ac.type].turn * .85; }
 export function ownTick(g, dm) { // every game minute
   const st = g.state, o = st.own; if (!o) return; const T0 = st.time; settleIn(g);
+  if (!g.x.fareTip) { g.x.fareTip = 1; const n = o.planes.filter(p => p.dest && p.fare > 1.4).length; if (n) g.log('warn', 'Travellers compare prices now. ' + (n === 1 ? 'One of your aircraft asks' : n + ' of your aircraft ask') + ' far above the going rate and will fly with empty seats.'); }
   for (const p of o.planes) {
     const T = AIRCRAFT[p.type];
     if ((p.status === 'away' || p.status === 'delivery') && T0 >= p.back - flyIn(g, p.type) - 2 && !p.acId) {
