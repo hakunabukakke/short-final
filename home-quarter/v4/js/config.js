@@ -27,16 +27,40 @@ export const CROPS = {
   oats:    { name: 'Oats',         kind: 'grain', unit: 'bu', plant: [13, 22], grow: 14, stand: 7, yield: 37, price: 4.3,  seed: 11, look: 'grain', hue: ['#729c50', '#dcc79a'], tall: .29 },
   flax:    { name: 'Flax',         kind: 'grain', unit: 'bu', plant: [16, 22], grow: 15, stand: 9, yield: 11.5, price: 15.4, seed: 13, look: 'grain', hue: ['#5d8f55', '#9a7440'], tall: .24, bloom: '#7fa6e8' },
   winter:  { name: 'Winter wheat', kind: 'grain', unit: 'bu', plant: [32, 37], grow: 0, ripeOn: 29, stand: 7, yield: 24, price: 7.6, seed: 16, look: 'grain', hue: ['#5a8a3c', '#d3a850'], tall: .31 },
-  potato:  { name: 'Potatoes',     kind: 'veg', unit: 'crates', plant: [16, 21], grow: 16, stand: 6, yield: 13, price: 19, seed: 46, look: 'potato', demand: 900, spoil: .008 },
-  corn:    { name: 'Sweet corn',   kind: 'veg', unit: 'crates', plant: [18, 22], grow: 13, stand: 4, yield: 11, price: 21, seed: 36, look: 'corn', demand: 600, spoil: .05 },
-  pumpkin: { name: 'Pumpkins',     kind: 'veg', unit: 'crates', plant: [18, 22], grow: 17, stand: 6, yield: 9,  price: 27, seed: 40, look: 'pumpkin', demand: 420, spoil: .015 },
-  carrot:  { name: 'Carrots',      kind: 'veg', unit: 'crates', plant: [16, 23], grow: 13, stand: 8, yield: 12, price: 22, seed: 44, look: 'carrot', demand: 650, spoil: .012 },
-  berry:   { name: 'Strawberries', kind: 'fruit', unit: 'crates', plant: [16, 24], perennial: 1, season: [22, 27], yield: 10, price: 38, seed: 95, look: 'berry', demand: 380, spoil: .09 },
-  sask:    { name: 'Saskatoons',   kind: 'fruit', unit: 'crates', plant: [15, 23], perennial: 1, season: [25, 30], yield: 9,  price: 41, seed: 120, look: 'sask', demand: 360, spoil: .07 },
-  apple:   { name: 'Apples',       kind: 'fruit', unit: 'crates', plant: [15, 23], perennial: 2, season: [33, 38], yield: 14, price: 34, seed: 170, look: 'apple', demand: 520, spoil: .02 },
+  potato:  { name: 'Potatoes',     kind: 'veg', unit: 'lb', plant: [16, 21], grow: 16, stand: 6, yield: 325, price: 0.76, seed: 46, look: 'potato', demand: 22500, spoil: .008 },
+  corn:    { name: 'Sweet corn',   kind: 'veg', unit: 'lb', plant: [18, 22], grow: 13, stand: 4, yield: 275, price: 0.84, seed: 36, look: 'corn', demand: 15000, spoil: .05 },
+  pumpkin: { name: 'Pumpkins',     kind: 'veg', unit: 'lb', plant: [18, 22], grow: 17, stand: 6, yield: 225,  price: 1.08, seed: 40, look: 'pumpkin', demand: 10500, spoil: .015 },
+  carrot:  { name: 'Carrots',      kind: 'veg', unit: 'lb', plant: [16, 23], grow: 13, stand: 8, yield: 300, price: 0.88, seed: 44, look: 'carrot', demand: 16250, spoil: .012 },
+  berry:   { name: 'Strawberries', kind: 'fruit', unit: 'lb', plant: [16, 24], perennial: 1, season: [22, 27], yield: 250, price: 1.52, seed: 95, look: 'berry', demand: 9500, spoil: .06, fresh: 1 },
+  sask:    { name: 'Saskatoons',   kind: 'fruit', unit: 'lb', plant: [15, 23], perennial: 1, season: [25, 30], yield: 225,  price: 1.64, seed: 120, look: 'sask', demand: 9000, spoil: .07 },
+  apple:   { name: 'Apples',       kind: 'fruit', unit: 'lb', plant: [15, 23], perennial: 2, season: [33, 38], yield: 350, price: 1.36, seed: 170, look: 'apple', demand: 13000, spoil: .02 },
+  // from the greenhouses, all year. cycle: weeks from planting to picking. crop: pounds from one house each time
+  rasp:    { name: 'Raspberries',  kind: 'glass', unit: 'lb', price: 2.6,  demand: 7000,  spoil: .07, fresh: 1 },
+  blue:    { name: 'Blueberries',  kind: 'glass', unit: 'lb', price: 2.3,  demand: 8000,  spoil: .05, fresh: 1 },
+  tomato:  { name: 'Tomatoes',     kind: 'glass', unit: 'lb', price: 1.3,  demand: 14000, spoil: .05, fresh: 1 },
+  pepper:  { name: 'Peppers',      kind: 'glass', unit: 'lb', price: 1.9,  demand: 9000,  spoil: .04, fresh: 1 },
+  cuke:    { name: 'Cucumbers',    kind: 'glass', unit: 'lb', price: .95,  demand: 13000, spoil: .05, fresh: 1 },
+  // from the barns
+  eggs:    { name: 'Eggs',  kind: 'barn', unit: 'lb', price: 1.6,  demand: 9000,  spoil: .012 },
+  milk:    { name: 'Milk',  kind: 'barn', unit: 'lb', price: .45,  demand: 34000, spoil: .03 },
+  beef:    { name: 'Beef',  kind: 'barn', unit: 'lb', price: 4.2,  demand: 7000,  spoil: .01 },
+  wool:    { name: 'Wool',  kind: 'barn', unit: 'lb', price: 3.2,  demand: 5000,  spoil: 0 },
+  lamb:    { name: 'Lamb',  kind: 'barn', unit: 'lb', price: 5.4,  demand: 4500,  spoil: .01 },
+  pork:    { name: 'Pork',  kind: 'barn', unit: 'lb', price: 2.1,  demand: 13000, spoil: .01 },
 };
 export const GRAINS = Object.keys(CROPS).filter(k => CROPS[k].kind === 'grain');
-export const PRODUCE = Object.keys(CROPS).filter(k => CROPS[k].kind !== 'grain');
+export const PRODUCE = Object.keys(CROPS).filter(k => CROPS[k].kind === 'veg' || CROPS[k].kind === 'fruit');
+export const PALLET = 1000;
+export const GLASS = { berry: { cycle: 6, crop: 1150, seed: 230 }, rasp: { cycle: 8, crop: 900, seed: 260 }, blue: { cycle: 8, crop: 1000, seed: 270 }, tomato: { cycle: 6, crop: 1350, seed: 190 }, pepper: { cycle: 7, crop: 1080, seed: 210 }, cuke: { cycle: 4, crop: 1230, seed: 170 } };
+// Animals. each: price of one. feed: bushels a week for a full barn. makes: pounds a week from one animal. on: the weeks it is brought out, if not every week
+const every = (n, a) => Array.from({ length: Math.floor(48 / n) }, (_, i) => (a + i * n) % 48);
+export const HERDS = {
+  hen:   { one: 'hen',   many: 'hens',   cap: 400, lot: 100, each: 8,   feed: 8,  makes: { eggs: .55 }, on: {} },
+  sheep: { one: 'sheep', many: 'sheep',  cap: 60,  lot: 10,  each: 160, feed: 7,  makes: { wool: .4, lamb: .95 }, on: { wool: [17], lamb: every(12, 10) }, when: { wool: 'Shorn every May', lamb: 'Every 12 weeks' } },
+  pig:   { one: 'pig',   many: 'pigs',   cap: 80,  lot: 10,  each: 120, feed: 16, makes: { pork: 2.6 }, on: { pork: every(6, 3) }, when: { pork: 'Every 6 weeks' } },
+  cow:   { one: 'cow',   many: 'cattle', cap: 30,  lot: 5,   each: 800, feed: 20, makes: { milk: 25, beef: 2.4 }, on: { beef: every(8, 6) }, when: { beef: 'Every 8 weeks' } },
+};
+export const FEED = ['barley', 'oats', 'winter', 'wheat'], FEED_PRICE = 7.5, HEAT = 30; // what they eat from your bins, best first; bought feed a bushel; heating a greenhouse, a cold week
 
 // ---- machines. job: what it can do. need: it has to be pulled by a tractor of at least this pull.
 // wide: tiles per pass. pace: tiles a second in the field. hold: what it carries.
@@ -52,11 +76,11 @@ export const MACHINES = {
   sprayerS: { name: 'Sprayer', group: 'Field work', price: 9000, need: 1, job: 'spray', wide: 3, model: 'sprayerS', note: 'Keeps weeds down in June, for a bigger crop' },
   combineS: { name: 'Used combine', group: 'Harvest', price: 36000, self: true, job: 'reap', wide: 2, pace: 1.5, road: 2.6, hold: 500, side: .95, model: 'combineS', note: 'Harvests grain' },
   combineL: { name: 'Big combine', group: 'Harvest', price: 178000, self: true, job: 'reap', wide: 3, pace: 1.75, road: 2.7, hold: 900, side: 1.1, model: 'combineL', note: 'Harvests grain' },
-  digger: { name: 'Vegetable harvester', group: 'Harvest', price: 26000, need: 1, job: 'dig', wide: 2, hold: 260, model: 'digger', note: 'Potatoes, corn, carrots and pumpkins' },
-  picker: { name: 'Fruit picker', group: 'Harvest', price: 22000, need: 1, job: 'pick', wide: 2, hold: 220, model: 'picker', note: 'Strawberries, saskatoons and apples' },
+  digger: { name: 'Vegetable harvester', group: 'Harvest', price: 26000, need: 1, job: 'dig', wide: 2, hold: 6000, model: 'digger', note: 'Potatoes, corn, carrots and pumpkins' },
+  picker: { name: 'Fruit picker', group: 'Harvest', price: 22000, need: 1, job: 'pick', wide: 2, hold: 5000, model: 'picker', note: 'Strawberries, saskatoons and apples' },
   truckS: { name: 'Grain truck', group: 'Trucks', price: 16000, self: true, haul: 'grain', road: 3.9, pace: 1.5, hold: 1000, model: 'truckS', note: 'Takes grain from the combine to the bins, and from the bins to the elevators' },
   truckL: { name: 'Super B grain truck', group: 'Trucks', price: 84000, self: true, haul: 'grain', road: 3.7, pace: 1.3, hold: 2700, model: 'truckL', note: 'Hauls grain, nearly three loads in one' },
-  van: { name: 'Produce truck', group: 'Trucks', price: 19000, self: true, haul: 'produce', road: 4, pace: 1.5, hold: 520, model: 'van', note: 'Takes fruit and vegetables to the market' },
+  van: { name: 'Produce truck', group: 'Trucks', price: 19000, self: true, haul: 'produce', road: 4, pace: 1.5, hold: 12000, model: 'van', note: 'Takes everything on pallets to the town market' },
 };
 export const SELL_BACK = .6;
 
@@ -68,12 +92,17 @@ export const ITEMS = {
   shed:    { name: 'Machine shed', cat: 'Parking', w: 4, h: 3, cost: 15000, park: 4, roof: true, note: 'Parks 4 inside, out of the weather' },
   quonset: { name: 'Quonset', cat: 'Parking', w: 3, h: 4, cost: 19000, park: 5, roof: true, note: 'Parks 5 inside, out of the weather' },
   pad:     { name: 'Parking spots', cat: 'Parking', w: 3, h: 2, cost: 2200, park: 3, note: 'Parks 3 outside, where machines wear faster' },
+  coop:    { name: 'Chicken barn', cat: 'Barns', w: 5, h: 3, cost: 14000, herd: 'hen', produce: 4000, note: 'Up to 400 hens, for eggs every week' },
+  fold:    { name: 'Sheep barn', cat: 'Barns', w: 5, h: 4, cost: 17000, herd: 'sheep', produce: 4000, note: 'Up to 60 sheep, for wool and lamb' },
+  sty:     { name: 'Pig barn', cat: 'Barns', w: 5, h: 4, cost: 22000, herd: 'pig', produce: 5000, note: 'Up to 80 pigs, for pork' },
+  dairy:   { name: 'Cattle barn', cat: 'Barns', w: 7, h: 5, cost: 28000, herd: 'cow', produce: 8000, note: 'Up to 30 cattle, for milk every week and beef' },
+  glass:   { name: 'Greenhouse', cat: 'Barns', w: 3, h: 4, cost: 22000, glass: 1, produce: 3000, note: 'Berries and vegetables all year round' },
   binS:    { name: 'Small grain bin', cat: 'Storage', w: 1, h: 1, cost: 4500, grain: 1500, note: 'Holds 1,500 bushels' },
   binL:    { name: 'Large grain bin', cat: 'Storage', w: 2, h: 2, cost: 14000, grain: 6000, note: 'Holds 6,000 bushels' },
-  store:   { name: 'Produce shed', cat: 'Storage', w: 3, h: 2, cost: 9000, produce: 1200, note: 'Holds 1,200 crates' },
-  cold:    { name: 'Cold store', cat: 'Storage', w: 3, h: 3, cost: 32000, produce: 3000, cool: true, note: 'Holds 3,000 crates. All produce keeps four times as long' },
+  store:   { name: 'Produce shed', cat: 'Storage', w: 3, h: 2, cost: 9000, produce: 30000, note: 'Holds 30 pallets of anything but grain' },
+  cold:    { name: 'Cold store', cat: 'Storage', w: 3, h: 3, cost: 32000, produce: 75000, cool: true, note: 'Holds 75 pallets. Food keeps four times as long' },
   lane:    { name: 'Gravel lane', cat: 'Lanes', line: true, cost: 120, note: 'Drag to draw. Machines drive much faster on it' },
-  barn:    { name: 'Red barn', cat: 'Yard', w: 3, h: 4, cost: 18000, produce: 400, note: 'Holds 400 crates, and looks the part' },
+  barn:    { name: 'Red barn', cat: 'Yard', w: 3, h: 4, cost: 18000, produce: 10000, note: 'Holds 10 pallets, and looks the part' },
   tree:    { name: 'Spruce', cat: 'Yard', w: 1, h: 1, cost: 60, keep: true },
   poplar:  { name: 'Poplar', cat: 'Yard', w: 1, h: 1, cost: 60, keep: true },
   garden:  { name: 'Flower garden', cat: 'Yard', w: 2, h: 2, cost: 700, keep: true },
@@ -81,7 +110,7 @@ export const ITEMS = {
   dugout:  { name: 'Dugout', cat: 'Yard', w: 3, h: 3, cost: 5200, note: 'Stored water. Takes the edge off dry spells' },
   flag:    { name: 'Flagpole', cat: 'Yard', w: 1, h: 1, cost: 400, keep: true },
 };
-export const CATS = ['Farm', 'Parking', 'Storage', 'Lanes', 'Yard'];
+export const CATS = ['Farm', 'Barns', 'Parking', 'Storage', 'Lanes', 'Yard'];
 export const WAGE = 75, HIRE = 1500;                  // dollars a day, and once on hiring
 export const TILL_COST = 1.6, SPRAY_COST = 4.5;        // fuel and product, per tile
 export const ROAD_COST = .22;                          // fuel per tile driven
