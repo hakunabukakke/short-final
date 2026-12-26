@@ -246,10 +246,14 @@ function departEntry(rw, act, type, c, R) {
 
 // ---- runway suitability ------------------------------------------------------------------------
 export function runwayFits(rw, type) { return effLen(rw) >= AIRCRAFT[type].rwy && !rw.closed; }
+// The big business jets. Whoever owns one, it belongs on a private ramp and brings its own stairs: a jet bridge is not for it.
+export const bizJet = type => type === 'fa50' || type === 'f900' || type === 'fa7x' || type === 'glf6';
+const rampFor = (g, T) => g._stands.some(s => s.kind === 'ga' && s.linked && !s.shut && T.span <= s.w * 19);
 export function standFits(g, s, ac) {
   const T = AIRCRAFT[ac.type], freight = ac.freight && T.stand !== 'S';
-  if (s.kind === 'base' || s.shut || SIZE_N[s.size] < SIZE_N[T.stand] || ac.based && s.kind !== 'ga') return false; if (s.kind === 'ga') return !freight && ac.kind === 'visitor' && T.span <= s.w * 19; if (T.mil && (T.stand !== 'S' || s.size !== 'S')) return false; // the military keeps to the ramps and the small stands
+  if (s.kind === 'base' || s.shut || SIZE_N[s.size] < SIZE_N[T.stand] || ac.based && s.kind !== 'ga') return false; if (s.kind === 'ga') return !freight && (ac.kind === 'visitor' || ac.kind === 'own' && bizJet(ac.type)) && T.span <= s.w * 19; if (T.mil && (T.stand !== 'S' || s.size !== 'S')) return false; // the military keeps to the ramps and the small stands
   if (ac.kind === 'visitor' && T.stand !== 'S' && s.gate) return false; // private jets want a ramp, not a jet bridge
+  if (s.gate && ac.kind === 'own' && bizJet(ac.type) && rampFor(g, T)) return false; // the player's own: a gate only on a field without a ramp
   return (s.kind === 'cargo') === freight;
 }
 // Stands close to a private terminal are its ramp: private aircraft go there first and pay for the welcome.
@@ -260,6 +264,7 @@ export const spareRamps = g => Math.max(0, g._stands.filter(s => s.kind === 'ga'
 // How much further it may be to a stand that suits better: a gate for an airliner, a ramp for a private aircraft, no stand that is too big.
 function standPen(g, s, ac, S) {
   if (s.kind === 'ga' && S === 'S' && ac.kind === 'visitor' && !ac.mil) return s.w < 3 && spareRamps(g) > 0 ? -6 : 60;
+  if (S !== 'S' && !ac.freight && (ac.kind === 'visitor' || ac.kind === 'own' && bizJet(ac.type))) return s.kind === 'ga' ? (SIZE_N[s.size] - SIZE_N[S]) * 60 : (fboRamp(g, s) ? 400 : 440) + (SIZE_N[s.size] - SIZE_N[S]) * 60; // a big private jet takes a ramp if there is one it can get to, however far it is
   return (SIZE_N[s.size] - SIZE_N[S]) * 60 + (s.gate || S === 'S' || ac.freight || ac.kind === 'visitor' ? 0 : 45) + ((g._byKind.fbo || s.kind === 'ga') && ac.kind !== 'own' ? ((s.kind === 'ga' || fboRamp(g, s)) === (ac.kind === 'visitor') ? 0 : 40) : 0);
 }
 export function freeStands(g, ac) { return g._stands.filter(s => !s.aircraft && standFits(g, s, ac) && s.linked); }
@@ -313,7 +318,7 @@ export function tryApproach(g, ac) {
   const later = stands.length ? [] : comesFree(g, fits); if (later.length && sim$(g, ac) && roomToWait(g, ac.type)) bay = { bad: ruledOut(g, ac.type) };
   if (!stands.length && !bay) {
     const any = g._stands.some(s => standFits(g, s, ac));
-    return wait(ac, any ? (g._stands.some(s => standFits(g, s, ac) && s.linked) ? 'No free ' + (ac.freight && S !== 'S' ? 'cargo stand' : S === 'S' ? 'light stand' : S === 'M' ? 'standard stand' : 'heavy stand') : 'No stand has a taxi route from the runway') : 'There is no stand for this aircraft', 'stand');
+    return wait(ac, any ? (g._stands.some(s => standFits(g, s, ac) && s.linked) ? 'No free ' + (ac.freight && S !== 'S' ? 'cargo stand' : bizJet(ac.type) && rampFor(g, AIRCRAFT[ac.type]) ? 'private ramp' : S === 'S' ? 'light stand' : S === 'M' ? 'standard stand' : 'heavy stand') : 'No stand has a taxi route from the runway') : 'There is no stand for this aircraft', 'stand');
   }
   if (!ac.emerg && g._movers >= g._moveCap + 2) return wait(ac, 'The tower has its hands full', 'tower');
   if (!ac.emerg) rws = forUse(g, rws, 'arr'); let why = null; const all = rws;
@@ -344,7 +349,7 @@ export function tryApproach(g, ac) {
   for (const [e, l] of at) goals.set(e, dir => { let b = -1; for (const o of l) { const tn = turn8(dir, face8(o.s.rot)); if (tn > 3) continue; const c = o.pen + [0, .4, .7, 4][tn]; if (b < 0 || c < b) b = c; } return b; });
   let res; if (!bay) res = route(g, starts, goals, S, Rv ? Rv.rws[0] || 0 : 0); else {
     for (let n = 0; n < 3; n++) { const q = bayGoals(g, ac.type, later, bay.bad); res = route(g, starts, q.goals, S, Rv ? Rv.rws[0] || 0 : 0); if (!res) break; const b = q.at(res.tile, res.steps[res.steps.length - 1].dir); if (bayWorks(g, ac, b, later)) { bay.b = b; break; } bay.bad.add(b); }
-    if (!bay.b) { ac.wtT = g.x.sim + .6; return wait(ac, noGate(ac, S) + ', and no room to wait on the ground', 'stand'); }
+    if (!bay.b) { ac.wtT = g.x.sim + .6; return wait(ac, noGate(g, ac, S) + ', and no room to wait on the ground', 'stand'); }
   }
   if (!res && cut && !no) { ac.noEx = { t: g.x.sim, l: [-1] }; return wait(ac, 'No taxi route from that runway to a free stand', 'runway'); } // then the other one
   if (!res && !bay && plain.size && exits.length && g.x.sim - ac.readyT >= 7) { ac.noEx = { t: no ? ac.noEx.t : g.x.sim, l: [...(no || []), ...exits.map(e => e.c.t)], p: 1 }; return wait(ac, 'Taxiway is taken', 'taxi'); } // every way off further on is shut: roll out, turn round and come back
@@ -360,14 +365,14 @@ export function tryApproach(g, ac) {
   if (!z0) return wait(ac, 'No taxi route from the runway', 'route');
   if (Rv && !ac.emerg && touches(Rv, an)) return wait(ac, 'The way in is closing for construction', 'build');
   { const no$ = crossesOf(g, ex.rw).length ? mayLand(g, ac, ex.rw, c, -FAR - leadTime(g, ac, ex.rw, ex.rw.active) * vOn(ac.type)) : null; if (no$) return wait(ac, no$, 'runway'); }
-  let ws = 0; if (onParked$(g, an.claims)) return wait(ac, 'Taxiway is taken by an aircraft waiting for a gate', 'taxi'); if (bay) { ws = c.len - bay.b.m * STEPS[bay.b.d]; if (ws - L / 2 < an.zones[an.zones.length - 1].b + .3) return wait(ac, noGate(ac, S), 'stand'); }
+  let ws = 0; if (onParked$(g, an.claims)) return wait(ac, 'Taxiway is taken by an aircraft waiting for a gate', 'taxi'); if (bay) { ws = c.len - bay.b.m * STEPS[bay.b.d]; if (ws - L / 2 < an.zones[an.zones.length - 1].b + .3) return wait(ac, noGate(g, ac, S), 'stand'); }
   let end = z0.b; for (let i = 1; i < an.zones.length && an.zones[i].a - end < L + 1.4; i++) end = an.zones[i].b; // no room to stop between two runways: be sure of the far side too
   const pos = arrivalOrder(g, ac, an.claims, end + L + .9);
   if (!pos.ord) ac.noEx = { t: no ? ac.noEx.t : g.x.sim, l: [...(no || []), first.t], p: no && ac.noEx.p || 0 };
   if (!pos.ord) return wait(ac, 'Taxiway is taken: ' + pos.blk.flight + ' is on its way out', 'taxi');
   if (out && pos.ord < out.ord) return wait(ac, 'Waiting for ' + out.flight + ' to leave its stand', 'taxi');
-  const wh = bay ? [...new Set([...bay.b.run, ...an.claims.filter(k => k.b > ws - L / 2 - .15).map(k => k.t)])] : null; if (bay && wh.some(t => !bay.b.run.includes(t)) && !bayWorks(g, ac, bay.b, later, wh)) { bay.bad.add(bay.b); return wait(ac, noGate(ac, S), 'stand'); } // the long ones cover a tile more behind them
-  if (bay && passes(g, ac, wh, pos.ord)) return wait(ac, noGate(ac, S), 'stand'); // nobody who still has to come through may be behind it
+  const wh = bay ? [...new Set([...bay.b.run, ...an.claims.filter(k => k.b > ws - L / 2 - .15).map(k => k.t)])] : null; if (bay && wh.some(t => !bay.b.run.includes(t)) && !bayWorks(g, ac, bay.b, later, wh)) { bay.bad.add(bay.b); return wait(ac, noGate(g, ac, S), 'stand'); } // the long ones cover a tile more behind them
+  if (bay && passes(g, ac, wh, pos.ord)) return wait(ac, noGate(g, ac, S), 'stand'); // nobody who still has to come through may be behind it
   // Cleared.
   const rw = ex.rw; ac.hold = null; ac.path = { wp, rev: false }; ac.s = 0; ac.claims = an.claims; ac.zones = an.zones; ac.cg = ac.cr = ac.zr = 0; ac.zg = 1; ac.dep = false; ac.ord = pos.ord;
   enqueue(g, ac, an.claims); flow(g, an.claims); if (stand) { stand.aircraft = ac.id; ac.stand = stand.id; } else { ac.stand = 0; ac.ws = +ws.toFixed(4); ac.wh = wh; ac.we = bay.b.run[bay.b.run.length - 1]; ac.wd = bay.b.d; ac.wt = 0; ac.late = 1; setParked(g); } ac.runway = rw.id; ac.gapd = gapFor(g, rw, ac) ? 1 : 0;
@@ -379,7 +384,7 @@ export function tryApproach(g, ac) {
   const hd = rwAng(rw), wa = (w.windDir - 90) * Math.PI / 180; ac.crab = clamp(Math.sin(angDiff(hd, wa)) * w.windKt / 125, -.16, .16);
   ac.hdg = hd + ac.crab; placeAir(rw, ac); return true;
 }
-const noGate = (ac, S) => 'No free ' + (ac.freight && S !== 'S' ? 'cargo stand' : S === 'S' ? 'light stand' : S === 'M' ? 'standard stand' : 'heavy stand');
+const noGate = (g, ac, S) => 'No free ' + (ac.freight && S !== 'S' ? 'cargo stand' : bizJet(ac.type) && rampFor(g, AIRCRAFT[ac.type]) ? 'private ramp' : S === 'S' ? 'light stand' : S === 'M' ? 'standard stand' : 'heavy stand');
 const sim$ = (g, ac) => !(ac.wtT > g.x.sim), canHave = (g, s) => { if (!s.aircraft) return true; const x = acById(g, s.aircraft); return !!x && x.phase === 'pushback' && x.stage >= 1 && x.stand === s.id; }; // empty, or being pushed back from right now
 // Places looked at lately that will not do, so that the next try looks further along. Forgotten when somebody else waits, when something is built, and after a while.
 function ruledOut(g, type) { const k = [g.state.mapRev, g._park ? [...g._park.keys()].join() : '', LEN(type).toFixed(1), g._rws.map(r => r.active).join('')].join('|'), t = g.x.sim; let e = g.x.ruled; if (!e || e.k !== k || t - e.t > 20) e = g.x.ruled = { k, t, s: [] }; const id = b => b.t * 8 + b.d; return { has: b => e.s.includes(id(b)), add: b => { e.s.push(id(b)); } }; }
@@ -632,7 +637,7 @@ export function stepAircraft(g, ac, dt) {
       const done = rollAlong(g, ac, dt), c = pathOf(g, ac), stand = st.objects[ac.stand];
       if (ac.phase === 'rollout' && ac.zr > 0) ac.phase = 'taxi_in';
       else if (ac.phase === 'taxi_in' && stand && ac.s > c.len - frameOf(stand).n * .75) ac.phase = 'parking';
-      if (ac.ws !== undefined && ac.ws - ac.s < .006 && ac.phase !== 'approach') { if (!ac.wt) ac.wt = g.x.sim; ac.stuck = 0; ac.hold = 'Waiting for a gate: n' + noGate(ac, sizeOf(ac.type)).slice(1); ac.why = 'stand'; }
+      if (ac.ws !== undefined && ac.ws - ac.s < .006 && ac.phase !== 'approach') { if (!ac.wt) ac.wt = g.x.sim; ac.stuck = 0; ac.hold = 'Waiting for a gate: n' + noGate(g, ac, sizeOf(ac.type)).slice(1); ac.why = 'stand'; }
       if (done) { releaseAll(g, ac); ac.path = null; g._paths.delete(ac.id); ac.speed = 0; ac.phase = 'turnaround'; ac.ord = 0; ac.ghost = false; if (stand) ac.hdg = turnTo(ac.hdg, standAng(stand), .2); if (ac.shift) ownShifted(g, ac, stand); else onParked(g, ac); }
       break;
     }
