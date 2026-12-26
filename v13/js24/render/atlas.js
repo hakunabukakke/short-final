@@ -4,7 +4,7 @@ export class Atlas {
   constructor() { this.sprites = {}; this.meta = {}; this.pages = []; this.images = []; this.palettes = []; this.blobs = []; }
 
   async load(base, onProgress) {
-    const js = await (await fetch(base + 'sprites11.json')).json();
+    this.base = base; const js = await (await fetch(base + 'sprites12.json')).json();
     if (js.pages.length > 4) { js.pages.splice(4, 0, ['', 0, 0, 0, 3]); for (const k in js.sprites) if (js.sprites[k][0] > 3) js.sprites[k][0]++; } // number four is the paver's own page, made in the browser
     this.palettes = js.palettes; this.meta = js.meta; this.pages = js.pages;
     for (const k in js.sprites) {
@@ -17,7 +17,7 @@ export class Atlas {
       if (r.body && r.body.getReader) {
         const rd = r.body.getReader(), parts = [];
         for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got[i] += value.length; !p[4] && onProgress && onProgress(got.reduce((a, b) => a + b, 0) / total); }
-        blob = new Blob(parts, { type: 'image/png' });
+        blob = new Blob(parts, { type: /webp$/.test(p[0]) ? 'image/webp' : 'image/png' });
       } else blob = await r.blob();
       const im = await this.decode(blob); this.blobs[i] = blob; return im;
     };
@@ -39,6 +39,9 @@ export class Atlas {
       URL.revokeObjectURL(u); return im;
     }
   }
+  // Each page carries a strip of what it should say. A browser that unpacks the small files with the least change of colour gets the PNG instead.
+  right(i, d) { const c = this.pages[i][5]; if (!c || !d) return true; for (let k = 0; k < 32; k++) for (let j = 0; j < 3; j++) if (d[k * 4 + j] !== c[2][k * 3 + j]) return false; return true; }
+  async second(i) { const p = this.pages[i]; if (!/webp$/.test(p[0])) return false; try { const r = await fetch(this.base + p[0].replace('webp', 'png')); if (!r.ok) return false; this.blobs[i] = await r.blob(); p[0] = p[0].replace('webp', 'png'); return true; } catch (e) { return false; } }
   drop(i) { const im = this.images[i]; if (im && im.close) im.close(); this.images[i] = null; }
   // raw texels of one page, from the picture while it is there, else back from the graphics card
   read(page, x, y, w, h) {

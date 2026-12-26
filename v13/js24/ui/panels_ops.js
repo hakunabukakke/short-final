@@ -15,17 +15,19 @@ const durS = m => m < 60 ? Math.round(m) + ' min' : Math.floor(m / 60) + ' h' + 
 const statusHot = r => r.late > 14 || /delay|hold|diver|cancel|go.?around/i.test(r.status || '') ? 2 : 1;
 
 export function flights(body, ui) {
-  let mode = ui.flightTab || 'arrivals', rows = [];
+  let mode = ui.flightTab || 'arrivals', rows = [], off = 0;
   const N = 12;
   const hot = r => (r.late > 5 ? 1 : 0);
   const cols = [{ key: 't', n: 5, label: 'Time', hot }, { key: 'flight', n: 6, label: 'Flight' }, { key: 'place', n: 11, label: 'From' }, { key: 'stand', n: 3, label: 'Stand' }, { key: 'status', n: 10, label: 'Status', hot: statusHot }];
   const board = new FlapBoard(cols, N);
   const hits = h('div', { class: 'fhits' });
   const wrap = h('div', { class: 'fboard' }, board.el, hits);
-  const tb = id => h('button', { type: 'button', role: 'tab', class: 'tab', onclick: () => { mode = ui.flightTab = id; load(); } }, icon(id === 'arrivals' ? 'arrival' : 'departure'), h('span', { text: id === 'arrivals' ? 'Arrivals' : 'Departures' }));
+  const tb = id => h('button', { type: 'button', role: 'tab', class: 'tab', onclick: () => { mode = ui.flightTab = id; off = 0; load(); } }, icon(id === 'arrivals' ? 'arrival' : 'departure'), h('span', { text: id === 'arrivals' ? 'Arrivals' : 'Departures' }));
   const T = { arrivals: tb('arrivals'), departures: tb('departures') };
   const note = h('p', { class: 'hintline' }), lateL = h('ul', { class: 'lates' });
-  body.append(h('div', { class: 'tabs', role: 'tablist' }, T.arrivals, T.departures), wrap, note, lateL);
+  const turn = d => { off += d * N; load(); }, back = btn('Earlier', () => turn(-1), { icon: 'back' }), more = btn('Later', () => turn(1)), span = h('span', { class: 'num' }), pager = h('div', { class: 'fpage' }, back, span, more);
+  const bars = Array.from({ length: 24 }, () => h('i')), dayT = h('b'), day = h('div', { class: 'fday' }, dayT, h('div', { class: 'fbars', role: 'img' }, ...bars), h('div', { class: 'fhrs' }, ...['00', '06', '12', '18', '24'].map(t => h('span', { text: t }))), h('small', { class: 'mut' }));
+  body.append(h('div', { class: 'tabs', role: 'tablist' }, T.arrivals, T.departures), wrap, pager, note, lateL, day);
   const btns = [];
   for (let i = 0; i < N; i++) { const b = h('button', { type: 'button', class: 'fhit', onclick: () => rows[i] && ui.followFlight(rows[i]) }); btns.push(b); hits.append(b); }
   const load = () => {
@@ -33,7 +35,9 @@ export function flights(body, ui) {
     const w = wrap.clientWidth; if (w) { board.resize(w, ui.desk ? 36 : ui.land ? 40 : 44); sty(hits, 'top', board.head + 'px'); btns.forEach(b => sty(b, 'height', board.pitch + 'px')); }
     const lbl = mode === 'arrivals' ? 'From' : 'To'; if (cols[2].label !== lbl) { cols[2].label = lbl; board.dirty = true; }
     let b; try { b = ui.game.board(); } catch (_) { b = null; }
-    rows = ((b && b[mode]) || []).slice(0, N);
+    const all = (b && b[mode]) || []; if (off >= all.length) off = Math.max(0, Math.floor((all.length - 1) / N) * N); rows = all.slice(off, off + N); show(pager, all.length > N); back.disabled = !off; more.disabled = off + N >= all.length; if (rows.length) set(span, clock(rows[0].time) + ' to ' + clock(rows[rows.length - 1].time));
+    const P = ui.game.dayPlan(), top = Math.max(3, ...P.hours), now = Math.floor(ui.game.state.time % 1440 / 60), n = P.hours.reduce((a, b) => a + b, 0); show(day, n > 0); P.hours.forEach((v, i) => { sty(bars[i], 'height', v ? Math.round(v / top * 100) + '%' : '2px'); cls(bars[i], 'now', i === now); });
+    set(dayT, 'Airline flights through the day'); set(day.lastChild, P.cap ? `Runways: booked for ${P.used} of ${P.cap} flights a day.` + (P.used >= P.cap ? ' Full: another runway, or a second exit, makes room.' : '') : 'No runway has a taxiway yet.'); day.children[1].setAttribute('aria-label', P.hours.map((v, i) => v ? v + ' at ' + i : '').filter(Boolean).join(', '));
     for (let i = 0; i < N; i++) {
       const r = rows[i];
       board.setRow(i, r ? { t: typeof r.time === 'number' ? clock(r.time) : r.time, flight: r.flight, place: placeName(r.place), stand: r.stand || '-', status: r.status, late: r.late } : null);

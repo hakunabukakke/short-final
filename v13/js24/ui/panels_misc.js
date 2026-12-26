@@ -1,7 +1,7 @@
 // Settings, how to play, the panel menu and the inspect window.
 import { REGIONS, REGION_KEYS, CITY } from '../regions.js';
 import { moneyS } from './dom.js';
-import { h, canvas, set, cls, show, keyed, btn, askBtn, slider, toggle, bar } from './dom.js';
+import { h, canvas, set, cls, show, keyed, btn, askBtn, slider, toggle, bar, chips } from './dom.js';
 import { icon, base } from './icons.js';
 import { view } from '../view.js';
 import { kv } from './panels_ops.js';
@@ -72,7 +72,9 @@ export function settings(body, ui) {
   const box = h('div', { class: 'newgame', hidden: true }, h('p', { class: 'warnline', text: 'This replaces your current airport and its save. It cannot be undone.' }), rp.el, h('div', { class: 'pair' }, n.el),
     h('div', { class: 'row' }, btn('Start over', () => { if (!n.ok()) return ui.toast('ICAO codes have four letters', 'bad'); ui.wins.closeAll(); ui.ctx.newGame({ ...n.get(), region: rp.get() }); }, { cls: 'danger' }), btn('Keep playing', () => { box.hidden = true; ng.hidden = false; })));
   const ng = btn('New game', () => { ng.hidden = true; box.hidden = false; box.scrollIntoView({ block: 'nearest' }); });
-  body.append(vol, music, tg('pauseAlerts', 'Pause when something goes wrong'), tg('labels', 'Names on the map', 'Stand codes and flight numbers.'), tg('news', 'The Windsock, every midnight', 'Off keeps the news to one line.'), tg('tips', 'Coaching tips'), tg('sideways', 'Always landscape', 'Off: the game turns with your phone. On: it stays on its side, even with rotation locked.'),
+  const NOTE = { auto: 'Starts at High and steps down by itself if your phone cannot keep up.', high: 'As sharp as your screen. Uses the most battery.', medium: 'A little softer, easier on the phone.', low: 'For older phones, or a hot or nearly empty one. Softer picture, no glow at night, less memory.' };
+  const gn = h('small', { class: 'mut' }), gfx = () => S.gfx in NOTE ? S.gfx : 'auto', gc = chips([['auto', 'Auto'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], gfx, v => { ui.setSetting('gfx', v); set(gn, NOTE[v]); }, 'Graphics'); set(gn, NOTE[gfx()]);
+  body.append(vol, music, h('div', { class: 'gfx' }, h('b', { text: 'Graphics' }), gc, gn), tg('pauseAlerts', 'Pause when something goes wrong'), tg('labels', 'Names on the map', 'Stand codes and flight numbers.'), tg('news', 'The Windsock, every midnight', 'Off keeps the news to one line.'), tg('tips', 'Coaching tips'), tg('sideways', 'Always landscape', 'Off: the game turns with your phone. On: it stays on its side, even with rotation locked.'),
     h('div', { class: 'row' }, btn('Save now', async () => { try { const r = await ui.ctx.saveNow(); set(saved, r === false ? 'Could not save. Storage may be full or blocked.' : 'Saved.'); } catch (_) { set(saved, 'Could not save. Storage may be full or blocked.'); } }), btn('How to play', () => ui.open('help')), h('claude-share')), saved,
     h('h3', { class: 'sec', text: 'Airport' }), h('div', { class: 'pair' }, f.el), h('div', { class: 'row' }, ren), ...moveAirport(ui), h('h3', { class: 'sec', text: 'Start again' }), ng, box);
 }

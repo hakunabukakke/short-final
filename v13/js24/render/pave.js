@@ -105,7 +105,7 @@ export class Paver {
     const P = new Map(), L = new Map(), out = [], T = (x, y) => x >= 0 && y >= 0 && x < N && y < N && st.ground[y * N + x] === G.TAXI, arms = new Map(), holds = [];
     const { add, strip, bend } = shapes(P, L, HW);
     for (const t of gr.taxis) { const a = []; for (let d = 0; d < 8; d++) if (gr.links[t] >> d & 1) a.push(d); arms.set(t, a); }
-    const one = new Set(); for (const id in st.objects) { const o = st.objects[id]; if (!o.size) continue; if (o.tail !== undefined) { this.half(o, arms, { strip, bend }, one); continue; } if (isEven(o)) { if (tailTiles(o, N).every(t => arms.has(t))) { const [x, y] = tailPoint(o), F = frameOf(o); strip(x, y, x + F.ux * .5, y + F.uy * .5); } continue; } const a = arms.get(standEntry(o)), d = face8(o.rot); if (a && !a.includes(d)) a.push(d); }
+    const one = new Set(), L0 = new Map(); for (const id in st.objects) { const o = st.objects[id]; if (!o.size) continue; if (o.tail !== undefined) { this.half(o, arms, { strip, bend }, one, L0); continue; } if (isEven(o)) { if (tailTiles(o, N).every(t => arms.has(t))) { const [x, y] = tailPoint(o), F = frameOf(o); strip(x, y, x + F.ux * .5, y + F.uy * .5); } continue; } const a = arms.get(standEntry(o)), d = face8(o.rot); if (a && !a.includes(d)) a.push(d); }
     for (const id in gr.conns) {
       const rw = st.objects[id]; if (!rw) continue; const o = rwOrg(rw), A = AXIS[rw.axis], R = [o[0] * M, o[1] * M, A.u[0], A.u[1], rw.len * M]; let lo = false, hi = false;
       for (const c of gr.conns[id]) {
@@ -125,7 +125,7 @@ export class Paver {
     for (const [t, a] of arms) {
       const x = t % N + .5, y = ((t / N) | 0) + .5;
       if (!a.length) { const p = [2, x * M, y * M, 4.6, 3]; add(P, p, x - .5, y - .5, x + .45, y + .45); add(L, [0, x * M - 3, y * M, x * M + 3, y * M, HW], x - .4, y - .4, x + .4, y + .4); continue; }
-      if (one.has(t)) continue; if (!bare.has(t)) joint(inP, x, y, a.filter(d => !(P0.get(t) || []).includes(d))); joint(inL, x, y, a, true, arcs.get(t)); if (bare.has(t) || P0.has(t)) add(P, [6, x * M, y * M], x - .9, y - .9, x + .9, y + .9);
+      if (one.has(t)) continue; if (!bare.has(t)) joint(inP, x, y, a.filter(d => !(P0.get(t) || []).includes(d))); joint(inL, x, y, L0.has(t) ? a.filter(d => !L0.get(t).includes(d)) : a, true, arcs.get(t)); if (bare.has(t) || P0.has(t)) add(P, [6, x * M, y * M], x - .9, y - .9, x + .9, y + .9);
     }
     for (const t of gr.taxis) { const x = t % N, y = (t / N) | 0; if (T(x + 1, y) && T(x, y + 1) && T(x + 1, y + 1) && ![t, t + 1, t + N, t + N + 1].some(q => bare.has(q))) add(P, [2, (x + 1) * M, (y + 1) * M, 9, HW], x, y, x + 1.9, y + 1.9); }
     this.strip = gr.strip; this.paint(st, P, L, out, null);
@@ -135,11 +135,11 @@ export class Paver {
   }
 
   // a stand two tiles wide with taxiway behind one half: the way in swings over to its middle
-  half(o, arms, { strip, bend }, one) {
+  half(o, arms, { strip, bend }, one, L0) {
     const a = arms.get(o.tail); if (!a) return; const F = frameOf(o), f = face8(o.rot), [x, y] = tailPoint(o), ex = o.tail % N + .5, ey = ((o.tail / N) | 0) + .5, bx = x + F.ux * .6, by = y + F.uy * .6, back = (f + 4) & 7, lat = dir8(x - ex, y - ey), off = (lat + 4) & 7;
-    const swing = s => { const px = ex - F.ux * s, py = ey - F.uy * s; let qx = px, qy = py; for (let i = 1; i <= 8; i++) { const k = i / 8, m = k * k * (3 - 2 * k), rx = px + F.ux * (s + 1.1) * k + (x - ex) * m, ry = py + F.uy * (s + 1.1) * k + (y - ey) * m; strip(qx, qy, rx, ry); qx = rx; qy = ry; } };
-    if (a.length === 1 && a[0] === back) { one.add(o.tail); strip(ex - F.ux * .5, ey - F.uy * .5, ex - F.ux * .4, ey - F.uy * .4); swing(.4); return; }
-    if (a.includes(off)) { if (!a.includes(lat)) a.push(lat); bend(x, y, off, f); if (a.includes(back)) swing(.4); } else swing(a.includes(back) ? .4 : 0);
+    const swing = s => { const px = ex - F.ux * s, py = ey - F.uy * s; let qx = px, qy = py; for (let i = 1; i <= 8; i++) { const k = i / 8, m = k * k * (3 - 2 * k), rx = px + F.ux * (s + .5) * k + (x - ex) * m, ry = py + F.uy * (s + .5) * k + (y - ey) * m; strip(qx, qy, rx, ry); qx = rx; qy = ry; } };
+    if (a.length === 1 && a[0] === back) { one.add(o.tail); swing(.5); return; }
+    if (a.includes(off)) { if (!a.includes(lat)) { a.push(lat); L0.set(o.tail, [...(L0.get(o.tail) || []), lat]); } /* paved, but no line: nobody goes on that way */ bend(x, y, off, f); strip(ex, ey, ex + D8[off][0] / 2, ey + D8[off][1] / 2); if (a.includes(back)) swing(.5); } else swing(a.includes(back) ? .5 : 0);
   }
 
   // one sprite for every tile that shows any of it

@@ -51,6 +51,11 @@ export function standBudget(g, size, freight) { // {have, used} in stand-minutes
   if (st.own && !freight) for (const p of st.own.planes) { const T = AIRCRAFT[p.type]; if (size === 'S' ? T.stand === 'S' : SIZE_N[T.stand] >= SIZE_N[size]) used += 480; }
   return { have, used };
 }
+// Turns a day the runways are booked for, and how many they can be: 22 each, 13 with a single exit. An aircraft of the player's own counts as four.
+export function runwayBook(g) {
+  const st = g.state; let cap = 0, used = 0; for (const r of g._rws) cap += g.conns(r.id).length >= 2 ? 22 : g.conns(r.id).length ? 13 : 0; for (const c of st.contracts) used += c.perDay; if (st.own) used += st.own.planes.length * 4; return { cap, used };
+}
+export function dayPlan(g) { const hours = new Array(24).fill(0); for (const c of g.state.contracts) for (const s of c.slots) hours[Math.floor(s / 60) % 24]++; return { hours, ...runwayBook(g) }; }
 const isJetBig = t => AIRCRAFT[t].stand !== 'S' && AIRCRAFT[t].rwy >= 38;
 export function needsFor(g, o) {
   const T = AIRCRAFT[o.type], n = [], st = g.state, frt = !!T.freighter, sz = T.stand;
@@ -59,7 +64,7 @@ export function needsFor(g, o) {
   const count = g._stands.filter(s => s.linked && standFits(g, s, { type: o.type, freight: frt })).length, room = b.have - b.used >= o.perDay * standBusyMin(g, o.type) * .9;
   n.push({ text: !count ? 'A ' + nm + ' with a taxi route' : room ? 'Room on a ' + nm : 'One more ' + nm + ' (yours are fully booked)', ok: count > 0 && room });
   if (T.pax >= 20 && !frt) { const cap = g._termCap, need = T.pax * .75; n.push({ text: 'Terminal space for ' + Math.round(need) + ' passengers an hour', ok: cap >= need * .85 && cap > 0 && paxPerHourBooked(g) + o.perDay * T.pax * 1.6 / 14 <= cap * 1.15 }); }
-  const fit = g._rws.filter(r => effLen(r) >= T.rwy); if (fit.length) { let cap = 0, used = 0; for (const r of g._rws) cap += g.conns(r.id).length >= 2 ? 22 : g.conns(r.id).length ? 13 : 0; for (const c of st.contracts) used += c.perDay; if (st.own) used += st.own.planes.length * 4; if (used + o.perDay > cap) n.push({ text: g._rws.some(r => g.conns(r.id).length < 2) ? 'A second taxiway exit: the runway has no time left' : 'Another runway: this one has no time left', ok: false }); }
+  const fit = g._rws.filter(r => effLen(r) >= T.rwy); if (fit.length) { const { cap, used } = runwayBook(g); if (used + o.perDay > cap) n.push({ text: g._rws.some(r => g.conns(r.id).length < 2) ? 'A second taxiway exit: the runway has no time left' : 'Another runway: this one has no time left', ok: false }); }
   if (isJetBig(o.type)) n.push({ text: 'Emergency services', ok: !!(g._byKind.fire && g._byKind.fire.length) });
   if (frt) n.push({ text: 'Cargo warehouse', ok: !!(g._byKind.warehouse && g._byKind.warehouse.length) });
   if (o.night || (o.slots && o.slots.some(darkAt))) n.push({ text: 'Runway lights, because some flights land after dark', ok: g._rws.some(r => r.lights && effLen(r) >= T.rwy) });

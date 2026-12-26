@@ -370,3 +370,4 @@
 .fbars i{flex:1;min-height:2px;background:#2f5f96}
 .fbars i.now{background:#d9861a}
 .fhrs{display:flex;justify-content:space-between;font-size:12px;color:#57534a;margin-bottom:4px}
+.gfx{display:grid;gap:7px;margin:4px 0 8px}

@@ -44,13 +44,13 @@ export class Renderer {
     const gl = this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     if (!gl) throw new Error('WebGL2 is not available');
     this.cam = { x: 0, y: 48 * 24 * 2, s: 1 };           // art px centre and device px per art px
-    this.view = { w: 1, h: 1, dpr: 1 }; this.dprCap = 3; this.q = 1; this.touch = matchMedia('(pointer: coarse)').matches; this.fbo = null; this.fw = this.fh = 0;
+    this.view = { w: 1, h: 1, dpr: 1 }; this.dprCap = 3; this.q = 1; this.lean = 0; this.used = []; this.touch = matchMedia('(pointer: coarse)').matches; this.fbo = null; this.fw = this.fh = 0;
     this.rev = -1; this.overlay = { tiles: [], grid: false, ghost: null, sel: null, lines: [] }; this.parts = []; this.time = 0; this.shake = 0; this.flash = 0; this.wx = [];
     this.minS = 0.3; this.maxS = 6; this.ok = false;
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.ok = false; });
     canvas.addEventListener('webglcontextrestored', () => this.revive()); this.atlas.fromCard = (...a) => this.fromCard(...a);
   }
-  async load(base, cb) { await this.atlas.load(base, cb); this.paver = new Paver(this.atlas); this.tex = []; for (let i = 0; i < this.atlas.pages.length; i++) if (this.atlas.images[i] && !this.hand(i)) await this.renew(i); this.setup(); this.rest = this.atlas.rest(i => { if (!this.hand(i) && !this.gl.isContextLost()) this.renew(i); }); }
+  async load(base, cb) { await this.atlas.load(base, cb); this.paver = new Paver(this.atlas); this.tex = []; for (let i = 0; i < this.atlas.pages.length; i++) if (this.atlas.images[i] && !(this.hand(i) && this.right(i))) await this.renew(i); this.setup(); this.rest = this.atlas.rest(i => { this.used[i] = performance.now(); if (!(this.hand(i) && this.right(i)) && !this.gl.isContextLost()) this.renew(i); }); }
   // One picture page to the graphics card; the unpacked copy goes, it is sixty megabytes. False when nothing arrived there.
   hand(i) {
     const im = this.atlas.images[i], gl = this.gl; if (!im) return false; if (gl.isContextLost()) { this.atlas.drop(i); return false; }
@@ -59,19 +59,20 @@ export class Renderer {
   fromCard(page, x, y, w, h) {
     const gl = this.gl, t = this.tex && this.tex[page]; if (!t || gl.isContextLost()) return null; const f = gl.createFramebuffer(), d = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); gl.pixelStorei(gl.PACK_ALIGNMENT, 1); gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); return d;
   }
+  right(i) { const c = this.atlas.pages[i][5]; return !c || this.atlas.right(i, this.fromCard(i, c[0], c[1], 32, 1)); }
   // Is there really a picture in this page? Looks at the middle of a few of its largest sprites.
   filled(i) {
     this.probes = this.probes || []; if (!this.probes[i]) { const L = []; for (const k in this.atlas.sprites) { const s = this.atlas.sprites[k]; if (s.page === i && s.w > 12 && s.h > 12 && !k.endsWith('~s')) L.push(s); } this.probes[i] = L.sort((a, b) => b.w * b.h - a.w * a.h).slice(0, 5); }
     for (const s of this.probes[i]) { const d = this.fromCard(i, s.x + (s.w >> 1) - 4, s.y + (s.h >> 1) - 4, 8, 8); if (d) for (let k = 0; k < d.length; k += 4) if (d[k] > 1) return true; } return !this.probes[i].length;
   }
   async renew(i) { // from the file in memory, a few tries: right after waking up a phone can be short of room
-    for (let k = 0; k < 4; k++) { if (k) await new Promise(r => setTimeout(r, 250 * k)); if (this.gl.isContextLost()) return false; try { const im = await this.atlas.decode(this.atlas.blobs[i]); this.atlas.drop(i); this.atlas.images[i] = im; if (this.hand(i)) return true; } catch (e) { console.warn('picture page', i, e); } } return false;
+    for (let k = 0; k < 4; k++) { if (k) await new Promise(r => setTimeout(r, 250 * k)); if (this.gl.isContextLost()) return false; try { const im = await this.atlas.decode(this.atlas.blobs[i]); this.atlas.drop(i); this.atlas.images[i] = im; if (this.hand(i)) { if (this.right(i) || !await this.atlas.second(i)) return true; } } catch (e) { console.warn('picture page', i, e); } } return false;
   }
   // The phone took the graphics card away while the game slept: everything on it is made again, the ground and the small aircraft first.
   async revive() {
-    const me = this.turn = (this.turn || 0) + 1, B = this.atlas.blobs, first = i => !this.atlas.pages[i][4], gone = () => me !== this.turn || this.gl.isContextLost(); this.ok = false; this.tex = []; let good = true;
+    const me = this.turn = (this.turn || 0) + 1, B = this.atlas.blobs, first = i => !this.atlas.pages[i][4], gone = () => me !== this.turn || this.gl.isContextLost(), had = this.tex.map(t => !!t); this.ok = false; this.tex = []; let good = true;
     for (const i of B.keys()) if (B[i] && first(i)) { good = await this.renew(i) && good; if (gone()) return; }
-    this.setup(); this.rev = -1; for (const i of B.keys()) if (B[i] && !first(i) && !this.tex[i]) { good = await this.renew(i) && good; if (gone()) return; }
+    this.setup(); this.rev = -1; for (const i of B.keys()) if (B[i] && !first(i) && had[i] && !this.tex[i]) { good = await this.renew(i) && good; if (gone()) return; }
     this.rev = -1; if (!good && this.onBlank) this.onBlank();
   }
   // Back on screen: the card may have kept its place and still lost what was in it
@@ -80,7 +81,12 @@ export class Renderer {
     try { for (let i = 0; i < this.tex.length; i++) if (this.tex[i] && this.atlas.blobs[i] && !this.filled(i)) { good = await this.renew(i) && good; if (me !== this.turn || !this.ok) return; this.paver.stale = true; this.keep = null; this.rev = -1; } } finally { this.checking = false; }
     if (!good && this.onBlank) this.onBlank();
   }
-  ready(type) { const s = this.atlas.sprites[type + '@0']; if (s && !this.tex[s.page]) this.atlas.want(s.page); return !s || !!this.tex[s.page]; } // asks for the page if it is one that waits to be asked
+  // asks for the page if it is one that waits to be asked, or puts it back on the card if it has been taken off
+  ready(type) { const s = this.atlas.sprites[type + '@0']; if (!s) return true; const i = s.page; this.used[i] = performance.now(); if (this.tex[i]) return true; if (!this.atlas.blobs[i]) this.atlas.want(i); else if (this.ok && !(this.back || (this.back = new Set())).has(i)) { this.back.add(i); this.renew(i).finally(() => this.back.delete(i)); } return false; }
+  // Airplanes nobody has seen for a while leave the card; the file stays, so they are back in a moment.
+  rid() { for (let i = 0; i < this.tex.length; i++) if (this.tex[i] && this.atlas.pages[i][4] === 2 && this.atlas.blobs[i] && performance.now() - (this.used[i] || 0) > (this.lean > 1 ? 2e4 : 9e4)) { this.gl.deleteTexture(this.tex[i]); this.tex[i] = null; } }
+  // How much the drawing may cost. 0: everything, as sharp as the screen. 1: softer. 2: as little as it can and still look right.
+  setQuality(n) { this.lean = n; this.dprCap = [3, 2, 1.5][n]; this.q = [1, .6, .36][n]; }
   upload(im) {
     const gl = this.gl, t = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, im);
@@ -392,7 +398,7 @@ export class Renderer {
     // lights and particles
     gl.depthMask(false); gl.enable(gl.BLEND); common(this.P.glow); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); draw(this.partB); gl.blendFunc(gl.ONE, gl.ONE); if (this.night > .08) draw(this.glowV); draw(this.glowD); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
     // whatever shines spills over a little; by day nothing does, so nothing is done
-    const S0 = { t: this.fcol, w: W, h: Hh }, bw = Math.max(8, W >> 2), bh = Math.max(8, Hh >> 2), glow = this.night > .04, b1 = this.soft('bl1', bw, bh), b2 = this.soft('bl2', bw, bh); if (glow) { this.pass(this.P.bright, S0, b1, u => gl.uniform1f(u.uT, .92 - .42 * this.night)); this.pass(this.P.blur, b1, b2, u => gl.uniform2f(u.uDir, 1.7, 0)); this.pass(this.P.blur, b2, b1, u => gl.uniform2f(u.uDir, 0, 1.7)); }
+    const S0 = { t: this.fcol, w: W, h: Hh }, bw = Math.max(8, W >> 2), bh = Math.max(8, Hh >> 2), glow = this.night > .04 && this.lean < 2, b1 = this.soft('bl1', bw, bh), b2 = this.soft('bl2', bw, bh); if (glow) { this.pass(this.P.bright, S0, b1, u => gl.uniform1f(u.uT, .92 - .42 * this.night)); this.pass(this.P.blur, b1, b2, u => gl.uniform2f(u.uDir, 1.7, 0)); this.pass(this.P.blur, b2, b1, u => gl.uniform2f(u.uDir, 0, 1.7)); }
     // to the screen
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, v.w, v.h); const B = this.P.blit; gl.useProgram(B.p); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, this.fcol); gl.uniform1i(B.u.uScene, 7); gl.uniform2f(B.u.uSize, W, Hh); gl.uniform2f(B.u.uDev, v.w, v.h); gl.uniform1f(B.u.uS, direct ? 1 : sc); gl.uniform1f(B.u.uFine, !direct && sc > 1.02 && this.q > .6 ? 1 : 0); gl.uniform1f(B.u.uBl, glow ? .62 * this.night : 0); gl.uniform1f(B.u.uNight, this.night); this.warm = this.warm === undefined ? sunny : this.warm + ((sunny === 1 ? 1 : .15) - this.warm) * Math.min(1, dt * .5); gl.uniform1f(B.u.uWarm, this.warm * (1 - .6 * Math.min(1, wx.snowDepth || 0))); gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, b1.t); gl.uniform1i(B.u.uBloom, 9); if (direct) gl.uniform2f(B.u.uFrac, (v.w & 1) / 2, (v.h & 1) / 2); else gl.uniform2f(B.u.uFrac, (this.cam.x - cx) * K, -(this.cam.y - cy) * K); this.flash = Math.max(0, this.flash - dt * 3); gl.uniform1f(B.u.uFlash, this.flash);
     const fg = wx.kind === 'fog' ? clamp(1.02 - (wx.visSM || 0) * .22, .5, 1) : { storm: .12, rain: .13, snow: .20 }[wx.kind] || 0; this.fog = this.fog === undefined ? fg : this.fog + (fg - this.fog) * Math.min(1, dt * .25); this.bolt = this.bolt || [0, 0, 0, 0]; this.bolt[3] = Math.max(0, this.bolt[3] - dt * 2.6); const fl = clamp((amb[0] + amb[1] + amb[2]) / 3 * .82, .2, .86);
@@ -481,7 +487,7 @@ export class Renderer {
     return n;
   }
   dynamic(st, dt) {
-    if (this.time > (this.askT || 0)) { this.askT = this.time + 1.5; for (const a of st.aircraft) this.ready(a.type); for (const c of st.contracts) this.ready(c.type); } // have their pictures here before they are
+    if (this.time > (this.askT || 0)) { this.askT = this.time + 1.5; for (const a of st.aircraft) this.ready(a.type); if (this.lean < 2) for (const c of st.contracts) this.ready(c.type); this.rid(); } // have their pictures here before they are
     const D = this.dyn, Sh = this.dshadow, GL = this.glowD, t = this.time, nt = this.night; D.reset(); Sh.reset(); GL.reset(); this.poolD.reset(); this.partB.reset(); this.ghostB.reset(); this.ghostG.reset();
     for (const a of st.aircraft) {
       if (a.visible === false || a.x === undefined || !this.seen(a.x, a.y, a.z)) continue; const c1 = this.col(a.c1), c2 = this.col(a.c2), hl = a.phase === 'stored' || a.phase === 'turnaround' && a.zz === 1 ? 4 : 0; const nm = this.acSprite(a); this.put(D, nm, a.x, a.y, a.z, c1, c2, 0, hl);
@@ -511,7 +517,7 @@ export class Renderer {
   }
 
   // ---- small effects: tyre smoke, exhaust, rain, snow
-  emit(o) { if (this.parts.length < 500) this.parts.push(o); }
+  emit(o) { if (this.parts.length < (this.lean > 1 ? 150 : 500)) this.parts.push(o); }
   puff(x, y, z, n, col = [215, 215, 215]) { for (let i = 0; i < n; i++) this.emit({ x: x + (Math.random() - .5) * .2, y: y + (Math.random() - .5) * .2, z: z + .03, vx: (Math.random() - .5) * .5, vy: (Math.random() - .5) * .5, vz: .15 + Math.random() * .25, l: .5 + Math.random() * .7, t: 0, r: 2 + Math.random() * 2, g: 5, c: col, a: .5 }); }
   debris(x, y, w, h) { for (let i = 0; i < 10 + w * h * 3; i++) this.emit({ x: x + Math.random() * w, y: y + Math.random() * h, z: .05, vx: (Math.random() - .5) * .8, vy: (Math.random() - .5) * .8, vz: .3 + Math.random() * .6, l: .5 + Math.random() * .6, t: 0, r: 1.5 + Math.random() * 3, g: 4, c: [168 + Math.random() * 40, 148 + Math.random() * 30, 116], a: .7 }); }
   // De-ice trucks at work: two wait in every bay and work down either side of whoever stops there; at a stand the truck drives along the left side.
