@@ -50,13 +50,13 @@ export const MACHINES = {
   drillL: { name: 'Air drill', group: 'Field work', price: 72000, need: 3, job: 'seed', wide: 4, model: 'drillL', note: 'Seeds grain' },
   planter: { name: 'Row planter', group: 'Field work', price: 14000, need: 1, job: 'plant', wide: 2, model: 'planter', note: 'Plants vegetables, berries and trees' },
   sprayerS: { name: 'Sprayer', group: 'Field work', price: 9000, need: 1, job: 'spray', wide: 3, model: 'sprayerS', note: 'Keeps weeds down in June, for a bigger crop' },
-  combineS: { name: 'Used combine', group: 'Harvest', price: 36000, self: true, job: 'reap', wide: 2, pace: 1.5, road: 2.6, hold: 450, model: 'combineS', note: 'Harvests grain' },
-  combineL: { name: 'Big combine', group: 'Harvest', price: 178000, self: true, job: 'reap', wide: 3, pace: 1.75, road: 2.7, hold: 900, model: 'combineL', note: 'Harvests grain' },
+  combineS: { name: 'Used combine', group: 'Harvest', price: 36000, self: true, job: 'reap', wide: 2, pace: 1.5, road: 2.6, hold: 500, side: .95, model: 'combineS', note: 'Harvests grain' },
+  combineL: { name: 'Big combine', group: 'Harvest', price: 178000, self: true, job: 'reap', wide: 3, pace: 1.75, road: 2.7, hold: 900, side: 1.1, model: 'combineL', note: 'Harvests grain' },
   digger: { name: 'Vegetable harvester', group: 'Harvest', price: 26000, need: 1, job: 'dig', wide: 2, hold: 260, model: 'digger', note: 'Potatoes, corn, carrots and pumpkins' },
   picker: { name: 'Fruit picker', group: 'Harvest', price: 22000, need: 1, job: 'pick', wide: 2, hold: 220, model: 'picker', note: 'Strawberries, saskatoons and apples' },
-  truckS: { name: 'Grain truck', group: 'Trucks', price: 16000, self: true, haul: 'grain', road: 3.9, pace: 1.5, hold: 600, model: 'truckS', note: 'Hauls grain to the elevators and unloads the combine' },
-  truckL: { name: 'Super B grain truck', group: 'Trucks', price: 84000, self: true, haul: 'grain', road: 3.7, pace: 1.3, hold: 1700, model: 'truckL', note: 'Hauls grain, nearly three loads in one' },
-  van: { name: 'Produce truck', group: 'Trucks', price: 19000, self: true, haul: 'produce', road: 4, pace: 1.5, hold: 320, model: 'van', note: 'Takes fruit and vegetables to the market' },
+  truckS: { name: 'Grain truck', group: 'Trucks', price: 16000, self: true, haul: 'grain', road: 3.9, pace: 1.5, hold: 1000, model: 'truckS', note: 'Takes grain from the combine to the bins, and from the bins to the elevators' },
+  truckL: { name: 'Super B grain truck', group: 'Trucks', price: 84000, self: true, haul: 'grain', road: 3.7, pace: 1.3, hold: 2700, model: 'truckL', note: 'Hauls grain, nearly three loads in one' },
+  van: { name: 'Produce truck', group: 'Trucks', price: 19000, self: true, haul: 'produce', road: 4, pace: 1.5, hold: 520, model: 'van', note: 'Takes fruit and vegetables to the market' },
 };
 export const SELL_BACK = .6;
 
