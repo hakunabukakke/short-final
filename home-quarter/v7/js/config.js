@@ -77,7 +77,7 @@ export const MACHINES = {
   sprayerS: { name: 'Sprayer', group: 'Field work', price: 9000, need: 1, job: 'spray', wide: 3, model: 'sprayerS', note: 'Keeps weeds down in June, for a bigger crop' },
   combineS: { name: 'Used combine', group: 'Harvest', price: 36000, self: true, job: 'reap', wide: 2, pace: 1.5, road: 2.6, hold: 500, side: .95, model: 'combineS', note: 'Harvests grain' },
   combineL: { name: 'Big combine', group: 'Harvest', price: 178000, self: true, job: 'reap', wide: 3, pace: 1.75, road: 2.7, hold: 900, side: 1.1, model: 'combineL', note: 'Harvests grain' },
-  chopper: { name: 'Forage harvester', group: 'Harvest', price: 34000, self: true, job: 'chop', blow: 1, wide: 3, pace: 1.5, road: 2.6, model: 'chopper', note: 'Chops barley silage straight into a grain truck driving beside it. Takes two workers' },
+  chopper: { name: 'Forage harvester', group: 'Harvest', price: 34000, self: true, job: 'chop', blow: 1, wide: 3, pace: 1.5, road: 2.6, model: 'chopper', note: 'Cuts and chops barley silage in one pass, straight into a grain truck driving beside it. Takes two workers' },
   digger: { name: 'Vegetable harvester', group: 'Harvest', price: 26000, need: 1, job: 'dig', wide: 2, hold: 6000, model: 'digger', note: 'Potatoes, corn, carrots and pumpkins' },
   picker: { name: 'Fruit picker', group: 'Harvest', price: 22000, need: 1, job: 'pick', wide: 2, hold: 5000, model: 'picker', note: 'Strawberries, saskatoons and apples' },
   truckS: { name: 'Grain truck', group: 'Trucks', price: 16000, self: true, haul: 'grain', road: 3.9, pace: 1.5, hold: 1000, model: 'truckS', note: 'Takes grain from the combine to the bins, and from the bins to the elevators. Takes silage to the pit' },
