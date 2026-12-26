@@ -62,9 +62,9 @@ export const SELL_BACK = .6;
 
 // ---- buildings. w x h tiles before turning. The front is the +z side.
 export const ITEMS = {
-  house:   { name: 'Farmhouse', cat: 'Farm', w: 3, h: 3, cost: 24000, beds: 2, note: 'Room for 2 farmers' },
-  bunk:    { name: 'Bunkhouse', cat: 'Farm', w: 3, h: 2, cost: 16000, beds: 3, note: 'Room for 3 farmers' },
-  shop:    { name: 'Farm shop', cat: 'Farm', w: 3, h: 3, cost: 28000, limit: 1, park: 2, roof: true, note: 'Parks 2 inside. Farmers work 10% faster' },
+  house:   { name: 'Farmhouse', cat: 'Farm', w: 3, h: 3, cost: 24000, beds: 2, note: 'Room for 2 workers' },
+  bunk:    { name: 'Bunkhouse', cat: 'Farm', w: 3, h: 2, cost: 16000, beds: 3, note: 'Room for 3 workers' },
+  shop:    { name: 'Farm shop', cat: 'Farm', w: 3, h: 3, cost: 28000, limit: 1, park: 2, roof: true, note: 'Parks 2 inside. Workers work 10% faster' },
   shed:    { name: 'Machine shed', cat: 'Parking', w: 4, h: 3, cost: 15000, park: 4, roof: true, note: 'Parks 4 inside, out of the weather' },
   quonset: { name: 'Quonset', cat: 'Parking', w: 3, h: 4, cost: 19000, park: 5, roof: true, note: 'Parks 5 inside, out of the weather' },
   pad:     { name: 'Parking spots', cat: 'Parking', w: 3, h: 2, cost: 2200, park: 3, note: 'Parks 3 outside, where machines wear faster' },
@@ -92,6 +92,7 @@ export const ELEVATORS = [
 export const MARKET = { name: 'Town market', x: 52.4, z: 24.5, dock: [49, 24] };
 export const DEALER = { name: 'Dealer', x: 31.6, z: 24, dock: [35, 24] };
 export const LOAN_MAX = 120000, LOAN_RATE = .0016;      // per day
-export const NAMES = ['Marv', 'Dot', 'Lorne', 'Ruth', 'Gord', 'Elsie', 'Wes', 'June', 'Orest', 'Nadia', 'Clint', 'Bev', 'Harvey', 'Priya', 'Duane', 'Ana', 'Murray', 'Colleen', 'Emil', 'Tess'];
+export const NAMES = 'Aaron Abby Ali Amara Andre Anika Asha Ben Bev Blake Bonnie Brett Carla Carmen Cass Chloe Clint Cody Colleen Curtis Dale Dana Darcy Dev Diego Dot Duane Elena Elsie Emil Erik Farah Fern Gail Gord Grace Hank Harvey Hassan Hazel Ian Ines Iris Ivan Jade Jared Jo Joel June Kai Kara Kenji Kim Kofi Kyle Lena Leo Liam Lorne Lucia Mae Marcel Marv Mateo Maya Mei Milo Mona Murray Nadia Neil Nina Noah Omar Orest Owen Paula Pearl Pete Priya Quinn Rae Ravi Reid Rosa Ruth Sam Sana Sasha Shane Sienna Sven Tara Tess Theo Tomas Travis Uma Vera Vince Walt Wanda Wes Will Yara Zoe'.split(' ');
+export const LAST = 'Adeyemi Andersen Arsenault Bains Baker Beaudry Bergen Blackwood Boyko Campbell Cardinal Chen Clarke Cruz Dhaliwal Doyle Dubois Erickson Evans Fedoruk Fehr Flores Fraser Friesen Garcia Gill Grant Hansen Harris Hughes Ibrahim Jensen Johal Kaur Kim Klassen Kowalchuk Kuzyk Laframboise Larsen Lavoie Lee MacLeod Makarenko Martens McKay Melnyk Mensah Morin Nakamura Neufeld Nguyen Novak Okafor Olsen Park Patel Penner Petrov Quist Rao Redcrow Reimer Rempel Reyes Romaniuk Santos Schmidt Sharma Singh Sinclair Stewart Suzuki Thiessen Tkachuk Tran Unger Vogel Walker Wiebe Wong Wozniak Yaremko Young Zacharias'.split(' ');
 export const money = v => (v < 0 ? '-$' : '$') + Math.abs(Math.round(v)).toLocaleString('en-CA');
 export const num = v => Math.round(v).toLocaleString('en-CA');
