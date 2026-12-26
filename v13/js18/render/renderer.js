@@ -5,7 +5,7 @@ import { view } from '../view.js';
 import { Paver } from './pave.js';
 import { SPRAY } from '../sim/deice.js';
 import { graphOf, standEntry } from '../sim/graph.js';
-import { isEven, tailTiles, rwPoint, rwOrg, rwAlong, rwLat, AXIS, isDiag, centreOf, frameOf } from '../sim/geom.js';
+import { isEven, tailTiles, rwPoint, rwOrg, rwAlong, rwLat, AXIS, isDiag, centreOf, frameOf, quartersD } from '../sim/geom.js';
 
 const STR = 44, GSTR = 32, D3 = 0.61237, TAU = Math.PI * 2;
 const LANDS = { wcan: [1, 1, 1, 0], ccan: [.90, 1.05, .88, 0], ecan: [.84, .97, .92, 0], usnw: [.74, .96, .82, 0], ussw: [1.50, 1.14, .78, .82], ussc: [1.16, 1.04, .80, .25], usmw: [.94, 1.08, .84, 0], usse: [.86, 1.07, .80, 0], usne: [.88, 1.02, .90, 0] };
@@ -165,10 +165,20 @@ export class Renderer {
     const S = DIR.map(([dx, dy], k) => at(x + dx, y + dy, k)), C = [[1, 1], [-1, 1], [-1, -1], [1, -1]], out = []; let any = false;
     for (let o = 0; o < 8; o++) { const k = (o + 1 >> 1) & 3, c = o >> 1; let v = S[k]; if (v === null) v = S[k === c ? (c + 1) & 3 : c]; if (v === null) v = at(x + C[c][0], y + C[c][1], -1) || ''; if (v) any = true; out.push(v); } return any ? out : null;
   }
+  // Stands at an angle that share their corners with a straight one. They get no slab and no lines round them: the concrete runs on from the
+  // neighbours', into every bit of grass that is shut in between them, and only the way in is painted on it.
+  opens(st) {
+    const O = this.open = new Set(); for (const id in st.objects) {
+      const o = st.objects[id]; if (!isDiag(o) || !o.size || o.size === 'S' || o.kind === 'ga') continue; const Q = quartersD(o).filter(([x, y]) => x > 0 && y > 0 && x < N - 1 && y < N - 1), own = (x, y) => st.objects[st.occ[y * N + x]]; if (!Q.some(([x, y]) => { const p = own(x, y); return p && p.size && !isDiag(p); })) continue; O.add(o.id);
+      const soft = (x, y) => { const g = st.ground[y * N + x]; return (g === G.GRASS || g === G.FIELD) && !st.occ[y * N + x]; }, put = (x, y) => { const t = y * N + x; if (soft(x, y) ? !st.scen[t] : st.occ[t] === o.id) this.nook[t] = 1; }; for (const [x, y] of Q) put(x, y);
+      const shut = (x, y) => DIR.every(([dx, dy]) => { for (let k = 1; k < 5; k++) { const i = x + dx * k, j = y + dy * k; if (i < 0 || j < 0 || i >= N || j >= N) return false; if (!soft(i, j)) return true; } return false; });
+      const x0 = Math.min(...Q.map(q => q[0])), x1 = Math.max(...Q.map(q => q[0])), y0 = Math.min(...Q.map(q => q[1])), y1 = Math.max(...Q.map(q => q[1])); for (let y = Math.max(1, y0 - 1); y <= Math.min(N - 2, y1 + 1); y++) for (let x = Math.max(1, x0 - 1); x <= Math.min(N - 2, x1 + 1); x++) if (soft(x, y) && shut(x, y)) put(x, y);
+    }
+  }
   isRwy(st, x, y) { const o = st.objects[st.occ[y * N + x]]; return !!o && o.type === 'runway'; }
   rebuild(st, game) { const w = this.paver.wipes; this.lay(st, game); if (this.paver.full || this.paver.wipes !== w) { if (this.paver.full) this.paver.reset(); this.paver.full = false; this.lay(st, game); this.paver.full = false; } }   // the paint box ran out half way: once more from the start
   lay(st, game) {
-    const gr = graphOf(game), pr = this.paver.roads(st, gr); this.nooks(st, gr); const turned = t => { const o = st.objects[st.occ[t]]; return !!o && isDiag(o); };
+    const gr = graphOf(game), pr = this.paver.roads(st, gr); this.nooks(st, gr); this.opens(st); const turned = t => { const o = st.objects[st.occ[t]]; return !!o && isDiag(o); };
     const g = this.ground, S = this.stat, sh = this.gshadow, L = this.glowS; g.reset(); S.reset(); sh.reset(); L.reset(); this.poolS.reset(); this.ao.a = []; this.ao.dirty = true;
     const H = (x, y) => st.height[y * (N + 1) + x], own = (x, y) => { const px = Math.floor((x - BORDER) / PARCEL), py = Math.floor((y - BORDER) / PARCEL); return px >= 0 && py >= 0 && px < 5 && py < 5 && st.owned[py * 5 + px]; };
     const road = (x, y) => { if (x < 0 || y < 0 || x >= N || y >= N) return false; const t = st.ground[y * N + x]; return t === G.ROAD || t === G.HIGHWAY; };
@@ -192,7 +202,7 @@ export class Renderer {
       }
       const s = st.scen[i]; if (s) { const zz = (a + b + c + d) / 4 * STEP, pl = s <= 12 || s >= 43; this.put(S, 's_' + s, x, y, zz, null, null, pl ? 3 : 4, 0); if (zz === 0) this.put(sh, 's_' + s + '~s', x, y, 0); }
     }
-    for (const id in st.objects) if (isDiag(st.objects[id])) this.turnedGround(st.objects[id], g, true);
+    for (const id in st.objects) if (isDiag(st.objects[id]) && !this.open.has(+id)) this.turnedGround(st.objects[id], g, true);
     for (const [n, x, y] of pr.tiles) this.put(g, n, x, y, 0, null, null, 1, 0);
     for (const [n, x, y, un, m] of over) this.put(g, n, x, y, 0, null, null, m, un);
     this.rwL = []; for (const id in st.objects) if (st.objects[id].type === 'runway' && this.rwL.length < 12) this.rwL.push(+id);
@@ -235,7 +245,7 @@ export class Renderer {
   }
   // the ground under something turned 45 degrees: a stand's own paint, or paving that reaches out to the road in front of a terminal
   turnedGround(o, g, under) {
-    const I = ITEMS[o.type], stand = I.cat === 'stands'; if (stand && !under) { const F = frameOf(o); this.put(g, 'g_' + (o.type === 'ramp_l' ? 'ramp_m' : o.type) + '_r' + o.rot, F.cx - F.ux * F.n / 2, F.cy - F.uy * F.n / 2, 0, null, null, 1, 0); return; }
+    const I = ITEMS[o.type], stand = I.cat === 'stands'; if (stand && !under) { const F = frameOf(o); this.put(g, this.open && this.open.has(o.id) ? 'g_open_' + (o.size === 'L' ? 'l' : 'm') + '_r' + o.rot : 'g_' + (o.type === 'ramp_l' ? 'ramp_m' : o.type) + '_r' + o.rot, F.cx - F.ux * F.n / 2, F.cy - F.uy * F.n / 2, 0, null, null, 1, 0); return; }
     const k = (o.rot + (stand ? 2 : 0)) & 3, e = I.terminal || stand ? 1 : 0; // one step further out: the pavement before the doors, or the concrete behind the tails
     for (let a = o.da - (k === 2 ? e : 0); a < o.da + o.dA + (k === 0 ? e : 0); a++) for (let b = o.db - (k === 3 ? e : 0); b < o.db + o.dB + (k === 1 ? e : 0); b++) this.put(g, 'g_turn_' + hash(a, b) % 3, (a - b - .5) / 2, (a + b + .5) / 2, 0, null, null, 1, 0);
   }
@@ -456,7 +466,7 @@ export class Renderer {
     }
     if (O.way) { const P = O.way.p; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy) || 1, nx = -dy / n * .075, ny = dx / n * .075, c = i <= O.way.free ? [.45, 1, .55, .9] : [1, .72, .2, .85]; if (i > O.way.free && i % 2) continue; for (const [x, y] of [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] + nx, a[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]]) this.pv(o, x, y, 0, c); } }
     if (O.block && O.block.visible && !O.block.gone && O.block.z < 1) { const B = O.block, R = AIRCRAFT[B.type].len / 36 + .25, k = 30; for (let i = 0; i < k; i++) { const a = i / k * TAU, b = (i + 1) / k * TAU, p = (q, r) => [B.x + Math.cos(q) * r, B.y + Math.sin(q) * r], c = [1, .28, .2, .9]; for (const z of [p(a, R), p(b, R), p(b, R + .11), p(a, R), p(b, R + .11), p(a, R + .11)]) this.pv(o, z[0], z[1], 0, c); } }
-    for (const q of O.shapes || []) { const p = q.p, c = q.ok ? [.35, 1, .5, .42] : [1, .22, .16, .5]; for (const k of [0, 1, 2, 0, 2, 3]) this.pv(o, p[k][0], p[k][1], 0, c); }
+    for (const q of O.shapes || []) { const p = q.p, c = q.c ? q.c : q.ok ? [.35, 1, .5, .42] : [1, .22, .16, .5]; for (const k of [0, 1, 2, 0, 2, 3]) this.pv(o, p[k][0], p[k][1], 0, c); }
     for (const l of O.lines) { const dx = l[2] - l[0], dy = l[3] - l[1], n = Math.hypot(dx, dy) || 1, nx = -dy / n * .07, ny = dx / n * .07, cc = l[4]; this.pv(o, l[0] + nx, l[1] + ny, 0, cc); this.pv(o, l[2] + nx, l[3] + ny, 0, cc); this.pv(o, l[2] - nx, l[3] - ny, 0, cc); this.pv(o, l[0] + nx, l[1] + ny, 0, cc); this.pv(o, l[2] - nx, l[3] - ny, 0, cc); this.pv(o, l[0] - nx, l[1] - ny, 0, cc); }
     if (O.sel) { const { x, y, r } = O.sel, k = 28, w = .09, ph = this.time * .6; for (let i = 0; i < k; i += 2) { const a = i / k * TAU + ph, b = (i + 1) / k * TAU + ph, p = (q, e) => [x + Math.cos(q) * (r + e), y + Math.sin(q) * (r + e)], A = p(a, 0), B = p(b, 0), C = p(b, w), D = p(a, w), cc = [1, .95, .5, .95]; for (const z of [A, B, C, A, C, D]) this.pv(o, z[0], z[1], 0, cc); } }
     if (O.grid && this.gridRev !== st.mapRev) { const g = this.gridB; g.n = 0; g.dirty = true; this.gridRev = st.mapRev; const cc = [1, 1, 1, .13]; for (let py = 0; py < 5; py++) for (let px = 0; px < 5; px++) if (own(px, py)) { const x = BORDER + px * PARCEL, y = BORDER + py * PARCEL; for (let k = 0; k <= PARCEL; k++) { this.pv(g, x + k, y, 0, cc); this.pv(g, x + k, y + PARCEL, 0, cc); this.pv(g, x, y + k, 0, cc); this.pv(g, x + PARCEL, y + k, 0, cc); } } }

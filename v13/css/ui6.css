@@ -357,3 +357,9 @@
 .why { display: grid; gap: 6px; background: var(--sheet); padding: 8px 10px; border: 1px solid #c9c5b8; border-radius: 4px; } .why small { display: block; margin-top: 1px; } .moodl { display: flex; gap: 10px; } .moodl .num { color: #2c6b34; } .moodl .num.neg { color: #994009; }
 .goals li:not(.done) { cursor: pointer; } .goals li:not(.done) .num { color: #1f4e8c; } .callout { flex-wrap: wrap; } .abtn { position: relative; }
 .ui button, .ui input, .ui select, .ui a { pointer-events: auto; } /* whatever holds it, a button can be pressed */
+/* an aircraft's card: a strip first, all of it on request */
+.glance { display: flex; align-items: center; gap: 8px; } .gtext { flex: 1; min-width: 0; } .gtext b { display: block; font: 400 20px/1.15 var(--pix); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .gtext small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--mut); font-size: 13px; line-height: 1.25; } .gtext small.warn { color: #8a3a08; }
+.glance .btn { flex: none; } .foldb { padding: 0; width: 44px; } .foldb .ic { transform: rotate(-90deg); } .folded .foldb .ic { transform: rotate(90deg); } [data-layout=desk] .foldb { display: none; }
+.btn.primary.on { background: linear-gradient(#2f7a45, #1d5630); }
+.ui:not([data-layout=desk]) .win.folded .wbody { overflow: hidden; padding-top: 8px; padding-bottom: calc(8px + var(--sb)); } .ui:not([data-layout=desk]) .win.folded .wbody > :not(.glance) { display: none; }
+[data-layout=land] .win-inspect.folded:not(.modalwin) { top: auto; border-radius: 8px 0 0 0; } [data-layout=land] .win-inspect.folded .wbar { border-radius: 8px 0 0 0; }

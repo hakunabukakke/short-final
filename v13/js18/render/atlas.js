@@ -4,7 +4,7 @@ export class Atlas {
   constructor() { this.sprites = {}; this.meta = {}; this.pages = []; this.images = []; this.palettes = []; this.blobs = []; }
 
   async load(base, onProgress) {
-    const js = await (await fetch(base + 'sprites7.json')).json();
+    const js = await (await fetch(base + 'sprites8.json')).json();
     if (js.pages.length > 4) { js.pages.splice(4, 0, ['', 0, 0, 0, 3]); for (const k in js.sprites) if (js.sprites[k][0] > 3) js.sprites[k][0]++; } // number four is the paver's own page, made in the browser
     this.palettes = js.palettes; this.meta = js.meta; this.pages = js.pages;
     for (const k in js.sprites) {
