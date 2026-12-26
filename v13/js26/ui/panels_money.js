@@ -41,10 +41,11 @@ function summary(ui) {
       paint(tb, rows); const P = (s.today.pen || []).slice().reverse(); show(ph, P.length); show(pl, P.length); keyed(pl, P, p => p.t + p.why + p.v, p => h('li', {}, h('span', { class: 'num', text: clock(p.t) }), h('span', { class: 'grow', text: p.why }), h('span', { class: 'num', text: moneyS(p.v) })), () => {});
       const F = s.today.flow || {}, Y = (s.yesterday || {}).flow || {}, line = (k, n, f) => ({ k, n, a: Math.round(f(F, a)), b: Math.round(f(Y, b)) }), C = [line('ops', 'Running the airport', (f, t) => t.income - t.expense), line('grants', 'Grants', (f, t) => t.grants), line('fuel', 'Fuel put in the tanks, less fuel used', f => (f.stock || 0) + (f.used || 0)), line('build', 'Building', f => f.build || 0), line('refund', 'Taken down and sold', f => f.refund || 0), line('land', 'Land', f => f.land || 0), line('fleet', 'Aircraft and airline', f => f.fleet || 0), line('loan', 'Loans', f => f.loan || 0)].filter(r => r.a || r.b || r.k === 'ops');
       C.push({ k: 'all', n: 'Change in cash', sum: 1, a: C.reduce((v, r) => v + r.a, 0), b: C.reduce((v, r) => v + r.b, 0) }); paint(cb, C);
-      const T = s.total || {}; set(foot, `Since opening: ${plural(T.pax || 0, 'passenger')}, ${plural(T.flights || 0, 'flight')}.`);
+      const T = s.total || {}; set(foot, `Since opening: ${plural(T.pax || 0, 'passenger')}, ${plural(T.flights || 0, 'flight')}.` + staffNote(ui));
     };
   };
 }
+function staffNote(ui) { let c = null; try { c = ui.game.dailyCosts(); } catch (_) { /* older sim */ } return c ? ` Staff cost ${money(c.staff)} a day` + (c.crowd > 500 ? `, ${money(c.crowd)} of it because the terminal is so busy.` : '.') : ''; }
 function fuelDesk(ui) {
   return body => {
     const pr = h('div', { class: 'big' }), sub = h('small'), tank = bar('tank'), tk = h('span', { class: 'num' });

@@ -27,7 +27,9 @@ export function addRating(g, d) { g.x.bump = clamp(g.x.bump + d, -14, 8); }
 export function upkeepPerDay(g) {
   const st = g.state; let u = 0; for (const id in st.objects) { const o = st.objects[id]; u += o.type === 'runway' ? ITEMS.runway.upkeep * Math.round(o.len) + (o.lights ? 60 : 0) + (o.ils ? 220 : 0) : ITEMS[o.type].upkeep; } return u + g._lineUpkeep;
 }
-export function staffPerDay(g) { const st = g.state; let c = 0; for (const k in st.upgrades) c += st.upgrades[k]; return 700 + c * 350 + (st.upgrades.crew || 0) * 900 + g._stands.length * 90 + g._paxDay * 1.1; }
+// A busy terminal needs far more people than a quiet one: security, cleaning, information, a control room. Nothing extra up to 2,500 passengers a day.
+export function crowdStaff(g) { const b = clamp(g._paxDay - 2500, 0, 25000); return b * 14 + b * b * .0009; }
+export function staffPerDay(g) { const st = g.state; let c = 0; for (const k in st.upgrades) c += st.upgrades[k]; return 700 + c * 350 + (st.upgrades.crew || 0) * 900 + g._stands.length * 90 + g._paxDay * 1.1 + crowdStaff(g); }
 
 export function hourTick(g) {
   const st = g.state, x = g.x; spend(g, 'upkeep', upkeepPerDay(g) / 24); spend(g, 'staff', staffPerDay(g) / 24); if (st.loan > 0) spend(g, 'interest', st.loan * INTEREST / 24);

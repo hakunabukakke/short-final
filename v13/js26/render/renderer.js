@@ -5,7 +5,7 @@ import { view } from '../view.js';
 import { Paver } from './pave.js';
 import { SPRAY } from '../sim/deice.js';
 import { graphOf, standEntry } from '../sim/graph.js';
-import { isEven, tailTiles, rwPoint, rwOrg, rwAlong, rwLat, AXIS, isDiag, centreOf, frameOf, quartersD, face8 } from '../sim/geom.js';
+import { isEven, tailTiles, rwPoint, rwOrg, rwAlong, rwLat, AXIS, isDiag, centreOf, frameOf, quartersD, face8, D8 } from '../sim/geom.js';
 
 const STR = 44, GSTR = 32, D3 = 0.61237, TAU = Math.PI * 2;
 const LANDS = { wcan: [1, 1, 1, 0], ccan: [.90, 1.05, .88, 0], ecan: [.84, .97, .92, 0], usnw: [.74, .96, .82, 0], ussw: [1.50, 1.14, .78, .82], ussc: [1.16, 1.04, .80, .25], usmw: [.94, 1.08, .84, 0], usse: [.86, 1.07, .80, 0], usne: [.88, 1.02, .90, 0] };
@@ -185,7 +185,7 @@ export class Renderer {
   isRwy(st, x, y) { const o = st.objects[st.occ[y * N + x]]; return !!o && o.type === 'runway'; }
   rebuild(st, game) { const w = this.paver.wipes; this.lay(st, game); if (this.paver.full || this.paver.wipes !== w) { if (this.paver.full) this.paver.reset(); this.paver.full = false; this.lay(st, game); this.paver.full = false; } }   // the paint box ran out half way: once more from the start
   lay(st, game) {
-    const gr = graphOf(game), pr = this.paver.roads(st, gr); this.nooks(st, gr); this.opens(st, gr); const turned = t => { const o = st.objects[st.occ[t]]; return !!o && isDiag(o); };
+    const gr = this.gr = graphOf(game), pr = this.paver.roads(st, gr); this.nooks(st, gr); this.opens(st, gr); const turned = t => { const o = st.objects[st.occ[t]]; return !!o && isDiag(o); };
     const g = this.ground, S = this.stat, sh = this.gshadow, L = this.glowS; g.reset(); S.reset(); sh.reset(); L.reset(); this.poolS.reset(); this.ao.a = []; this.ao.dirty = true;
     const H = (x, y) => st.height[y * (N + 1) + x], own = (x, y) => { const px = Math.floor((x - BORDER) / PARCEL), py = Math.floor((y - BORDER) / PARCEL); return px >= 0 && py >= 0 && px < 5 && py < 5 && st.owned[py * 5 + px]; };
     const road = (x, y) => { if (x < 0 || y < 0 || x >= N || y >= N) return false; const t = st.ground[y * N + x]; return t === G.ROAD || t === G.HIGHWAY; };
@@ -253,8 +253,10 @@ export class Renderer {
   // the ground under something turned 45 degrees: a stand's own paint, or paving that reaches out to the road in front of a terminal
   turnedGround(o, g, under) {
     const I = ITEMS[o.type], stand = I.cat === 'stands'; if (stand && !under) { const F = frameOf(o); this.put(g, this.open && this.open.has(o.id) ? 'g_open_' + (o.size === 'L' ? 'l' : 'm') + '_r' + o.rot : 'g_' + (o.type === 'ramp_l' ? 'ramp_m' : o.type) + '_r' + o.rot, F.cx - F.ux * F.n / 2, F.cy - F.uy * F.n / 2, 0, null, null, 1, 0); return; }
-    const k = (o.rot + (stand ? 2 : 0)) & 3, e = I.terminal || stand ? 1 : 0; // one step further out: the pavement before the doors, or the concrete behind the tails
-    for (let a = o.da - (k === 2 ? e : 0); a < o.da + o.dA + (k === 0 ? e : 0); a++) for (let b = o.db - (k === 3 ? e : 0); b < o.db + o.dB + (k === 1 ? e : 0); b++) this.put(g, 'g_turn_' + hash(a, b) % 3, (a - b - .5) / 2, (a + b + .5) / 2, 0, null, null, 1, 0);
+    // the concrete behind the tails is there where a taxiway runs along them, each half by itself; a single way in stands on its own
+    const k = (o.rot + (stand ? 2 : 0)) & 3, en = stand ? standEntry(o) : -1, L = en >= 0 && this.gr && this.gr.links[en] || 0, f8 = face8(o.rot), side = stand ? [2, 6].filter(d => L >> ((f8 + d) & 7) & 1).map(d => { const D = D8[(f8 + d) & 7]; return Math.sign(k & 1 ? D[0] + D[1] : D[1] - D[0]); }) : [-1, 1], m0 = k & 1 ? o.da + o.dA / 2 : o.db + o.dB / 2;
+    const e = I.terminal || side.length ? 1 : 0; // one step further out: the pavement before the doors, or the concrete behind the tails
+    for (let a = o.da - (k === 2 ? e : 0); a < o.da + o.dA + (k === 0 ? e : 0); a++) for (let b = o.db - (k === 3 ? e : 0); b < o.db + o.dB + (k === 1 ? e : 0); b++) if (!stand || a >= o.da && a < o.da + o.dA && b >= o.db && b < o.db + o.dB || side.includes((k & 1 ? a : b) < m0 ? -1 : 1)) this.put(g, 'g_turn_' + hash(a, b) % 3, (a - b - .5) / 2, (a + b + .5) / 2, 0, null, null, 1, 0);
   }
   rwMode(o) { const i = this.rwL ? this.rwL.indexOf(o.id) : -1; return i < 0 ? 1 : 8 + i; }
   // the stretches of a runway that lie under a longer one: [from, to] along it

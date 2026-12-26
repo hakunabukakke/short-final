@@ -116,8 +116,8 @@ export const ITEMS = {
   parking:  { name: 'Parking lot',         cat: 'landside', tool: 'place', w: 3, h: 2, rots: 2, cost: 90000,   upkeep: 80,   lvl: 1, spaces: 90, desc: 'Earns parking fees from passengers. Room for 90 cars. Must touch a road.' },
   parkade:  { name: 'Parkade',             cat: 'landside', tool: 'place', w: 3, h: 3, rots: 1, cost: 1100000, upkeep: 500,  lvl: 2, spaces: 600, desc: 'Earns parking fees from passengers. Room for 600 cars. Must touch a road.' },
   fbo:      { name: 'Private terminal',    cat: 'landside', tool: 'place', w: 2, h: 2, rots: 4, cost: 190000,  upkeep: 260,  lvl: 1, desc: 'A lounge, a crew car and good coffee. Stands within 8 tiles become a private ramp that charges far more than a plain one.' },
-  hotel:    { name: 'Airport hotel',       cat: 'landside', tool: 'place', w: 2, h: 2, rots: 1, cost: 1800000, upkeep: 900,  lvl: 3, desc: 'Earns room revenue from passenger traffic. Must touch a road.' },
-  station:  { name: 'Rail station',        cat: 'landside', tool: 'place', w: 3, h: 2, rots: 2, cost: 3200000, upkeep: 1100, lvl: 3, spaces: 900, desc: 'Underground line to the city. Counts as 900 parking spaces.' },
+  hotel:    { name: 'Airport hotel',       cat: 'landside', tool: 'place', w: 2, h: 2, rots: 1, cost: 1800000, upkeep: 900,  lvl: 3, desc: 'Earns room revenue from up to 2,000 passengers a day. Must touch a road.' },
+  station:  { name: 'Rail station',        cat: 'landside', tool: 'place', w: 3, h: 2, rots: 2, cost: 3200000, upkeep: 1100, lvl: 3, spaces: 1500, desc: 'Underground line to the city. Counts as 1,500 parking spaces.' },
   tarmac:   { name: 'Asphalt apron',       cat: 'airfield', tool: 'rect',   cost: 1600,    upkeep: 1,    lvl: 1, desc: 'An apron in dark asphalt. Works like concrete, and can go over it.' },
   trees:    { name: 'Trees',               cat: 'decor', tool: 'rect',  cost: 300,     upkeep: 0,  lvl: 1, desc: 'Soften the noise for the neighbours. Adds a little rating.' },
   park:     { name: 'Garden',              cat: 'decor', tool: 'place', w: 1, h: 1, rots: 1, cost: 12000,  upkeep: 10, lvl: 1, green: true, desc: 'A small green space with a fountain.' },
@@ -157,7 +157,7 @@ export const UPGRADES = {
   baggage:  { name: 'Baggage system',     lvl: 2, max: 3, cost: [260000, 900000, 3000000],          desc: 'Each level loads and unloads 12% faster.' },
   security: { name: 'Security lanes',     lvl: 1, max: 3, cost: [150000, 700000, 2200000],          desc: 'Each level adds 20% terminal capacity.' },
   crew:     { name: 'Ground crews',       lvl: 1, max: 4, cost: [100000, 350000, 1100000, 3000000], desc: 'Each level adds trucks and tugs, so more turnarounds run at once.' },
-  lounge:   { name: 'Business lounge',    lvl: 3, max: 2, cost: [1200000, 3500000],                 desc: 'Raises airport rating and premium fares.' },
+  lounge:   { name: 'Business lounge',    lvl: 3, max: 2, cost: [1200000, 3500000],                 desc: 'Raises the airport rating, and every passenger spends more.' },
 };
 
 // Fictional airlines that offer contracts. c1 = main tail/body colour, c2 = accent. style is used by copy only.
@@ -183,9 +183,9 @@ export const SPECIALS = {
   b377:  { price: 6e6,   fare: 1.7, need: { visits: 2, spotted: 11, pax: 15000 },                   blurb: 'Two decks, four big radials and a lounge downstairs.' },
   l1049: { price: 6.5e6, fare: 1.7, need: { visits: 2, own: 30, rating: 56 },                       blurb: 'Three fins, one dolphin back, no straight lines.' },
   comet: { price: 9e6,   fare: 2.0, need: { visits: 2, pax: 20000, runway: 36 },                   blurb: 'The first jet anybody could buy a ticket for.' },
-  sgt:   { price: 11e6,  fare: 2.2, need: { visits: 1, cargo: 3000, level: 3 },                     blurb: 'A Stratocruiser that swallowed a hangar.' },
+  sgt:   { price: 11e6,  fare: 1.3, need: { visits: 1, cargo: 3000, level: 3 },                     blurb: 'A Stratocruiser that swallowed a hangar.' },
   conc:  { price: 42e6,  fare: 3.6, need: { visits: 2, level: 4, rating: 60, runway: 54 },          blurb: 'London before you left, if you squint at the time zones.' },
-  a225:  { price: 60e6,  fare: 3.0, need: { visits: 1, level: 5, cargo: 20000, runway: 64 },        blurb: 'Six engines and thirty-two wheels. There was only ever one.' },
+  a225:  { price: 60e6,  fare: 1.1, need: { visits: 1, level: 5, cargo: 20000, runway: 64 },        blurb: 'Six engines and thirty-two wheels. There was only ever one.' },
 };
 export const SEASONS = [ // six game days each
   { key: 'spring', name: 'Spring' }, { key: 'summer', name: 'Summer' }, { key: 'autumn', name: 'Autumn' }, { key: 'winter', name: 'Winter' },

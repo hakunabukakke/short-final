@@ -12,8 +12,10 @@ export const FOUND_COST = 400000;
 export const awayMin = km => Math.round(40 + km * .095);        // out, turn at the other end and back, compressed
 const premium = type => SPECIALS[type] ? SPECIALS[type].fare : 1;               // people pay extra for a proper aeroplane
 export const priceOf = type => SPECIALS[type] ? SPECIALS[type].price : AIRCRAFT[type].price;
-export const ticket = (km, type) => premium(type) * (95 + km * .155) * (AIRCRAFT[type].pax < 12 ? 2.4 : 1);
-const freightRate = km => 210 + km * .16;                        // dollars a tonne
+const small = type => { const T = AIRCRAFT[type]; return !T.freighter && T.pax < 12 || !!CHARTER[type]; }, CHARTER = { fa50: 3.4, f900: 4.2, fa7x: 5.2, glf6: 6.2 }; // the big business jets are hired whole, by the hour: a seat costs what the aircraft does
+export const ticket = (km, type) => premium(type) * (95 + km * .155) * (CHARTER[type] || (small(type) ? 2.4 : 1));
+const freightRate = km => 1350 + km * .62;                        // dollars a tonne
+const freightLoad = fare => clamp(1.12 - .42 * fare, .12, .9);     // shippers count every dollar: how full it flies
 const planeOf = (g, id) => g.state.own && g.state.own.planes.find(p => p.id === id);
 const tripsPerDay = (type, km) => { const c = awayMin(km) + AIRCRAFT[type].turn * 1.15 + 46; return Math.min(1440 / c, Math.max(1, 990 / c)); };
 
@@ -21,14 +23,14 @@ const SEASONAL = { spring: 1, summer: 1.14, autumn: .97, winter: 1.04 };
 function loadFactor(g, type, d, fare, skip) {
   const st = g.state, T = AIRCRAFT[type], pop = st.own ? st.own.pop : 50; let seats = T.pax * tripsPerDay(type, d.km);
   if (st.own) for (const p of st.own.planes) if (p.id !== skip && p.dest === d.id) seats += AIRCRAFT[p.type].pax * tripsPerDay(p.type, d.km);
-  const dem = d.demand * (.55 + pop / 110) * Math.pow(fare, -1.6) * (.75 + st.level * .1) * (SEASONAL[st.season && st.season.key] || 1) * (SPECIALS[type] ? 1.5 : 1); return Math.min(.97, 1.04 * (1 - Math.exp(-1.35 * dem / Math.max(1, seats))));
+  const dem = d.demand * (.55 + pop / 110) * Math.pow(fare, -1.6) * (.75 + st.level * .1) * (SEASONAL[st.season && st.season.key] || 1) * (SPECIALS[type] ? 1.5 : 1); return Math.min(.97, 1.04 * (1 - Math.exp(-1.35 * dem / Math.max(1, seats)))) * (fare > 1 ? Math.max(.1, 1 - .65 * (fare - 1)) : 1); // however many want to go, some of them will not pay over the odds
 }
-function costs(type, km) { const T = AIRCRAFT[type], burn = T.fuel * clamp(.55 + km / T.range * .9, .5, 1.4); return { burn, ops: (T.pax < 12 ? 420 : 1500 + T.pax * 14 + T.cargo * (T.freighter ? 60 : 12)) + awayMin(km) * (T.pax < 12 ? 3 : 6 + T.pax * .16 + (T.freighter ? 40 : 0)) + T.pax * km * .03 * (T.pax < 12 ? 2 : 1) }; }
+function costs(type, km) { const T = AIRCRAFT[type], sm = small(type), burn = T.fuel * clamp(.55 + km / T.range * .9, .5, 1.4); return { burn, ops: (sm ? 420 : 1500 + T.pax * 14 + T.cargo * (T.freighter ? 60 : 12)) + awayMin(km) * (sm ? 3 : 6 + T.pax * .16 + (T.freighter ? 40 : 0)) + T.pax * km * .03 * (sm ? 2 : 1) }; }
 export function routeEstimate(g, type, destId, fare = 1) {
   const T = AIRCRAFT[type], d = DESTS.find(d => d.id === destId), bad = r => ({ pax: 0, revenue: 0, fuel: 0, profit: 0, hours: 0, ok: false, reason: r }); if (!T || !priceOf(type)) return bad('That type is not for sale'); if (!d) return bad('Unknown destination');
-  fare = clamp(+fare || 1, .5, 2); const c = costs(type, d.km), lf = T.freighter ? .78 : loadFactor(g, type, d, fare, 0), pax = Math.round(T.pax * lf), revenue = Math.round(T.freighter ? T.cargo * lf * 2 * freightRate(d.km) * premium(type) * fare : pax * 2 * ticket(d.km, type) * fare), fuel = Math.round(c.burn * 2 * g.state.fuel.price), other = Math.round(c.ops);
+  fare = clamp(+fare || 1, .5, 2); const c = costs(type, d.km), lf = T.freighter ? freightLoad(fare) : loadFactor(g, type, d, fare, 0), pax = Math.round(T.pax * lf), revenue = Math.round(T.freighter ? T.cargo * lf * 2 * freightRate(d.km) * premium(type) * fare : pax * 2 * ticket(d.km, type) * fare), fuel = Math.round(c.burn * 2 * g.state.fuel.price), other = Math.round(c.ops);
   const far = d.km > T.range * .92, trips = tripsPerDay(type, d.km);
-  return { pax, revenue, fuel, other, profit: revenue - fuel - other, hours: +(awayMin(d.km) / 60).toFixed(1), trips: +trips.toFixed(1), perDay: Math.round((revenue - fuel - other) * trips), ok: !far, reason: far ? 'Out of range: ' + d.name + ' is ' + d.km + ' km away' : null };
+  return { pax, cargo: T.freighter ? Math.round(T.cargo * lf) : 0, revenue, fuel, other, profit: revenue - fuel - other, hours: +(awayMin(d.km) / 60).toFixed(1), trips: +trips.toFixed(1), perDay: Math.round((revenue - fuel - other) * trips), ok: !far, reason: far ? 'Out of range: ' + d.name + ' is ' + d.km + ' km away' : null };
 }
 export function foundAirline(g, o) {
   const st = g.state; o = o || {}; if (st.own) return { ok: false, reason: 'You already run an airline' }; if (st.level < 2) return { ok: false, reason: 'Reach level 2 to found an airline' }; if (st.cash < FOUND_COST) return { ok: false, reason: 'Founding costs ' + money(FOUND_COST), cost: FOUND_COST };
@@ -80,14 +82,14 @@ export function ownReadyToBoard(g, ac) {
   if (ac.ferry) { delete ac.ferry; ac.go = true; ac.to = p.last || p.dest || DESTS[0].id; ac.outPax = 0; ac.outCargo = 0; ac.outF = g.state.own.code + p.num; ac.std = st.time; ac.etd = Math.round(st.time); return true; } // out of the way of the crews, empty
   const v = ac.svc, T = AIRCRAFT[p.type]; if (v.deboard < 1 || v.unload < 1) return false; const d = p.dest && DESTS.find(d => d.id === p.dest);
   const dark = d && unlit(g, p.type) && darkAt(st.time + T.turn * .6 + 40 + awayMin(d.km)); if (!d || quiet(g) || dark || p.cond < 12) { if (v.clean >= 1 && v.fuel >= 1) { ac.phase = 'stored'; ac.hold = !d ? 'No route assigned' : p.cond < 12 ? 'Grounded for maintenance' : dark && !quiet(g) ? 'Waiting: it would be back after dark, and the runway has no lights' : 'Parked for the night'; p.status = 'stored'; ac.pax = 0; for (const j of ac.jobs || []) if (j.v) sendHome(g, j.v); ac.jobs = null; } return false; }
-  if (v.clean < 1) return false; const lf = clamp(loadFactor(g, p.type, d, p.fare, p.id) * rr(g, .9, 1.08), 0, 1); ac.go = true; if (privType(p.type) && coRamp(g, st.objects[ac.stand])) ac.lng = 1; else delete ac.lng; ac.to = d.id; ac.outPax = Math.round(T.pax * lf); ac.outCargo = +(T.cargo * rr(g, .25, .75)).toFixed(1); ac.outF = g.state.own.code + p.num; ac.std = Math.max(st.time + T.turn * .55, ac.parkT + T.turn); ac.etd = Math.round(ac.std); return true;
+  if (v.clean < 1) return false; const lf = clamp(loadFactor(g, p.type, d, p.fare, p.id) * rr(g, .9, 1.08), 0, 1); ac.go = true; if (privType(p.type) && coRamp(g, st.objects[ac.stand])) ac.lng = 1; else delete ac.lng; ac.to = d.id; ac.outPax = Math.round(T.pax * lf); ac.outCargo = +(T.cargo * (T.freighter ? Math.min(1, freightLoad(p.fare) * rr(g, .85, 1.15)) : rr(g, .25, .75))).toFixed(1); ac.outF = g.state.own.code + p.num; ac.std = Math.max(st.time + T.turn * .55, ac.parkT + T.turn); ac.etd = Math.round(ac.std); return true;
 }
 export function ownCargo(g, ac, k, cost) { const p = planeOf(g, ac.pid); if (p) p.profit -= cost; }
 export function ownAirborne(g, ac) {
-  const p = planeOf(g, ac.pid), st = g.state; if (!p || p.status === 'sold') return; const d = DESTS.find(d => d.id === ac.to); if (!d) return; const T = AIRCRAFT[p.type], c = costs(p.type, d.km); let rev = T.freighter ? Math.round(ac.outCargo * premium(p.type) * freightRate(d.km) * p.fare * 1.4) : Math.round(ac.outPax * ticket(d.km, p.type) * p.fare + ac.outCargo * 60);
+  const p = planeOf(g, ac.pid), st = g.state; if (!p || p.status === 'sold') return; const d = DESTS.find(d => d.id === ac.to); if (!d) return; const T = AIRCRAFT[p.type], c = costs(p.type, d.km); let rev = T.freighter ? Math.round(ac.outCargo * premium(p.type) * freightRate(d.km) * p.fare) : Math.round(ac.outPax * ticket(d.km, p.type) * p.fare + ac.outCargo * 60);
   if (ac.lng) { rev = Math.round(rev * LOUNGE); delete ac.lng; }
   earn(g, 'tickets', rev, ac.x, ac.y, 'Tickets'); const cost = Math.round(c.ops + c.burn * st.fuel.price); spend(g, 'airline', cost); p.profit += rev - cost; p.flown++; p.status = 'outbound'; p.last = d.id;
-  const mx = Math.round((priceOf(p.type) * .0002 + (T.pax < 12 ? 60 : 300)) * (homeOf(g, p) ? .7 : 1)); spend(g, 'airline', mx); p.profit -= mx; p.cond = Math.max(0, p.cond - rr(g, .9, 1.6) - awayMin(d.km) / 700);
+  const mx = Math.round((priceOf(p.type) * .0002 + (small(p.type) ? 60 : 300)) * (homeOf(g, p) ? .7 : 1)); spend(g, 'airline', mx); p.profit -= mx; p.cond = Math.max(0, p.cond - rr(g, .9, 1.6) - awayMin(d.km) / 700);
 }
 export function ownGone(g, ac, lost) {
   const p = planeOf(g, ac.pid), o = g.state.own; if (!p) return; if (p.status === 'sold') { o.planes.splice(o.planes.indexOf(p), 1); return; } p.acId = 0; const d = DESTS.find(d => d.id === (p.last || DESTS[0].id)); p.status = 'away'; p.back = g.state.time + (lost ? 240 : awayMin(d ? d.km : 300) - 18); p.lost = !!lost;
@@ -95,13 +97,14 @@ export function ownGone(g, ac, lost) {
 function resume(g, ac) { ac.phase = 'turnaround'; ac.go = false; ac.jobs = []; ac.hold = null; ac.isReady = false; ac.svc.board = 0; ac.svc.load = 0; ac.svc.deboard = ac.svc.unload = ac.svc.clean = 1; ac.arrLate = 0; ac.parkT = g.state.time - 5; ac.std = g.state.time + AIRCRAFT[ac.type].turn * .85; }
 export function ownTick(g, dm) { // every game minute
   const st = g.state, o = st.own; if (!o) return; const T0 = st.time; settleIn(g);
+  if (!g.x.fareTip) { g.x.fareTip = 1; const n = o.planes.filter(p => p.dest && p.fare > 1.4).length; if (n) g.log('warn', 'Travellers compare prices now. ' + (n === 1 ? 'One of your aircraft asks' : n + ' of your aircraft ask') + ' far above the going rate and will fly with empty seats.'); }
   for (const p of o.planes) {
     const T = AIRCRAFT[p.type];
     if ((p.status === 'away' || p.status === 'delivery') && T0 >= p.back - flyIn(g, p.type) - 2 && !p.acId) {
       if (unlit(g, p.type) && darkAt(Math.max(T0 + 40, p.back))) { p.back = nextLight(T0); continue; } // stays where it is until daylight
-      if (g.x.closed) { p.back = T0 + 60; continue; } const del = p.status === 'delivery', d = DESTS.find(d => d.id === (p.last || DESTS[0].id)), lf = del || p.lost ? 0 : clamp(loadFactor(g, p.type, d, p.fare, p.id) * rr(g, .9, 1.08), 0, 1), pax = Math.round(T.pax * lf), cg = del || p.lost ? 0 : +(T.cargo * rr(g, .25, .75)).toFixed(1), sta = Math.max(T0 + flyIn(g, p.type) - 13, p.back);
+      if (g.x.closed) { p.back = T0 + 60; continue; } const del = p.status === 'delivery', d = DESTS.find(d => d.id === (p.last || DESTS[0].id)), lf = del || p.lost ? 0 : clamp(loadFactor(g, p.type, d, p.fare, p.id) * rr(g, .9, 1.08), 0, 1), pax = Math.round(T.pax * lf), cg = del || p.lost ? 0 : +(T.cargo * (T.freighter ? Math.min(1, freightLoad(p.fare) * rr(g, .85, 1.15)) : rr(g, .25, .75))).toFixed(1), sta = Math.max(T0 + flyIn(g, p.type) - 13, p.back);
       const ac = newAircraft(g, { type: p.type, airline: 'OWN', kind: 'own', pid: p.id, c1: o.c1, c2: o.c2, reg: p.reg, flight: o.code + (p.num + 1), callsign: o.name.toUpperCase() + ' ' + (p.num + 1), from: d.id, to: p.dest || d.id, sta, std: sta + T.turn * 1.2, pax, cargo: cg, freight: !!T.freighter });
-      ac.rev = del || p.lost ? 0 : Math.round(T.freighter ? cg * premium(p.type) * freightRate(d.km) * p.fare * 1.4 : pax * ticket(d.km, p.type) * p.fare + cg * 60); ac.delivery = del; p.lost = false; p.acId = ac.id; p.status = 'inbound';
+      ac.rev = del || p.lost ? 0 : Math.round(T.freighter ? cg * premium(p.type) * freightRate(d.km) * p.fare : pax * ticket(d.km, p.type) * p.fare + cg * 60); ac.delivery = del; p.lost = false; p.acId = ac.id; p.status = 'inbound';
     }
     const ac = p.acId && g._ac.get(p.acId); if (!ac || ac.phase !== 'stored') continue;
     const here = st.objects[ac.stand], inH = !!here && here.kind === 'base', home = homeOf(g, p), ask = l => { if (T0 < (p.shT || 0)) return false; const r = tryShift(g, ac, l); if (!r) p.shT = T0 + (r === null ? 20 : 2); return !!r; }; if (!inH && ac.inH) delete ac.inH;
