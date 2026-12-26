@@ -1,9 +1,5 @@
 // Everything that is a number or a name. No DOM and no graphics here, so the simulation can run on its own.
-export const N = 85;                 // the map is N x N tiles, one tile is a quarter acre
-export const PITCH = 14;             // a road every 14 tiles, so a parcel is 13 x 13 inside its roads
-export const BLOCKS = 6;
-export const TOWN = [1, 4];          // block columns the town fills, in rows 0 and 1
-export const HOME = [2, 3];          // the home parcel, column and row
+export { N } from './map.js';           // tiles across; one tile is a quarter acre
 
 // ---- time: 12 months of 4 days, each day standing for about a week
 export const DAYS = 48, DAY_SEC = 32; // seconds of play per day at normal speed
@@ -115,10 +111,14 @@ export const WAGE = 75, HIRE = 1500;                  // dollars a day, and once
 export const TILL_COST = 1.6, SPRAY_COST = 4.5;        // fuel and product, per tile
 export const ROAD_COST = .22;                          // fuel per tile driven
 export const ELEVATORS = [
-  { id: 0, name: 'Northgate Grain', colour: '#8d2f24', x: 33.6, z: 6.8, dock: [35, 9], cap: 14000 },
-  { id: 1, name: 'Coulee Co-op', colour: '#2f6a58', x: 47.6, z: 6.8, dock: [49, 9], cap: 14000 },
+  { id: 0, name: 'Northgate Grain', town: 0, colour: '#8d2f24', x: 33.6, z: 6.8, dock: [35, 9], cap: 14000, pay: 1.05 },
+  { id: 1, name: 'Coulee Co-op', town: 1, colour: '#2f6a58', x: 117.6, z: 6.8, dock: [119, 9], cap: 11000, pay: .97 },
 ];
-export const MARKET = { name: 'Town market', x: 52.4, z: 24.5, dock: [49, 24] };
+// Where goods on pallets are sold. The town pays more, but the truck has to get through its streets and stop three times.
+export const MARKETS = {
+  market: { town: 0, name: 'Northgate', x: 52.4, z: 24.5, pay: 1.2, demand: 1, stops: [[56, 23], [49, 24], [42, 18]], says: '3 stops in busy streets' },
+  hamlet: { town: 1, name: 'Coulee Bend', x: 110.5, z: 17, pay: .95, demand: .4, stops: [[112, 18]], says: '1 stop, quiet roads' },
+};
 export const DEALER = { name: 'Dealer', x: 31.6, z: 24, dock: [35, 24] };
 export const LOAN_MAX = 120000, LOAN_RATE = .0016;      // per day
 export const NAMES = 'Aaron Abby Ali Amara Andre Anika Asha Ben Bev Blake Bonnie Brett Carla Carmen Cass Chloe Clint Cody Colleen Curtis Dale Dana Darcy Dev Diego Dot Duane Elena Elsie Emil Erik Farah Fern Gail Gord Grace Hank Harvey Hassan Hazel Ian Ines Iris Ivan Jade Jared Jo Joel June Kai Kara Kenji Kim Kofi Kyle Lena Leo Liam Lorne Lucia Mae Marcel Marv Mateo Maya Mei Milo Mona Murray Nadia Neil Nina Noah Omar Orest Owen Paula Pearl Pete Priya Quinn Rae Ravi Reid Rosa Ruth Sam Sana Sasha Shane Sienna Sven Tara Tess Theo Tomas Travis Uma Vera Vince Walt Wanda Wes Will Yara Zoe'.split(' ');

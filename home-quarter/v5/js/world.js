@@ -1,45 +1,34 @@
 // The one map: a town on the highway, a railway behind it with two elevators, and farmland on the section roads.
-import { N, PITCH, BLOCKS, TOWN, HOME, T, S, ITEMS, ELEVATORS, MARKET, DEALER } from './config.js';
+import { N, T, S, ITEMS } from './config.js';
 import { hash } from './util.js';
+import { roadAt, riverAt, blockOf, PARCELS, placeAt, onBridge, TRACK_Z } from './map.js';
+export { roadAt, riverAt, blockOf, PARCELS, placeAt, onBridge, TRACK_Z };
 
 export const at = (x, z) => z * N + x;
 export const inside = (x, z) => x >= 0 && z >= 0 && x < N && z < N;
-export const blockOf = (x, z) => { const i = Math.floor(x / PITCH), j = Math.floor(z / PITCH); return x % PITCH === 0 || z % PITCH === 0 || i >= BLOCKS || j >= BLOCKS || i < 0 || j < 0 ? -1 : j * BLOCKS + i; };
-export const isTown = (i, j) => j < 2 && i >= TOWN[0] && i <= TOWN[1];
-export const TRACK_Z = 4;
-export const CROSSINGS = [14, 70];
-// corner the slough sits in, per block that has one
-const SLOUGH = { 6: [0, 0, 5.2], 17: [1, 0, 5], 25: [0, 1, 5.6], 34: [1, 1, 4.6], 28: [1, 0, 4] };
-const BLUFF = { 11: [1, 1, 5], 18: [0, 0, 3.6], 32: [0, 1, 4.6], 23: [1, 1, 4], 13: [0, 1, 3.2] };
+// ponds and stands of trees: middle and size
+const PONDS = [[34, 34, 2.6], [8, 72, 3.2], [118, 52, 2.4], [30, 90, 2.8], [66, 112, 3], [134, 82, 3], [6, 128, 2.4], [122, 64, 2.2], [90, 134, 3.2], [132, 30, 2]];
+const WOODS = [[5, 36, 5], [60, 32, 4], [84, 34, 4.4], [104, 40, 3], [21, 76, 3.6], [36, 74, 3], [56, 86, 5.5], [47, 126, 5], [80, 98, 5], [104, 88, 4], [135, 102, 5], [20, 136, 5.5], [122, 132, 4.6], [94, 20, 4.5], [8, 92, 5], [102, 66, 3], [88, 66, 3.4], [136, 48, 4], [70, 126, 4], [9, 20, 3.4]];
 
-// Roads that run on the slant, corner to corner of the parcels: [kind, x, z, dx, dz, tiles]. The last two are avenues in town.
-export const SLANTS = [[T.GRAVEL, 28, 28, -1, 1, 50], [T.PAVED, 56, 28, 1, 1, 60], [T.GRAVEL, 56, 56, -1, 1, 56], [T.PAVED, 42, 28, -1, -1, 14], [T.PAVED, 42, 28, 1, -1, 14]];
-const slant = new Map(); for (const [k, x, z, a, b, n] of SLANTS) for (let i = 0; i <= n; i++) slant.set((x + a * i) * 1000 + z + b * i, k);
-export function roadAt(x, z) {                                  // also answers for the land beyond the map
-  const m = (v, k) => ((v % k) + k) % k === 0, inTown = x >= 14 && x <= 70;
-  if (z < PITCH) { if (z >= 0) { if (x === 14 || x === 70) return T.GRAVEL; if (x === 35 || x === 49) return z >= 9 ? T.GRAVEL : 0; return z >= 7 && inTown && (x === 21 || x === 28 || x === 42 || x === 56 || x === 63) ? T.PAVED : 0; } return z < -1 && (m(z, PITCH) || m(x, PITCH * 2)) ? T.GRAVEL : 0; }
-  if (z === PITCH || x === 42) return T.PAVED;
-  if (inTown && z <= 28 && (z === 21 || z === 28 || m(x, 7))) return T.PAVED;
-  if (m(x, PITCH) || m(z, PITCH)) return T.GRAVEL; return slant.get(x * 1000 + z) || 0;
-}
 // Which of its eight neighbours a road tile joins: N E S W, then NE SE SW NW where there is no way round by the side.
 export function arms(is, x, z) { const n = is(x, z - 1), e = is(x + 1, z), s = is(x, z + 1), w = is(x - 1, z); return (n ? 1 : 0) | (e ? 2 : 0) | (s ? 4 : 0) | (w ? 8 : 0) | (n === e && is(x + 1, z - 1) ? 16 : 0) | (s === e && is(x + 1, z + 1) ? 32 : 0) | (s === w && is(x - 1, z + 1) ? 64 : 0) | (n === w && is(x - 1, z - 1) ? 128 : 0); }
 
 export function makeWorld(st) {
   const n = N * N; st.g = new Uint8Array(n); st.soil = new Uint8Array(n); st.fid = new Uint8Array(n); st.occ = new Uint16Array(n); st.deco = new Uint8Array(n); st.extra = new Uint8Array(n);
   for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
-    const i = at(x, z), r = roadAt(x, z), b = blockOf(x, z); if (r) { st.g[i] = r; continue; }
-    if (z === TRACK_Z) { st.g[i] = T.RAIL; continue; }
-    if (b < 0) { st.g[i] = T.GRASS; continue; }
-    const bi = b % BLOCKS, bj = (b / BLOCKS) | 0; if (isTown(bi, bj)) { st.g[i] = T.TOWN; continue; }
-    st.g[i] = bj ? T.FIELD : T.GRASS; if (!bj && z > 5 && hash(x, z, 5) < .10 + .25 * (hash(x >> 2, z >> 2, 8) > .6)) st.deco[i] = 1 + (hash(x, z, 6) > .6 ? 1 : 0);
-    const lx = x - bi * PITCH - 1, lz = z - bj * PITCH - 1, sl = SLOUGH[b], bl = BLUFF[b];
-    if (sl) { const dx = lx - (sl[0] ? 9.6 : 2.4), dz = lz - (sl[1] ? 9.8 : 2.2), d = Math.hypot(dx * .9, dz) + (hash(x, z, 2) - .5) * .7; if (d < sl[2] * .56) st.g[i] = T.WATER; else if (d < sl[2] * .56 + 1.3) { st.g[i] = T.GRASS; if (hash(x, z, 3) < .3) st.deco[i] = 2; } }
-    if (bl) { const dx = lx - (bl[0] ? 12.5 : -.5), dz = lz - (bl[1] ? 12.5 : -.5), d = Math.hypot(dx, dz) + (hash(x, z, 4) - .5) * 1.2; if (d < bl[2]) { st.g[i] = T.GRASS; if (hash(x, z, 7) < .72) st.deco[i] = 1 + (hash(x, z, 9) > .45 ? 1 : 0); } }
+    const i = at(x, z), r = roadAt(x, z), w = riverAt(x, z), b = blockOf(x, z), p = placeAt(x, z); if (r) { st.g[i] = r; continue; } if (z === TRACK_Z) { st.g[i] = T.RAIL; continue; } if (w === 1) { st.g[i] = T.WATER; continue; }
+    if (w === 2) { st.g[i] = p ? T.TOWN : T.GRASS; if (hash(x, z, 3) < .3) st.deco[i] = hash(x, z, 6) > .25 ? 2 : 1; continue; } if (p) { st.g[i] = T.TOWN; continue; }
+    if (b < 0) { st.g[i] = T.GRASS; if (z < 14 && z > 5 && hash(x, z, 5) < .08 + .25 * (hash(x >> 2, z >> 2, 8) > .62)) st.deco[i] = 1 + (hash(x, z, 6) > .6 ? 1 : 0); continue; }
+    st.g[i] = T.FIELD; for (const [px, pz, s] of PONDS) { const d = Math.hypot((x + .5 - px) * .9, z + .5 - pz) + (hash(x, z, 2) - .5) * .7; if (d < s) st.g[i] = T.WATER; else if (d < s + 1.3) { st.g[i] = T.GRASS; if (hash(x, z, 3) < .3) st.deco[i] = 2; } }
+    if (st.g[i] === T.FIELD) for (const [px, pz, s] of WOODS) { const d = Math.hypot(x + .5 - px, z + .5 - pz) + (hash(x, z, 4) - .5) * 1.4 + (hash(x >> 1, z >> 1, 4) - .5) * 1.6; if (d < s) { st.g[i] = T.GRASS; if (hash(x, z, 7) < .72) st.deco[i] = 1 + (hash(x, z, 9) > .45 ? 1 : 0); } }
   }
-  st.land = Array.from({ length: BLOCKS * BLOCKS }, (_, b) => { const i = b % BLOCKS, j = (b / BLOCKS) | 0; if (!j || isTown(i, j)) return null; let t = 0; for (let z = 1; z < PITCH; z++) for (let x = 1; x < PITCH; x++) if (st.g[at(i * PITCH + x, j * PITCH + z)] === T.FIELD) t++; const far = Math.hypot(i - 2.5, j - 1.2); return { own: false, acres: Math.round(t / 4), price: Math.round((t * 185 * (1.18 - far * .06)) / 500) * 500 }; });
+  for (let z = 1; z < N - 1; z++) for (let x = 1; x < N - 1; x++) { const i = at(x, z); if (st.g[i] === T.FIELD && [1, -1, N, -N].filter(d => st.g[i + d] === T.FIELD).length < 1) st.g[i] = T.GRASS; }
+  const t = PARCELS.map(p => { let c = 0; for (const [x, z, l] of p.runs) for (let k = 0; k < l; k++) if (st.g[at(x + k, z)] === T.FIELD) c++; return c; });
+  st.land = PARCELS.map((p, b) => { const far = Math.min(Math.hypot(p.c[0] - 42, p.c[1] - 22), Math.hypot(p.c[0] - 112, p.c[1] - 18) + 12); return { own: false, acres: Math.max(1, Math.round(t[b] / 4)), price: Math.max(1500, Math.round((t[b] * (178 - far * .75) + 900) / 500) * 500) }; });
 }
-export const homeBlock = HOME[1] * BLOCKS + HOME[0];
+export const homeBlock = blockOf(84, 50), westBlock = blockOf(75, 52);
+// crossings in the towns, where a truck has to stop
+export const CROSS = new Map(); for (let z = 5; z < 30; z++) for (let x = 13; x < 128; x++) { const p = placeAt(x, z); if (!p || !roadAt(x, z)) continue; let a = arms((u, v) => !!roadAt(u, v), x, z), n = 0; while (a) { n += a & 1; a >>= 1; } if (n > 2) CROSS.set(at(x, z), p.big ? 1 : 0); }
 
 // ---- walls and going: what a machine or a person can cross, and how gladly
 export function goCost(st, x, z) {
@@ -91,6 +80,4 @@ export const place3 = (o, lx, lz) => { const a = ang(o.rot), c = Math.cos(a), s 
 const SPOTS = { shed: [[-1.5, .3], [-.5, .3], [.5, .3], [1.5, .3]], pad: [[-1, 0], [0, 0], [1, 0]], shop: [[-.75, .35], [.55, .35]], quonset: [[-.95, .9], [0, .9], [.95, .9], [-.5, -.8], [.5, -.8]] };
 export function spotOf(o, i) { const I = ITEMS[o.type], p = (SPOTS[o.type] || [[0, 0]])[i] || [0, 0], a = ang(o.rot), [x, z] = place3(o, p[0], p[1]), [fx, fz] = place3(o, p[0], I.h / 2 + .62); return { x, z, fx, fz, h: a + Math.PI }; } // machines go in nose first
 export function frontOf(o) { const I = ITEMS[o.type]; return place3(o, 0, I.h / 2 + .55); }
-// Farms begun on the first map: lay the new roads and the bigger town over the land, and pay back what the town took.
-export function remap(st) { const old = { g: st.g.slice(), deco: st.deco.slice() }, land = st.land, soil = st.soil, fid = st.fid, occ = st.occ, extra = st.extra; makeWorld(st); st.soil = soil; st.fid = fid; st.occ = occ; st.extra = extra; const fresh = st.land; let back = 0; land.forEach((l, i) => { if (l && !fresh[i]) { if (l.own) back += l.price; } else if (l && fresh[i]) { fresh[i].own = l.own; fresh[i].price = l.price; } }); for (let i = 0; i < N * N; i++) { const x = i % N, z = (i / N) | 0, b = blockOf(x, z), own = b >= 0 && fresh[b] && fresh[b].own, road = roadAt(x, z); if (own && !(road && !occ[i])) { st.g[i] = old.g[i]; st.deco[i] = old.deco[i]; } else if (fid[i]) { fid[i] = 0; soil[i] = 0; extra[i] = 0; } } return back; }
-export { ELEVATORS, MARKET, DEALER };
+
