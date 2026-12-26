@@ -2,7 +2,7 @@
 export const N = 85;                 // the map is N x N tiles, one tile is a quarter acre
 export const PITCH = 14;             // a road every 14 tiles, so a parcel is 13 x 13 inside its roads
 export const BLOCKS = 6;
-export const TOWN = [2, 3];          // block columns the town fills, in rows 0 and 1
+export const TOWN = [1, 4];          // block columns the town fills, in rows 0 and 1
 export const HOME = [2, 3];          // the home parcel, column and row
 
 // ---- time: 12 months of 4 days, each day standing for about a week
@@ -89,7 +89,7 @@ export const ELEVATORS = [
   { id: 0, name: 'Northgate Grain', colour: '#8d2f24', x: 33.6, z: 6.8, dock: [35, 9], cap: 14000 },
   { id: 1, name: 'Coulee Co-op', colour: '#2f6a58', x: 47.6, z: 6.8, dock: [49, 9], cap: 14000 },
 ];
-export const MARKET = { name: 'Town market', x: 46.8, z: 24.5, dock: [49, 24] };
+export const MARKET = { name: 'Town market', x: 52.4, z: 24.5, dock: [49, 24] };
 export const DEALER = { name: 'Dealer', x: 31.6, z: 24, dock: [35, 24] };
 export const LOAN_MAX = 120000, LOAN_RATE = .0016;      // per day
 export const NAMES = ['Marv', 'Dot', 'Lorne', 'Ruth', 'Gord', 'Elsie', 'Wes', 'June', 'Orest', 'Nadia', 'Clint', 'Bev', 'Harvey', 'Priya', 'Duane', 'Ana', 'Murray', 'Colleen', 'Emil', 'Tess'];

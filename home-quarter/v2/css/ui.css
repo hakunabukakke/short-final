@@ -35,7 +35,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:ro
 /* bottom: what you can open */
 #nav{position:absolute;left:0;right:0;bottom:0;padding:5px calc(var(--r) + 4px) calc(var(--b) + 5px) calc(var(--l) + 4px);background:var(--sky);display:flex}
 #nav button{flex:1;height:52px;border-radius:8px;color:#fff;font-size:13px;font-weight:700;line-height:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;position:relative}
-#nav svg{width:25px;height:25px}
+#nav img{width:50px;height:36px;object-fit:contain;margin:-6px 0 -5px;filter:drop-shadow(0 1px 1px #0006)}
 #nav button[aria-expanded=true]{background:var(--gold);color:var(--ink)}
 #nav .dot{position:absolute;top:3px;left:calc(50% + 8px);min-width:18px;height:18px;border-radius:9px;background:#d8402a;color:#fff;font-size:12px;line-height:20px;padding:0 5px}
 
@@ -124,7 +124,7 @@ select{height:44px;border:0;border-radius:8px;background:var(--pale);padding:3px
 #top{left:calc(var(--l) + 66px);padding:4px calc(var(--r) + 10px) 4px 12px}
 #cash{font-size:20px}#speed button{height:34px}
 #nav{top:0;right:auto;width:calc(var(--l) + 66px);flex-direction:column;padding:4px 4px calc(var(--b) + 4px) calc(var(--l) + 4px)}
-#nav button{height:auto;font-size:12px;gap:3px}#nav svg{width:22px;height:22px}
+#nav button{height:auto;font-size:12px;gap:3px}#nav img{width:44px;height:32px}
 #sheet{left:auto;top:47px;bottom:0;width:min(380px,56%);max-height:none;border-radius:14px 0 0 0;padding-right:var(--r)}
 #says{top:54px;left:calc(var(--l) + 76px)}
 #goal{left:calc(var(--l) + 76px);bottom:calc(var(--b) + 10px)}

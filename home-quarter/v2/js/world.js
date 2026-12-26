@@ -9,16 +9,21 @@ export const isTown = (i, j) => j < 2 && i >= TOWN[0] && i <= TOWN[1];
 export const TRACK_Z = 4;
 export const CROSSINGS = [14, 70];
 // corner the slough sits in, per block that has one
-const SLOUGH = { 7: [0, 0, 5.2], 17: [1, 0, 5], 25: [0, 1, 5.6], 34: [1, 1, 4.6], 28: [1, 0, 4] };
-const BLUFF = { 6: [1, 1, 4.4], 11: [1, 1, 5], 18: [0, 0, 3.6], 32: [0, 1, 4.6], 23: [1, 1, 4], 13: [0, 1, 3.2] };
+const SLOUGH = { 6: [0, 0, 5.2], 17: [1, 0, 5], 25: [0, 1, 5.6], 34: [1, 1, 4.6], 28: [1, 0, 4] };
+const BLUFF = { 11: [1, 1, 5], 18: [0, 0, 3.6], 32: [0, 1, 4.6], 23: [1, 1, 4], 13: [0, 1, 3.2] };
 
+// Roads that run on the slant, corner to corner of the parcels: [kind, x, z, dx, dz, tiles]. The last two are avenues in town.
+export const SLANTS = [[T.GRAVEL, 28, 28, -1, 1, 50], [T.PAVED, 56, 28, 1, 1, 60], [T.GRAVEL, 56, 56, -1, 1, 56], [T.PAVED, 42, 28, -1, -1, 14], [T.PAVED, 42, 28, 1, -1, 14]];
+const slant = new Map(); for (const [k, x, z, a, b, n] of SLANTS) for (let i = 0; i <= n; i++) slant.set((x + a * i) * 1000 + z + b * i, k);
 export function roadAt(x, z) {                                  // also answers for the land beyond the map
-  const m = (v, k) => ((v % k) + k) % k === 0;
-  if (z < PITCH) return z >= 0 && CROSSINGS.includes(x) ? T.GRAVEL : (x === 35 || x === 49) && z >= 9 ? T.GRAVEL : (z < 0 && (m(z, PITCH) || m(x, PITCH * 2))) && z < -1 ? T.GRAVEL : 0;
+  const m = (v, k) => ((v % k) + k) % k === 0, inTown = x >= 14 && x <= 70;
+  if (z < PITCH) { if (z >= 0) { if (x === 14 || x === 70) return T.GRAVEL; if (x === 35 || x === 49) return z >= 9 ? T.GRAVEL : 0; return z >= 7 && inTown && (x === 21 || x === 28 || x === 42 || x === 56 || x === 63) ? T.PAVED : 0; } return z < -1 && (m(z, PITCH) || m(x, PITCH * 2)) ? T.GRAVEL : 0; }
   if (z === PITCH || x === 42) return T.PAVED;
-  if (x > 28 && x < 56 && z < 28 && (z === 21 || x === 35 || x === 49)) return T.PAVED;
-  return m(x, PITCH) || m(z, PITCH) ? T.GRAVEL : 0;
+  if (inTown && z <= 28 && (z === 21 || z === 28 || m(x, 7))) return T.PAVED;
+  if (m(x, PITCH) || m(z, PITCH)) return T.GRAVEL; return slant.get(x * 1000 + z) || 0;
 }
+// Which of its eight neighbours a road tile joins: N E S W, then NE SE SW NW where there is no way round by the side.
+export function arms(is, x, z) { const n = is(x, z - 1), e = is(x + 1, z), s = is(x, z + 1), w = is(x - 1, z); return (n ? 1 : 0) | (e ? 2 : 0) | (s ? 4 : 0) | (w ? 8 : 0) | (n === e && is(x + 1, z - 1) ? 16 : 0) | (s === e && is(x + 1, z + 1) ? 32 : 0) | (s === w && is(x - 1, z + 1) ? 64 : 0) | (n === w && is(x - 1, z - 1) ? 128 : 0); }
 
 export function makeWorld(st) {
   const n = N * N; st.g = new Uint8Array(n); st.soil = new Uint8Array(n); st.fid = new Uint8Array(n); st.occ = new Uint16Array(n); st.deco = new Uint8Array(n); st.extra = new Uint8Array(n);
@@ -75,9 +80,17 @@ export function route(st, x0, z0, x1, z1, foot) {
 }
 
 // ---- buildings: footprints, fronts and parking places
-export const dims = (type, rot) => { const I = ITEMS[type]; return rot & 1 ? [I.h, I.w] : [I.w, I.h]; };
-export const place3 = (o, lx, lz) => { const a = o.rot * Math.PI / 2, c = Math.cos(a), s = Math.sin(a), [w, h] = dims(o.type, o.rot); return [o.x + w / 2 + lx * c + lz * s, o.z + h / 2 - lx * s + lz * c]; };
+// rot 0 to 3: quarter turns. 4 to 7: the same, turned another 45 degrees.
+export const ang = rot => (rot & 3) * Math.PI / 2 + (rot > 3 ? Math.PI / 4 : 0);
+export const dims = (type, rot) => { const I = ITEMS[type]; return rot < 4 && rot & 1 ? [I.h, I.w] : [I.w, I.h]; };
+export const centreOf = o => { const [w, h] = dims(o.type, o.rot); return [o.x + w / 2, o.z + h / 2]; };
+export function tilesOf(type, x, z, rot) { // the tiles a building stands on; on the slant, those it covers a good part of
+  const [w, h] = dims(type, rot), o = []; if (rot < 4) { for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) o.push([x + a, z + b]); return o; } const cx = x + w / 2, cz = z + h / 2, c = Math.cos(ang(rot)), s = Math.sin(ang(rot)), R = Math.ceil((w + h) / 2); for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) { const tx = Math.floor(cx) + a, tz = Math.floor(cz) + b; let n = 0; for (const u of [.2, .5, .8]) for (const v of [.2, .5, .8]) { const dx = tx + u - cx, dz = tz + v - cz; if (Math.abs(dx * c - dz * s) < w / 2 && Math.abs(dx * s + dz * c) < h / 2) n++; } if (n > 2) o.push([tx, tz]); } return o;
+}
+export const place3 = (o, lx, lz) => { const a = ang(o.rot), c = Math.cos(a), s = Math.sin(a), [x, z] = centreOf(o); return [x + lx * c + lz * s, z - lx * s + lz * c]; };
 const SPOTS = { shed: [[-1.5, .3], [-.5, .3], [.5, .3], [1.5, .3]], pad: [[-1, 0], [0, 0], [1, 0]], shop: [[-.75, .35], [.55, .35]], quonset: [[-.95, .9], [0, .9], [.95, .9], [-.5, -.8], [.5, -.8]] };
-export function spotOf(o, i) { const I = ITEMS[o.type], p = (SPOTS[o.type] || [[0, 0]])[i] || [0, 0], a = o.rot * Math.PI / 2, [x, z] = place3(o, p[0], p[1]), [fx, fz] = place3(o, p[0], I.h / 2 + .62); return { x, z, fx, fz, h: a + Math.PI }; } // machines go in nose first
+export function spotOf(o, i) { const I = ITEMS[o.type], p = (SPOTS[o.type] || [[0, 0]])[i] || [0, 0], a = ang(o.rot), [x, z] = place3(o, p[0], p[1]), [fx, fz] = place3(o, p[0], I.h / 2 + .62); return { x, z, fx, fz, h: a + Math.PI }; } // machines go in nose first
 export function frontOf(o) { const I = ITEMS[o.type]; return place3(o, 0, I.h / 2 + .55); }
+// Farms begun on the first map: lay the new roads and the bigger town over the land, and pay back what the town took.
+export function remap(st) { const old = { g: st.g.slice(), deco: st.deco.slice() }, land = st.land, soil = st.soil, fid = st.fid, occ = st.occ, extra = st.extra; makeWorld(st); st.soil = soil; st.fid = fid; st.occ = occ; st.extra = extra; const fresh = st.land; let back = 0; land.forEach((l, i) => { if (l && !fresh[i]) { if (l.own) back += l.price; } else if (l && fresh[i]) { fresh[i].own = l.own; fresh[i].price = l.price; } }); for (let i = 0; i < N * N; i++) { const x = i % N, z = (i / N) | 0, b = blockOf(x, z), own = b >= 0 && fresh[b] && fresh[b].own, road = roadAt(x, z); if (own && !(road && !occ[i])) { st.g[i] = old.g[i]; st.deco[i] = old.deco[i]; } else if (fid[i]) { fid[i] = 0; soil[i] = 0; extra[i] = 0; } } return back; }
 export { ELEVATORS, MARKET, DEALER };
