@@ -22,6 +22,7 @@ const GLYPH = {
 };
 // Older names, and names the sheet may use for the same thing. The first one found wins.
 const ALIAS = {
+  base_m: ['hangar', 'item_hangar'], base_l: ['hangar', 'item_hangar'],
   decor: ['landscape', 'scenery', 'item_trees', 'trees'], menu: ['offices'], log: ['spotting', 'spotter'], demolish: ['bulldozer'], land: ['buyland', 'buy_land'], help: ['info'], snow: ['item_snow'],
   airfield: ['item_runway', 'runway'], stands: ['item_stand_m', 'stand_m'], terminal: ['item_term_m', 'term_m'], services: ['item_tower', 'tower'], landside: ['item_parking', 'parking'], arrival: ['flights'], departure: ['flights'],
 };

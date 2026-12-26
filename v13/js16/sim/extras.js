@@ -11,7 +11,7 @@ import { newAircraft, makeReg, darkAt, unlit } from './flights.js';
 // ---- a notice to pilots ------------------------------------------------------------------------
 // runway.closed: nobody new lands or leaves there, whoever is cleared to it already still does. stand.shut: nobody new is sent there.
 // state.shutT: taxiway tiles nobody is routed over, unless there is no other way at all, so that nobody can be locked in.
-const nameOf = o => o.type === 'runway' ? 'Runway ' + o.names.join('/') : (o.kind === 'ga' ? 'Private ramp ' : 'Stand ') + o.code;
+const nameOf = o => o.type === 'runway' ? 'Runway ' + o.names.join('/') : (o.kind === 'ga' ? 'Private ramp ' : o.kind === 'base' ? 'Hangar ' : 'Stand ') + o.code;
 export function setShut(g, id, on) {
   const st = g.state, o = st.objects[id]; if (!o || o.type !== 'runway' && !o.size) return { ok: false, reason: 'That cannot be closed' }; const rw = o.type === 'runway', was = !!(rw ? o.closed : o.shut); if (was === !!on) return { ok: true, on: was };
   if (rw && on && !g._rws.some(r => r !== o && !r.closed)) return { ok: false, reason: 'This is the only open runway. To close everything: Offices, Construction, Close airport' };

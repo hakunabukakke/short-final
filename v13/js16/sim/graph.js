@@ -107,6 +107,7 @@ export function standLinked(g, s) {
 // Where the aircraft's centre comes to rest.
 export function parkPoint(s, type) {
   const L = LEN(type), F = frameOf(s), n = F.n; let gap = s.size === 'S' ? .12 : s.size === 'M' ? .35 : .55;
+  if (s.kind === 'base') gap = Math.max(.15, n - L - .34); // just inside the door, where one can see that it is home
   if (gap + L > n - .05) gap = (n - L) / 2;
   const front = n / 2 - gap - L / 2;
   return [F.cx + F.ux * front, F.cy + F.uy * front];

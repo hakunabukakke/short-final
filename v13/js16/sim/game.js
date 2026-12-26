@@ -130,6 +130,10 @@ export class Game {
   foundCost() { return O.FOUND_COST; }
   buyPlane(t) { return O.buyPlane(this, t); }
   sellPlane(id) { return O.sellPlane(this, id); }
+  setHome(id, hangar) { return O.setHome(this, id, hangar); }   // which hangar one of your own lives in
+  homeOf(p) { return O.homeOf(this, p); }
+  hangars() { return O.hangars(this); }
+  fitsIn(s, type) { return O.fitsIn(s, type); }
   assignRoute(id, d, fare) { return O.assignRoute(this, id, d, fare); }
   routeEstimate(t, d, fare) { return O.routeEstimate(this, t, d, fare); }
   renameAirport(name, icao) { const st = this.state; if (name != null && String(name).trim()) st.name = String(name).trim().slice(0, 32); if (icao != null) st.icao = fixIcao(icao); report(this); return { ok: true }; }

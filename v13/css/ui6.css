@@ -64,7 +64,7 @@
 .alerts { display: flex; flex-wrap: wrap; gap: 4px; } .abtn, .schip .btn { flex: none; }
 .abtn { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; pointer-events: auto; font: 400 19px var(--pix); }
 .ui .schipt { background: none; border: 0; padding: 0; min-height: 44px; text-align: left; font: inherit; color: inherit; } .wbtn { position: relative; } .wbtn .cnt { position: absolute; right: -4px; top: -5px; } .job > .adv { min-width: 0; } .jobt { display: flex; flex-direction: column; min-width: 0; }
-.callout { display: flex; align-items: center; gap: 10px; background: var(--note); border: 1px solid #6e6220; border-radius: 5px; padding: 6px 10px; max-width: 340px; }
+.callout { pointer-events: auto; display: flex; align-items: center; gap: 10px; background: var(--note); border: 1px solid #6e6220; border-radius: 5px; padding: 6px 10px; max-width: 340px; }
 .toasts { position: relative; z-index: 40; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .toast { transition: opacity .4s; display: flex; align-items: center; gap: 8px; max-width: 420px; padding: 6px 12px 6px 6px; background: linear-gradient(#2b2f27, #1b1e18); color: var(--white); border: 1px solid #0c0d0b; border-radius: 5px; box-shadow: inset 0 1px 0 #4a4e44, 0 2px 8px rgba(20, 18, 14, .35); }
 
@@ -356,3 +356,4 @@
 /* why the rating and the airlines are the way they are */
 .why { display: grid; gap: 6px; background: var(--sheet); padding: 8px 10px; border: 1px solid #c9c5b8; border-radius: 4px; } .why small { display: block; margin-top: 1px; } .moodl { display: flex; gap: 10px; } .moodl .num { color: #2c6b34; } .moodl .num.neg { color: #994009; }
 .goals li:not(.done) { cursor: pointer; } .goals li:not(.done) .num { color: #1f4e8c; } .callout { flex-wrap: wrap; } .abtn { position: relative; }
+.ui button, .ui input, .ui select, .ui a { pointer-events: auto; } /* whatever holds it, a button can be pressed */

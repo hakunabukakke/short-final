@@ -46,7 +46,7 @@ function flowControl(g, ac) {
 const standBusyMin = (g, t) => AIRCRAFT[t].turn * 1.1 + 48 + (g.x.inMin[AIRCRAFT[t].stand] || 36);
 export function standBudget(g, size, freight) { // {have, used} in stand-minutes a day, bigger stands help smaller sizes
   const st = g.state; let have = 0, used = 0;
-  for (const s of g._stands) if (s.linked && !s.shut && s.kind !== 'ga' && (s.kind === 'cargo') === freight && (size === 'S' ? s.size === 'S' : SIZE_N[s.size] >= SIZE_N[size])) have += 780;
+  for (const s of g._stands) if (s.linked && !s.shut && s.kind !== 'ga' && s.kind !== 'base' && (s.kind === 'cargo') === freight && (size === 'S' ? s.size === 'S' : SIZE_N[s.size] >= SIZE_N[size])) have += 780;
   for (const c of st.contracts) { const T = AIRCRAFT[c.type]; const f = !!T.freighter; if (f === freight && (size === 'S' ? T.stand === 'S' : SIZE_N[T.stand] >= SIZE_N[size])) used += c.perDay * standBusyMin(g, c.type); }
   if (st.own && !freight) for (const p of st.own.planes) { const T = AIRCRAFT[p.type]; if (size === 'S' ? T.stand === 'S' : SIZE_N[T.stand] >= SIZE_N[size]) used += 480; }
   return { have, used };
@@ -145,7 +145,7 @@ function closedTick(g) {
   if (t - C.at > GRACE * 3 && C.told < 2) { C.told = 2; g.log('bad', 'Three days closed. Airlines are looking for another airport.'); g.emit({ type: 'alert', text: 'Three days closed. Airlines will start to leave.' }); }
   if (!C.clear && !st.aircraft.some(onField)) { C.clear = t; g.emit({ type: 'closed', clear: true }); }
 }
-export const onField = a => !a.gone && a.visible; // in the hangar is not in the way
+export const onField = a => !a.gone && a.visible && !a.inH; // in the hangar is not in the way
 // The airport is closed, or the crews are waiting for this stand: whoever is on it does not sit out its timetable.
 export const hurry = (g, ac) => { if (g.x.closed) return true; const R = g.x.reserve; return !!R && !!R.orders && (R.stands.includes(ac.stand) || R.rws.length > 0 && !g._rws.some(r => !R.rws.includes(r.id) && runwayFits(r, ac.type))); };
 // ---- evening and night ---------------------------------------------------------------------------

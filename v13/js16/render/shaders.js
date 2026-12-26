@@ -56,7 +56,7 @@ vec3 shade(uvec4 t, vec2 w){
   vec3 cn=mix(c, dot(c,vec3(0.3,0.6,0.1))*vec3(0.94,0.98,1.30), 0.52*uNight);            // by moonlight colours fade to blue; lamps bring them back
   ${ground ? `vec3 r = cn*uAmb*gCloud*mix(vec3(1.0),uShT,gLm.a) + c*gLm.rgb/(1.0+0.35*gLm.r);
   if(b>=32&&b<64){ float e=float(b-31)/32.0; r += vMisc.x==4 ? c*e*uNight : c*e*uNight*vec3(1.35,0.90,0.48); }` : `vec3 r = cn*uAmb*gCloud + c*gLm.rgb*0.70;
-  if(b>0&&b<32){ float e=float(b)/31.0*uNight; r = r*(1.0-0.62*e) + e*vec3(1.0,0.79,0.47)*(0.50+0.46*c); }
+  if(b>0&&b<32&&vMisc.z!=4){ float e=float(b)/31.0*uNight; r = r*(1.0-0.62*e) + e*vec3(1.0,0.79,0.47)*(0.50+0.46*c); }
   else if(b>=32&&b<64){ float e=float(b-31)/32.0; r = max(r, mix(r, c*1.15+0.05, e*clamp(uNight*1.3,0.0,1.0))); }`}
   return r;
 }

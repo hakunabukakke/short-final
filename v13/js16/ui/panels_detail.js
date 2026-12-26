@@ -17,7 +17,7 @@ const hero = (type, o, cap) => h('div', { class: 'hero' + (o.dark ? ' un' : '') 
 // ---- needs, with a way to act on the ones still missing
 const FIX = [[/terminal/i, 'terminal'], [/stands?\b/i, "stands"], [/lights|instrument/i, 'upgrades'], [/runway/i, 'airfield'], [/fire|fuel|tower|warehouse|hangar|winter/i, 'services'], [/parking|road|hotel/i, 'landside']];
 // the very thing that is missing, to be shown in the list it is in
-const WANT = [[/heavy cargo stand/i, 'cargo_l'], [/cargo stand/i, 'cargo_m'], [/light stand/i, 'stand_s'], [/standard stand/i, 'stand_m'], [/heavy stand/i, 'stand_l'], [/taxiway/i, 'taxi'], [/runway/i, 'runway'], [/warehouse/i, 'warehouse'], [/fuel/i, 'fuel'], [/fire|emergency/i, 'fire'], [/tower/i, 'tower'], [/hangar/i, 'hangar'], [/winter/i, 'snow'], [/parking/i, 'parking'], [/hotel/i, 'hotel'], [/road/i, 'road'], [/international terminal/i, 'term_l'], [/national terminal/i, 'term_m'], [/terminal/i, 'term_s']];
+const WANT = [[/heavy cargo stand/i, 'cargo_l'], [/cargo stand/i, 'cargo_m'], [/light stand/i, 'stand_s'], [/standard stand/i, 'stand_m'], [/heavy stand/i, 'stand_l'], [/taxiway/i, 'taxi'], [/runway/i, 'runway'], [/warehouse/i, 'warehouse'], [/fuel/i, 'fuel'], [/fire|emergency/i, 'fire'], [/tower/i, 'tower'], [/hangar/i, 'base_m'], [/winter/i, 'snow'], [/parking/i, 'parking'], [/hotel/i, 'hotel'], [/road/i, 'road'], [/international terminal/i, 'term_l'], [/national terminal/i, 'term_m'], [/terminal/i, 'term_s']];
 export const wanted = t => { const w = WANT.find(x => x[0].test(t) && ITEMS[x[1]]); return w ? w[1] : null; };
 export function needList(ui, act) {
   const ul = h('ul', { class: 'needs' });
@@ -62,16 +62,17 @@ export function openContract(ui, id) {
 }
 
 // ---- one of your own aircraft
+export const homeName = (ui, p) => { const h = ui.game.homeOf(p); return h ? 'Hangar ' + h.code : 'No hangar, a stand overnight'; };
 export function openPlane(ui, id, route) {
   const own = () => ui.game.state.own, get = () => own() && own().planes.find(p => p.id === id), P = get(); if (!P) return; const A = AIRCRAFT[P.type];
   ui.wins.show('plane', { title: P.reg, icon: 'airline', width: 440, fresh: true, build(body) {
-    const cb = bar('cond'), cv = h('span', { class: 'num' }), dl = h('dl', { class: 'kv' }), fol = btn('Follow', () => { const p = get(); if (p) ui.follow(p.acId); }, { icon: 'follow' }), rb = btn('', () => route(ui, id), { cls: 'primary' });
-    body.append(hero(P.type, own(), A.name), h('div', { class: 'meters' }, h('span', { text: 'Condition' }), cb, cv), dl, h('div', { class: 'row wrap end' }, askBtn('Sell', `Sell ${P.reg}? You get back what the market thinks of it.`, 'Sell it', () => { if (ui.act('sellPlane', id).ok) { ui.sound('cash'); ui.wins.done('plane'); } }), btn('About the type', () => openType(ui, P.type)), fol), h('div', { class: 'rfoot' }, h('div', {}, h('b', { class: 'pf' }), h('small', { text: 'profit so far' })), rb));
+    const cb = bar('cond'), cv = h('span', { class: 'num' }), dl = h('dl', { class: 'kv' }), fol = btn('Follow', () => { const p = get(); if (p) ui.follow(p.acId); }, { icon: 'follow' }), hb = btn('', () => { const p = get(), h = p && ui.game.homeOf(p); if (h) ui.inspectObject(h.id); else { ui.wins.closeAll(); ui.openTray('services', false, A.stand === 'L' ? 'base_l' : 'base_m'); } }), rb = btn('', () => route(ui, id), { cls: 'primary' });
+    body.append(hero(P.type, own(), A.name), h('div', { class: 'meters' }, h('span', { text: 'Condition' }), cb, cv), dl, h('div', { class: 'row wrap end' }, askBtn('Sell', `Sell ${P.reg}? You get back what the market thinks of it.`, 'Sell it', () => { if (ui.act('sellPlane', id).ok) { ui.sound('cash'); ui.wins.done('plane'); } }), hb, btn('About the type', () => openType(ui, P.type)), fol), h('div', { class: 'rfoot' }, h('div', {}, h('b', { class: 'pf' }), h('small', { text: 'profit so far' })), rb));
     const pf = body.querySelector('.pf');
     return () => {
       const p = get(); if (!p) return ui.wins.done('plane'); const d = dest(p.dest), a = p.acId && (ui.game.state.aircraft || []).find(a => a.id === p.acId);
-      cb.set(p.cond / 100); cls(cb, 'low', p.cond < 35); set(cv, Math.round(p.cond) + '%'); set(pf, moneyS(p.profit || 0)); cls(pf, 'neg', p.profit < 0); show(fol, a && a.visible !== false); set(rb.lastChild, d ? 'Change route' : 'Assign route');
-      kv(dl, [['Now', statusName(p.status)], ['Route', d ? `${d.name}, ${num(d.km)} km` : 'None yet'], ['Fare', d ? Math.round((p.fare || 1) * 100) + '% of the going rate' : null], ['Trips flown', num(p.flown || 0)]].filter(r => r[1]));
+      cb.set(p.cond / 100); cls(cb, 'low', p.cond < 35); set(cv, Math.round(p.cond) + '%'); set(pf, moneyS(p.profit || 0)); cls(pf, 'neg', p.profit < 0); show(fol, a && a.visible !== false); set(rb.lastChild, d ? 'Change route' : 'Assign route'); set(hb.lastChild, ui.game.homeOf(p) ? 'Its hangar' : 'Build a hangar');
+      kv(dl, [['Now', statusName(p.status)], ['Route', d ? `${d.name}, ${num(d.km)} km` : 'None yet'], ['Fare', d ? Math.round((p.fare || 1) * 100) + '% of the going rate' : null], ['Trips flown', num(p.flown || 0)], ['Home', homeName(ui, p)]].filter(r => r[1]));
     };
   } });
 }
