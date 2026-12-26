@@ -100,7 +100,7 @@ export function routeEditor(ui, planeId) {
         for (const b of list.children) { const on = b.__d === to; cls(b, 'on', on); b.setAttribute('aria-checked', on); }
         if (!to) { show(ft.parentNode, false); show(est, false); show(why, true); set(why, 'Pick a destination to see the numbers.'); go.disabled = true; return; }
         let r; try { r = ui.game.routeEstimate(P.type, to, fare); } catch (_) { r = null; } r = r || { ok: false, reason: 'No estimate' };
-        show(est, true); const V = [['Passengers', num(r.pax || 0)], ['Revenue', money(r.revenue)], ['Fuel', money(r.fuel)], ['Other costs', money(r.other)], ['Round trip', r.hours ? (+r.hours).toFixed(1) + ' h' : '0 h'], ['Trips a day', (+r.trips || 0).toFixed(1)], ['Profit a trip', money(r.profit)]];
+        show(est, true); const V = [A.pax ? ['Passengers', num(r.pax || 0)] : ['Freight', num(r.cargo || 0) + ' t'], ['Revenue', money(r.revenue)], ['Fuel', money(r.fuel)], ['Other costs', money(r.other)], ['Round trip', r.hours ? (+r.hours).toFixed(1) + ' h' : '0 h'], ['Trips a day', (+r.trips || 0).toFixed(1)], ['Profit a trip', money(r.profit)]];
         keyed(est, V, v => v[0], v => { const d = h('dd'); const n = h('div', {}, h('dt', { text: v[0] }), d); n.d = d; return n; }, (n, v) => set(n.d, v[1]));
         const day = r.perDay != null ? r.perDay : r.profit; set(ft, r.ok === false ? '' : money(day)); cls(ft, 'neg', day < 0); show(ft.parentNode, r.ok !== false);
         show(why, r.ok === false); set(why, r.reason || ''); go.disabled = r.ok === false;

@@ -161,7 +161,7 @@ function search(g, starts, goals, size, avoid, own) {
       const tail = (dir + 4) & 7;
       for (let m = 0; m < 8; m++) {
         const tn = turn8(tail, m); if (tn > 2 || !(lk >> m & 1)) continue; const nx = x + D8[m][0], ny = y + D8[m][1], nt = idx(nx, ny); if (gr.strip.has(nt) || shut(nt)) continue;
-        let over = 0; for (let k = 1; k <= (size === 'L' ? 3 : size === 'M' ? 2 : 1); k++) { const tx = nx + D8[m][0] * k, ty = ny + D8[m][1] * k; if (inMap(tx, ty) && (ground[idx(tx, ty)] === G.RUNWAY || gr.strip.has(idx(tx, ty)))) over = 9; } // keep the tail off the runway
+        let over = 0; for (let k = 1; k <= (size === 'L' ? 3 : size === 'M' ? 2 : 1); k++) { const tx = nx + D8[m][0] * k, ty = ny + D8[m][1] * k; if (inMap(tx, ty) && (ground[idx(tx, ty)] === G.RUNWAY || gr.strip.has(idx(tx, ty)))) over = Math.max(over, 9); else if (inMap(tx, ty) && ground[idx(tx, ty)] === G.STAND) { const o = g.state.objects[g.state.occ[idx(tx, ty)]]; if (o && o.aircraft) over = 26; } } // keep the tail off the runway, and out of whoever is parked straight behind
         relax(nt * 16 + 8 + ((m + 4) & 7), kk + 2.6 * STEP[m] + over + [0, .7, 1.2][tn] + busy(Q, nt, m));
       }
       // Start rolling forward from here. Straight ahead is what a crew wants; turning on the spot is a last resort.

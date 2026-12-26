@@ -313,14 +313,15 @@ export function turnaroundTick(g, ac, dm) { // dm = game minutes since last call
 const VN = { amb: 'ambulance', fuel: 'fuel truck', tug: 'baggage tug', cater: 'catering truck', stairs: 'set of stairs', bus: 'apron bus', loader: 'cargo loader', deice: 'de-ice truck', pushback: 'tug' };
 function jobWanted(ac, k, v) { switch (k) { case 'pushback': case 'deice': case 'stairs': case 'fuel': case 'tug': case 'loader': return true; case 'bus': return true; case 'cater': return v.deboard > .5; } return true; }
 
+const SHOPS = [1.8, 3.9, 7, 11.4, 17.4]; // what a passenger spends, by level: the dear levels have to be worth their price
 function payTurn(g, ac) { // everything the airport earns from one turnaround, booked at pushback
   const st = g.state, T = AIRCRAFT[ac.type], F = st.fees, pax = ac.pax + ac.outPax, own = ac.kind === 'own', mins = Math.max(0, st.time - ac.parkT); let sum = 0; const e = (k, v) => { v = Math.round(v); if (v > 0) { earn(g, k, v); sum += v; } };
   if (!own && T.pax >= 20) e('passengers', pax * 14 * F.pax); else if (!own && !T.freighter) e('passengers', pax * 6 * F.pax);
-  if (T.pax >= 20) { e('shops', pax * (1.8 + 2.1 * (st.upgrades.retail || 0) + (st.upgrades.lounge || 0) * .9)); const lots = g._spaces ? clamp(g._spaces / Math.max(60, g._paxDay * .22), 0, 1) : 0; e('carpark', pax * .42 * lots * 7.5); }
+  if (T.pax >= 20) { e('shops', pax * (SHOPS[st.upgrades.retail || 0] + (st.upgrades.lounge || 0) * 3)); const lots = g._spaces ? clamp(g._spaces / Math.max(60, g._paxDay * .22), 0, 1) : 0; e('carpark', pax * .42 * lots * 18); }
   const ramp = ac.kind === 'visitor' && fboRamp(g, st.objects[ac.stand]);
   if (!own) e('parking', (T.stand === 'S' ? 3 : T.stand === 'M' ? 9 : 22) * (ramp ? 2.5 : 1) * (ac.based ? 0 : ac.night ? Math.min(mins, 240) : mins) * .55 * F.parking * (ac.gate ? 1.35 : 1)); e('cargo', (ac.cargo + ac.outCargo) * (T.freighter || ac.kind === 'freight' ? 62 : 34));
   if (ac.night && st.objects[ac.stand] && st.objects[ac.stand].kind === 'ga') e('overnight', (T.stand === 'S' ? 1600 : 6000) * F.parking); if (ac.based) ; else if (ac.mil) e('handling', { S: 1800, M: 6500, L: 16000 }[T.stand]); else if (ramp) e('handling', T.stand === 'S' ? 1300 + Math.min(4, T.fuel) * 600 : 11000); else if (ac.kind === 'visitor' && T.stand !== 'S') e('handling', 4500);
-  if (g._byKind.hotel && g._byKind.hotel.length && T.pax >= 20) e('hotel', pax * .06 * 95 * Math.min(1, g._byKind.hotel.length * 1500 / Math.max(1500, g._paxDay)));
+  if (g._byKind.hotel && g._byKind.hotel.length && T.pax >= 20) e('hotel', pax * .1 * 150 * Math.min(1, g._byKind.hotel.length * 2000 / Math.max(2000, g._paxDay)));
   if (sum) g.emit({ type: 'cash', amount: sum, x: ac.x, y: ac.y, label: T.freighter || ac.freight ? 'Freight' : ramp ? 'Private ramp' : 'Passengers' }); ac.turnRev = sum + (ac.fee || 0); { const c = ac.cid && st.contracts.find(c => c.id === ac.cid); if (c) c.earned = Math.round((c.earned || 0) + ac.turnRev); }
 }
 export function onAirborne(g, ac) {

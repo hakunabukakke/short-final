@@ -29,12 +29,15 @@ const app = {
   },
 };
 window.__app = app;
+// Auto starts with everything and takes a step down when the phone cannot keep up; the others stay as chosen.
+const GFX = { high: 0, medium: 1, low: 2 };
+app.graphics = function () { this.auto = !(this.settings.gfx in GFX); this.step_ = GFX[this.settings.gfx] || 0; this.renderer.setQuality(this.step_); };
 
 async function boot() {
   const bar = $('bar'), msg = $('loadmsg'), cv = $('map');
   try { Object.assign(app.settings, JSON.parse(store.get(SKEY) || '{}')); } catch (e) {}
   mount($('stage'), app.settings.sideways === true);
-  try { app.renderer = new Renderer(cv); } catch (e) { msg.textContent = 'This game needs WebGL 2, which this browser does not offer. Try a current version of Safari, Chrome, Edge or Firefox.'; return; }
+  try { app.renderer = new Renderer(cv); app.graphics(); } catch (e) { msg.textContent = 'This game needs WebGL 2, which this browser does not offer. Try a current version of Safari, Chrome, Edge or Firefox.'; return; }
   try { await app.renderer.load('assets/', p => { bar.style.width = Math.min(100, p * 100).toFixed(0) + '%'; }); }
   catch (e) { console.error(e); msg.textContent = 'The artwork did not finish loading. Check your connection and reload the page.'; return; }
   app.audio = new AudioEngine(); app.audio.setVolume(app.settings.volume); app.audio.setMusic(app.settings.music ?? .5);
@@ -46,7 +49,7 @@ async function boot() {
   app.game = game; app.fresh = fresh; app.tool = new ToolState(app); if (hot && hot.snapshot) hot.snapshot(() => ({ save: app.fresh ? null : app.game.save() }));
   app.ui = new UI($('ui'), {
     game: () => app.game, act: (n, ...a) => app.act(n, ...a), tool: app.tool, area: () => app.area, overlay: () => app.renderer && app.renderer.overlay, focus: (x, y, id) => app.focus(x, y, id), following: () => app.area && app.area.on ? app.area.follow : app.follow, unfollow: () => { app.unfollow(); if (app.area) app.area.follow = 0; }, audio: app.audio, saveNow: () => app.save(true), settings: app.settings, firstRun: fresh,
-    setSetting(k, v) { app.settings[k] = v; store.set(SKEY, JSON.stringify(app.settings)); if (k === 'volume') app.audio.setVolume(v); if (k === 'music') app.audio.setMusic(v); if (k === 'sideways') setForce(v === true); },
+    setSetting(k, v) { app.settings[k] = v; store.set(SKEY, JSON.stringify(app.settings)); if (k === 'volume') app.audio.setVolume(v); if (k === 'music') app.audio.setMusic(v); if (k === 'sideways') setForce(v === true); if (k === 'gfx') app.graphics(); },
     newGame(o) { app.start(new Game({ seed: (Math.random() * 1e9) | 0, name: (o && o.name) || 'Short Final', icao: (o && o.icao) || 'CYSF', region: o && o.region, starter: true })); app.fresh = false; app.save(); },
     started() { app.fresh = false; app.save(); }, exportSave: () => app.exportSave(), importSave: t => app.importSave(t),
     aircraftIcon: (type, w, h, c1, c2) => { const L = Object.values(AIRLINES).find(a => a.types.includes(type)) || SPECIAL_OPERATORS[type] || {}; return app.renderer.atlas.icon(type + '@2', w, h, c1 || L.c1, c2 || L.c2); },
@@ -57,13 +60,12 @@ async function boot() {
   let last = performance.now(), slow = 1, frames = 0, touched = last; for (const e of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'wheel', 'keydown', 'resize', 'orientationchange']) addEventListener(e, () => { touched = performance.now(); }, { capture: true, passive: true });
   // How many pictures a second are worth the battery: all of them under a finger, half while watching, a few when nothing moves.
   app.pace = now => {
-    if (now - touched < 1100 || app.fling || app.area && app.area.fling || app.ping) return 60; const st = app.game.state, w = st.weather.kind, u = app.ui; if (st.speed || u.board && u.board.el.isConnected) return 30; return !app.area.on && (w === 'rain' || w === 'snow' || w === 'storm') ? 20 : 8;
+    if (now - touched < 1100 || app.fling || app.area && app.area.fling || app.ping) return app.renderer.lean > 1 ? 40 : 60; const st = app.game.state, w = st.weather.kind, u = app.ui; if (st.speed || u.board && u.board.el.isConnected) return 30; return !app.area.on && (w === 'rain' || w === 'snow' || w === 'storm') ? 20 : 8;
   };
   const loop = now => {
     requestAnimationFrame(loop); if (document.hidden) return; const fps = app.pace(now), real = (now - last) / 1000; if (real < 1 / fps - .004) return; last = now; const dt = Math.min(real, .1);
     try { app.step(dt); } catch (e) { app.errs = (app.errs || 0) + 1; if (app.errs < 5) console.error(e); }
-    if (fps === 30 && ++frames > 60 && real < .5) { slow = slow * .97 + real * 30 * .03; if (slow > 1.4 && app.renderer.q > .35 && frames > 240) { // it cannot even manage thirty
-      app.renderer.q *= .7; if (app.renderer.q < .5) app.renderer.dprCap = Math.max(1.5, app.renderer.dprCap - .5); slow = 1; frames = 60; } }
+    if (app.auto && fps === 30 && ++frames > 60 && real < .5) { slow = slow * .97 + real * 30 * .03; if (slow > 1.4 && app.step_ < 2 && frames > 240) { app.renderer.setQuality(++app.step_); slow = 1; frames = 60; } } // it cannot even manage thirty
   };
   requestAnimationFrame(loop); setInterval(() => app.save(), 20000); addEventListener('visibilitychange', () => { if (document.hidden) app.save(); else wake(); }); addEventListener('pageshow', e => { if (e.persisted) wake(); });
   // Back from the background. If the pictures cannot be brought back the page starts over from the save made on the way out, at most once a minute.
