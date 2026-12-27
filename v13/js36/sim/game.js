@@ -13,6 +13,7 @@ import * as O from './airline.js';
 import * as X from './extras.js';
 import { stepAircraft, controlTraffic, rebuildQueues, tryApproach } from './aircraft.js';
 import { navigate } from './arrive.js';
+import { stepHelis, heliMinute, inspectHeli } from './heli.js';
 import { stepVehicles, crewTick, spawnCars, seedCars, startPlough } from './vehicles.js';
 import { inspect, inspectAircraft, board, wayOf, blocker } from './inspect.js';
 import { toSave, fromSave } from './save.js';
@@ -23,14 +24,14 @@ const STEP = .1, CTRL = .25;
 export class Game {
   constructor(opts = {}) {
     this.events = []; this._q = new Map(); this._ac = new Map(); this._veh = new Map(); this._paths = new Map(); this._vp = new Map(); this._depLoad = new Map(); this._arrLoad = new Map(); this._movers = 0; this._arrWait = null;
-    if (opts.__save) { const j = opts.__save; this.state = j.state; this.x = j.x; this.state.region = useRegion(j.state.region); this.x.reserve = null; this.debug = j.debug || { ghosts: 0, recovered: 0 }; { const st = this.state; st.season = st.season || seasonOf(st.time); if (st.autoPlough === undefined) st.autoPlough = true; st.unlocks = st.unlocks || {}; } this._paxDay = this.x.paxDay || 0; this._crowd = this.x.crowd || 0; B.refresh(this); B.trimRamps(this); rebuildQueues(this); for (const v of this.state.vehicles) this._veh.set(v.id, v); this.flags(); return; }
+    if (opts.__save) { const j = opts.__save; this.state = j.state; this.x = j.x; this.state.region = useRegion(j.state.region); this.x.reserve = null; this.debug = j.debug || { ghosts: 0, recovered: 0 }; { const st = this.state; st.season = st.season || seasonOf(st.time); if (st.autoPlough === undefined) st.autoPlough = true; st.unlocks = st.unlocks || {}; st.helis = st.helis || []; } this._paxDay = this.x.paxDay || 0; this._crowd = this.x.crowd || 0; B.refresh(this); B.trimRamps(this); rebuildQueues(this); for (const v of this.state.vehicles) this._veh.set(v.id, v); this.flags(); return; }
     const seed = (Number.isFinite(+opts.seed) ? +opts.seed : Math.floor(Math.random() * 1e9)) >>> 0, t0 = 7 * 60;
     this.debug = { ghosts: 0, recovered: 0 }; this._paxDay = 0; this._crowd = 0;
     this.x = { rng: (seed ^ 0x5bd1e995) | 0, sim: 0, play: 0, ctl: 0, min: t0, nid: 0, aid: 0, vid: 0, cid: 0, pid: 0, ord: 0, undo: [], reserve: null, nextOffer: t0 + 14, nextGA: t0 + 75, spec: {}, goals: {}, newsAt: {}, newsI: {}, bump: 0, lateAvg: .12, paxFlow: 0, paxDay: 0, crowd: 0, fuelMean: 900, fuelDay: 0, red: 0, signed: 0, block: 0, runwayBusy: 0, now: 1, plough: null, fire: null, letters: {}, flow: {}, inMin: {} };
     const up = {}; for (const k in UPGRADES) up[k] = 0;
     this.state = {
       time: t0, speed: 1, name: String(opts.name || 'Short Final Field').slice(0, 32), icao: fixIcao(opts.icao), cash: 1500000, loan: 0, level: 1, rating: 48, seed, region: useRegion(opts.region),
-      ground: new Uint8Array(N * N), occ: new Uint16Array(N * N), scen: new Uint8Array(N * N), height: new Uint8Array((N + 1) * (N + 1)), owned: new Uint8Array(25), look: new Uint8Array(N * N), mapRev: 1, objects: {}, aircraft: [], vehicles: [], contracts: [], offers: [],
+      ground: new Uint8Array(N * N), occ: new Uint16Array(N * N), scen: new Uint8Array(N * N), height: new Uint8Array((N + 1) * (N + 1)), owned: new Uint8Array(25), look: new Uint8Array(N * N), mapRev: 1, objects: {}, aircraft: [], helis: [], vehicles: [], contracts: [], offers: [],
       fuel: { tonnes: 0, cap: 0, price: 900, avgCost: 900, markup: .15, history: [900], auto: false }, weather: null, fees: { landing: 1, pax: 1, parking: 1 }, upgrades: up, own: null, season: seasonOf(t0), autoPlough: true, unlocks: {},
       stats: { today: E.freshDay(), yesterday: null, total: { pax: 0, flights: 0, cargo: 0, onTime: 1, onT: 0, sch: 0 }, history: [], income: {}, expense: {}, construction: 0, best: 0 }, log: [], spotted: {}, goals: [], advice: [],
     };
@@ -65,13 +66,13 @@ export class Game {
   step(dt) {
     const st = this.state, x = this.x; x.sim += dt; st.time += dt * TIME.minPerSec; navigate(this, dt); const L = st.aircraft; let gone = false;
     for (let i = 0; i < L.length; i++) { const a = L[i]; if (a.phase !== 'inbound' && a.phase !== 'hold') stepAircraft(this, a, dt); if (a.gone) gone = true; }
-    stepVehicles(this, dt); if (x.plough || x.fire) crewTick(this, dt); if (x.inc) incidentTick(this, dt); if (x.crewHome && x.crewHome.length) crewsHome(this, dt);
+    stepHelis(this, dt); stepVehicles(this, dt); if (x.plough || x.fire) crewTick(this, dt); if (x.inc) incidentTick(this, dt); if (x.crewHome && x.crewHome.length) crewsHome(this, dt);
     x.ctl += dt; if (x.ctl >= CTRL) { const d = x.ctl; x.ctl = 0; if (x.mig) B.stretchOld(this); if (x.orders && x.orders.length && B.orderTick(this)) this.after(); controlTraffic(this); for (let i = 0; i < L.length; i++) if (L[i].phase === 'turnaround') { F.turnaroundTick(this, L[i], d * TIME.minPerSec); if (L[i].gone) gone = true; } spawnCars(this, d); }
     while (x.min < Math.floor(st.time)) { x.min++; this.minute(x.min); } for (let i = 0; i < L.length; i++) if (L[i].gone) { gone = true; break; }
     if (gone) { for (const a of L) if (a.gone) { if (a.kind === 'own') O.ownGone(this, a, false); this._ac.delete(a.id); this._paths.delete(a.id); } st.aircraft = L.filter(a => !a.gone); }
   }
   minute(m) {
-    const st = this.state, x = this.x; this.flags(); if (m % 1440 === 0 || !st.season) { const s = seasonOf(m), old = st.season; st.season = s; if (old && old.key !== s.key) { this.emit({ type: 'season', key: s.key, name: s.name }); news(this, s.key); this.log('info', s.name + ' has arrived.'); } } if (x.reserve && st.time > x.reserve.until) { x.reserve = null; this.log('warn', 'The construction hold ran out and traffic is moving again.'); } F.scheduleTick(this); F.flightTick(this, 1); O.ownTick(this, 1);
+    const st = this.state, x = this.x; this.flags(); if (m % 1440 === 0 || !st.season) { const s = seasonOf(m), old = st.season; st.season = s; if (old && old.key !== s.key) { this.emit({ type: 'season', key: s.key, name: s.name }); news(this, s.key); this.log('info', s.name + ' has arrived.'); } } if (x.reserve && st.time > x.reserve.until) { x.reserve = null; this.log('warn', 'The construction hold ran out and traffic is moving again.'); } F.scheduleTick(this); F.flightTick(this, 1); heliMinute(this); O.ownTick(this, 1);
     if (m % 10 === 0) { X.basedTick(this); if (m % 1440 === 1320) X.basedNight(this); const k = weatherTick(this, 10); if (k === 'snow' || k === 'fog' || k === 'storm') news(this, k); if (x.wx.cur.kind === 'chinook' && !x.chin) news(this, 'chinook'); x.chin = x.wx.cur.kind === 'chinook'; this._crowd = this._termCap ? x.paxFlow * .65 / this._termCap : x.paxFlow > 5 ? 2 : 0; if (st.autoPlough !== false && !x.reserve && !x.plough && this._byKind.snow) { const rw = this._rws.filter(r => (r.snow || 0) > .26).sort((a, b) => b.snow - a.snow)[0]; if (rw) startPlough(this, rw); } }
     for (const rw of this._rws) if (rw.queue > 3) x.runwayBusy += .15;
     x.block = Math.min(10, x.block) * .97; x.crewWait = Math.min(62, x.crewWait || 0) * .97; x.runwayBusy = Math.min(5.8, x.runwayBusy) * .97; // delays are forgotten in half an hour or so: a warning is about now
@@ -140,7 +141,7 @@ export class Game {
   renameAirport(name, icao) { const st = this.state; if (name != null && String(name).trim()) st.name = String(name).trim().slice(0, 32); if (icao != null) st.icao = fixIcao(icao); report(this); return { ok: true }; }
   setSpeed(n) { n = +n; if (!TIME.speeds.includes(n)) return { ok: false, reason: 'Bad speed' }; this.state.speed = n; return { ok: true }; }
   inspect(x, y, id) { return id !== undefined && id !== null ? this.inspectAircraft(id) : inspect(this, x, y); }
-  inspectAircraft(id) { const a = this._ac.get(id); return a ? inspectAircraft(this, a) : null; }
+  inspectAircraft(id) { const a = this._ac.get(id); if (a) return inspectAircraft(this, a); const h = (this.state.helis || []).find(h => h.id === id); return h ? inspectHeli(this, h) : null; }
   board() { return board(this); }
   dayPlan() { return F.dayPlan(this); } // booked flights by the hour, and how full the runways are
   wayOf(id) { const a = this._ac.get(id); return a ? wayOf(this, a) : null; }   // where it still has to taxi

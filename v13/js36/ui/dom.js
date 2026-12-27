@@ -167,4 +167,4 @@ export function chips(defs, get, pick, label) {
 }
 // The five groups that 25 aircraft fall into.
 export const GROUPS = [['light', 'Light'], ['reg', 'Regional'], ['narrow', 'Narrow'], ['wide', 'Wide'], ['frt', 'Freight'], ['spec', 'Rare']];
-export const groupOf = A => A.special ? 'spec' : A.freighter ? 'frt' : A.stand === 'S' || /long range/i.test(A.cls) ? 'light' : A.stand === 'L' ? 'wide' : /region/i.test(A.cls) ? 'reg' : 'narrow';
+export const groupOf = A => A.heli ? 'heli' : A.special ? 'spec' : A.freighter ? 'frt' : A.stand === 'S' || /long range/i.test(A.cls) ? 'light' : A.stand === 'L' ? 'wide' : /region/i.test(A.cls) ? 'reg' : 'narrow';

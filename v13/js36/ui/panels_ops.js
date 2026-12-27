@@ -177,7 +177,7 @@ export function kv(dl, rows) {
 // ---- spotter's log
 export function log(body, ui) {
   const types = Object.keys(AIRCRAFT), head = h('p', { class: 'lead' }), grid = h('div', { class: 'spots' }); 
-  let f = ui.logFilter || 'all'; const chip = chips([['all', 'All'], ['seen', 'Seen'], ...GROUPS], () => f, id => { f = ui.logFilter = id; ui.refresh(); }, 'Show'); body.append(head, chip, grid);
+  let f = ui.logFilter || 'all'; const chip = chips([['all', 'All'], ['seen', 'Seen'], ...GROUPS, ['heli', 'Helicopters']], () => f, id => { f = ui.logFilter = id; ui.refresh(); }, 'Show'); body.append(head, chip, grid);
   const none = h('p', { class: 'mut', text: 'Nothing here yet. Keep the binoculars handy.' }); body.append(none);
   return () => {
     const S = ui.game.state.spotted || {}; const got = types.filter(t => S[t]).length;

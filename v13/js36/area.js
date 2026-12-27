@@ -1,5 +1,6 @@
 // The terminal area: the country around the airport from above, with everybody flying in, holding and climbing away.
 // It only watches the simulation. Positions follow from where a flight stands in its approach, so nothing here can hold anything up.
+import { everybody } from './sim/util.js';
 import { AIRCRAFT, G, ITEMS } from './config.js';
 import { TILE, FAR, fixAt, postOf, kmOf, along, frame, enRoute, expects, holding, HOLDL, turnIn, turned, wayOut, outKm, FT } from './sim/arrive.js';
 import { regionOf } from './regions.js';
@@ -8,7 +9,7 @@ import { rwPoint, centreOf, isDiag } from './sim/geom.js';
 import { view, pt } from './view.js';
 import { Land } from './render/land.js';
 const SPAN = 300, HALF = SPAN / 2, TD = 5.2, clamp = (v, a, b) => v < a ? a : v > b ? b : v, TAU = Math.PI * 2;
-export const ICAO = { dh7f: 'DHC7', dh8f: 'DH8D', b73f: 'B738', b75f: 'B752', cf18: 'F18', f35a: 'F35', ct14: 'CL41', c130: 'C30J', dc3: 'DC3', a321: 'A21N', conc: 'CONC', l1049: 'CONI', sgt: 'SGUP', comet: 'COMT', glf6: 'GLF6', bcs3: 'BCS3', e175: 'E75L' };
+export const ICAO = { ec35: 'EC35', a139: 'A139', as50: 'AS50', dh7f: 'DHC7', dh8f: 'DH8D', b73f: 'B738', b75f: 'B752', cf18: 'F18', f35a: 'F35', ct14: 'CL41', c130: 'C30J', dc3: 'DC3', a321: 'A21N', conc: 'CONC', l1049: 'CONI', sgt: 'SGUP', comet: 'COMT', glf6: 'GLF6', bcs3: 'BCS3', e175: 'E75L' };
 
 // ---- the land -----------------------------------------------------------------------------------
 const hs = (x, y, s) => { let h = (x * 374761393 + y * 668265263 + s * 1274126177) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
@@ -42,7 +43,7 @@ export class Area {
   get game() { return this.app.game; }
   get region() { return regionOf(this.game.state.region); }
   open(id) {
-    if (id) this.sel = id; if (this.on) return; this.on = true; this.cv.hidden = false; document.getElementById('labels').style.visibility = 'hidden'; this.app.ui.root.classList.add('inarea'); this.app.follow = 0; this.seen.clear(); this.follow = 0; this.over = 1; this.size(); if (!id && this.cam.set) { this.cam.x = this.cam.y = 0; this.bound(); } if (!this.cam.set) { this.cam.set = 1; this.cam.x = this.cam.y = 0; this.cam.s = this.min() * 1.02; } this.land(true); this.country.fresh = true; if (id) { const b = this.game.state.aircraft.find(q => q.id === id), w = b && this.place(b); if (w) { this.cam.s = Math.max(this.cam.s, this.min() * 2.4); this.cam.x = w.p[0]; this.cam.y = w.p[1]; this.bound(); } } this.app.ui.areaChanged && this.app.ui.areaChanged(true);
+    if (id) this.sel = id; if (this.on) return; this.on = true; this.cv.hidden = false; document.getElementById('labels').style.visibility = 'hidden'; this.app.ui.root.classList.add('inarea'); this.app.follow = 0; this.seen.clear(); this.follow = 0; this.over = 1; this.size(); if (!id && this.cam.set) { this.cam.x = this.cam.y = 0; this.bound(); } if (!this.cam.set) { this.cam.set = 1; this.cam.x = this.cam.y = 0; this.cam.s = this.min() * 1.02; } this.land(true); this.country.fresh = true; if (id) { const b = everybody(this.game.state).find(q => q.id === id), w = b && this.place(b); if (w) { this.cam.s = Math.max(this.cam.s, this.min() * 2.4); this.cam.x = w.p[0]; this.cam.y = w.p[1]; this.bound(); } } this.app.ui.areaChanged && this.app.ui.areaChanged(true);
   }
   close() { if (!this.on) return; this.on = false; this.follow = 0; this.cv.hidden = true; document.getElementById('labels').style.visibility = ''; this.app.ui.root.classList.remove('inarea'); this.app.ui.areaChanged && this.app.ui.areaChanged(false); }
   size() { const d = Math.min(3, window.devicePixelRatio || 1), W = Math.round(view.W * d), H = Math.round(view.H * d); if (this.cv.width !== W || this.cv.height !== H) { this.cv.width = W; this.cv.height = H; } this.d = d; this.bound(); }
@@ -56,7 +57,7 @@ export class Area {
   fix(i) { const s = this.game.state.seed || 11, C = 'BDFGKLMNPRSTV', O = 'AEIOU', p = (T, k) => T[Math.floor(hs(i, k, s & 65535) * T.length)]; return p(C, 1) + p(O, 2) + p(C, 3) + p(O, 4) + p(C, 5); } // five letters somebody could say on the radio
   expects(a) { return expects(this.game, a); }
   place(a, o = 0) { // o: a moment before or after now
-    const g = this.game, st = g.state;
+    const g = this.game, st = g.state; if (a.kind === 'heli') return a.phase === 'h_in' || a.phase === 'h_out' ? { p: kmOf(a.x + Math.cos(a.hdg) * a.speed * o, a.y + Math.sin(a.hdg) * a.speed * o), alt: a.z * FT, k: a.phase === 'h_in' ? 'app' : 'dep' } : null;
     if (a.phase === 'inbound' || a.phase === 'hold') { const rw = this.expects(a), w = enRoute(g, a, rw, rw ? rw.active : 0, o); if (w && w.k === 'hold' && !w.go) { let n = 0; for (const b of st.aircraft) if (b !== a && b.phase === 'hold' && ((b.hsT ?? b.readyT) < (a.hsT ?? a.readyT) || (b.hsT ?? b.readyT) === (a.hsT ?? a.readyT) && b.id < a.id) && postOf(g, b) === w.i) n++; w.alt = 7000 + Math.min(n, 9) * 1000; } return w; }
     const rw = st.objects[a.runway], here = k => ({ p: kmOf(a.x + Math.cos(a.hdg) * a.speed * o, a.y + Math.sin(a.hdg) * a.speed * o), alt: a.z * FT, k });
     if ((a.phase === 'approach' || a.phase === 'flare') && rw) { if (a.u >= -FAR || a.u0 === undefined || a.u0 > -FAR - 1) { const w = here('app'); w.i = postOf(g, a); w.u = a.u; return w; } const L = this.turn(a, rw), f = turned(a.type, clamp((a.u + a.speed * o - a.u0) / (-FAR - a.u0), 0, 1), L.len); return { p: along(L, L.len * f), alt: L.alt + ((TD + FAR) * .15 * FT - L.alt) * f, k: 'app', i: postOf(g, a), u: a.u }; }
@@ -77,16 +78,16 @@ export class Area {
       else if (l <= (s.lost ? 9 : 30) * dt + .05) { s.x = w.p[0]; s.y = w.p[1]; s.lost = 0; if (l > .003) { const h = Math.atan2(dy, dx); s.h = s.h === null ? h : s.h + clamp(wrap(h - s.h), -3.4 * dt, 3.4 * dt); } } // on its path
       else if (dt > 0) { s.lost = (s.lost || 0) + dt; const h = Math.atan2(dy, dx); if (s.h === null) s.h = h; const e = wrap(h - s.h), r = (1 + s.lost * .12) * dt; s.h += clamp(e, -r, r); const v = Math.min(l, 5.4 * dt * (.6 + .4 * Math.max(0, Math.cos(e)))); s.x += Math.cos(s.h) * v; s.y += Math.sin(s.h) * v; } // cleared to somewhere else: it turns and flies there
       s.alt = s.alt === undefined ? w.alt : s.alt + clamp(w.alt - s.alt, -2600 * dt, 2600 * dt); { const T = s.tr, e = T[T.length - 1]; if (!e || Math.hypot(e[0] - s.x, e[1] - s.y) > 1.1) { if (e && Math.hypot(e[0] - s.x, e[1] - s.y) > 30) T.length = 0; T.push([s.x, s.y]); if (T.length > 26) T.shift(); } } out.push({ id, tr: s.tr, x: s.x, y: s.y, h: s.h === null ? 0 : s.h, alt: s.alt, k: w.k, w, ...a }); };
-    for (const a of g.state.aircraft) { const w = this.place(a); if (w) put(a.id, w, { type: a.type, c1: a.c1, c2: a.c2, fl: a.flight, em: a.emerg || a.burn > 0, hold: a.hold, why: a.why, burn: a.burn }, o => this.place(a, o)); }
+    for (const a of everybody(g.state)) { const w = this.place(a); if (w) put(a.id, w, { type: a.type, c1: a.c1, c2: a.c2, fl: a.flight, em: a.emerg || a.burn > 0, hold: a.hold, why: a.why, burn: a.burn }, o => this.place(a, o)); }
     for (const e of g.x.deps || []) { const w = this.departed(e); if (w && !live.has(e.id)) put(e.id, w, { type: e.type, c1: e.c1, c2: e.c2, fl: e.fl }, o => this.departed(e, o)); }
     for (const id of this.seen.keys()) if (!live.has(id)) { this.seen.delete(id); this.own.delete(id); } return out;
   }
   // called every frame, open or not: hands a followed aircraft from one map to the other
   frame(dt) {
     const g = this.game, st = g.state, app = this.app; this.t += dt;
-    if (!this.on) { if (this.t > 3) { this.land(); const L = this.country; if (!L.ready && L.row >= 384 && this.app.renderer.ok) L.build(); } const a = app.follow && st.aircraft.find(a => a.id === app.follow); if (a && (a.phase === 'goaround' && a.z > 2.5 || a.phase === 'hold' || a.phase === 'inbound' || a.phase === 'climb' && a.z > 5 || a.phase === 'approach' && a.u < -30)) { const id = a.id; this.open(id); this.follow = id; } return; }
+    if (!this.on) { if (this.t > 3) { this.land(); const L = this.country; if (!L.ready && L.row >= 384 && this.app.renderer.ok) L.build(); } const a = app.follow && everybody(st).find(a => a.id === app.follow); if (a && (a.far || a.phase === 'goaround' && a.z > 2.5 || a.phase === 'hold' || a.phase === 'inbound' || a.phase === 'climb' && a.z > 5 || a.phase === 'approach' && a.u < -30)) { const id = a.id; this.open(id); this.follow = id; } return; }
     this.dtm = Math.min(.1, dt) * 2 * st.speed; this.size(); this.land(true); this.cam.held = !this.follow; this.drawn = this.country.draw(g, this.cam, dt); const S = this.S = this.sky(), c = this.cam;
-    if (this.follow) { const a = st.aircraft.find(a => a.id === this.follow), s = S.find(s => s.id === this.follow); if (a && (a.phase === 'approach' && a.u > -13 || a.phase === 'flare' || a.phase === 'rollout')) { const id = a.id; this.close(); app.focus(a.x, a.y, id); return; } if (s) { const q = 1 - Math.exp(-dt * 4); c.x += (s.x - c.x) * q; c.y += (s.y - c.y) * q; this.bound(); } else if (!a) this.follow = 0; }
+    if (this.follow) { const a = everybody(st).find(a => a.id === this.follow), s = S.find(s => s.id === this.follow); if (a && (a.kind === 'heli' && a.phase === 'h_in' && !a.far || a.phase === 'approach' && a.u > -13 || a.phase === 'flare' || a.phase === 'rollout')) { const id = a.id; this.close(); app.focus(a.x, a.y, id); return; } if (s) { const q = 1 - Math.exp(-dt * 4); c.x += (s.x - c.x) * q; c.y += (s.y - c.y) * q; this.bound(); } else if (!a) this.follow = 0; }
     if (this.fling) { c.x -= this.fling[0] * dt / c.s; c.y -= this.fling[1] * dt / c.s; const e = Math.exp(-dt * 5); this.fling[0] *= e; this.fling[1] *= e; if (Math.hypot(...this.fling) < 12) this.fling = null; this.bound(); }
     this.draw(S);
   }
@@ -152,7 +153,7 @@ export class Area {
   }
   tap(x, y) {
     let b = null, d = 30; for (const s of this.S || []) { if (s.sx === undefined) continue; const q = Math.min(Math.hypot(s.sx - x, s.sy - y), Math.hypot(s.sx - x, s.sy - 28 - y)); if (q < d) { d = q; b = s; } } this.app.audio.play('click');
-    if (b) { this.sel = b.id; const a = this.game.state.aircraft.find(a => a.id === b.id); if (a) this.app.ui.showInspect({ kind: 'aircraft', id: a.id, title: a.flight, lines: [], ...this.game.inspectAircraft(a.id) }); else this.follow = b.id; return; }
+    if (b) { this.sel = b.id; const a = everybody(this.game.state).find(a => a.id === b.id); if (a) this.app.ui.showInspect({ kind: 'aircraft', id: a.id, title: a.flight, lines: [], ...this.game.inspectAircraft(a.id) }); else this.follow = b.id; return; }
     this.sel = 0; const [X, Y] = this.toScreen([0, 0]); if (Math.hypot(X - x, Y - y) < 34) this.close(); else this.app.ui.showInspect(null);
   }
   input() {

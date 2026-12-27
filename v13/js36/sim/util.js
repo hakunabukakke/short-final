@@ -7,6 +7,7 @@ export const lerp = (a, b, t) => a + (b - a) * t;
 export const idx = (x, y) => y * N + x;
 export const inMap = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
 export const LEN = t => AIRCRAFT[t].len / 18;       // aircraft length in tiles
+export const everybody = st => st.helis && st.helis.length ? st.aircraft.concat(st.helis) : st.aircraft; // airplanes, and the helicopters with their list of their own
 export const SIZE_N = { S: 1, M: 2, L: 3 };
 
 // Seeded generator (mulberry32). The state lives in g.x so saves resume exactly.
@@ -45,7 +46,7 @@ export const airlineOf = (g, code) => code === 'OWN'
   ? (g.state.own || { name: 'Your airline', code: 'OWN', c1: '#444444', c2: '#dddddd' })
   : AIRLINES[code];
 export function opName(g, ac) {
-  const M = MILITARY[ac.type]; if (ac.mil && M) return String(ac.reg).includes('-') ? 'US Air Force' : M.name;
+  if (ac.kind === 'heli') return ac.op; const M = MILITARY[ac.type]; if (ac.mil && M) return String(ac.reg).includes('-') ? 'US Air Force' : M.name;
   if (ac.airline === 'SPC') return SPECIAL_OPERATORS[ac.type] ? SPECIAL_OPERATORS[ac.type].name : 'Private';
   const a = airlineOf(g, ac.airline); return a ? a.name : 'Private';
 }

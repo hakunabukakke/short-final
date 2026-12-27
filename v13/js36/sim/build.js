@@ -1,4 +1,5 @@
 // Building, demolishing, land, and everything derived from the map (gates, links, road access, names).
+import { padBusy } from './heli.js';
 import { N, BORDER, PARCEL, G, DIR, AIRCRAFT, ITEMS, LOOK, LOOK_ON, LEVELS, RWY_UPGRADES, UPGRADES, rwyFt } from '../config.js';
 import { idx, inMap, clamp, money } from './util.js';
 import { graphOf, standEntry, standLinked, parkPoint } from './graph.js';
@@ -426,7 +427,7 @@ export const touches = (R, a) => (a.runway && R.rws.includes(a.runway)) || (a.st
 const ON_RWY = new Set(['approach', 'flare', 'rollout', 'pushback', 'taxi_out', 'lineup', 'takeoff']);
 export function runwayBusy(g, rw) { if (rw.user === -1) return 'ploughs are on it'; const u = g._ac.get(rw.user || rw.next || rw.lu); if (u) return u.flight + ' is using it'; for (const a of g.state.aircraft) if ((a.runway === rw.id && ON_RWY.has(a.phase)) || (a.zones && a.zones.some((z, i) => i >= a.zr && z.r === rw.id)) || (a.nx && a.nx.zones.some(z => z.r === rw.id))) return a.flight + ' is cleared to it'; if (g.x.plough && g.x.plough.rw === rw.id) return 'ploughs are heading for it'; return null; }
 const tileBusy = (g, t) => { const q = g._q.get(t); return q && q.length ? (g._ac.get(q[0].id) || { flight: 'An aircraft' }).flight : null; };
-const objBusy = (g, o) => { if (o.type === 'runway') return runwayBusy(g, o); if (o.aircraft) { const a = g._ac.get(o.aircraft); return (a ? a.flight : 'an aircraft') + (a && (a.phase === 'turnaround' || a.phase === 'stored') ? ' is parked on it' : ' is cleared to it'); } return null; };
+const objBusy = (g, o) => { if (o.type === 'runway') return runwayBusy(g, o); if (o.aircraft) { const a = g._ac.get(o.aircraft); return (a ? a.flight : 'an aircraft') + (a && (a.phase === 'turnaround' || a.phase === 'stored') ? ' is parked on it' : ' is cleared to it'); } return ITEMS[o.type].pads ? padBusy(g, o) : null; };
 
 // ---- moving ------------------------------------------------------------------------------------
 // Anything but a runway or a line can be picked up and put down somewhere else for a share of its price. It keeps its name and its stock.

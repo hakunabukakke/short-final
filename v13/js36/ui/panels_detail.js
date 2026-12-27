@@ -1,5 +1,5 @@
 // One thing at a time: an aircraft of yours, an aircraft type, an offer, a contract. Each opens from a list and goes back to it.
-import { AIRCRAFT, AIRLINES, DESTS, SIZE_NAME, SPECIALS, SPECIAL_OPERATORS, rwyFt, ITEMS, MILITARY } from '../config.js';
+import { AIRCRAFT, AIRLINES, DESTS, SIZE_NAME, SPECIALS, SPECIAL_OPERATORS, rwyFt, ITEMS, MILITARY, HELIS } from '../config.js';
 import { SOON, renewFee } from '../sim/extras.js';
 import { h, set, cls, show, keyed, btn, askBtn, bar, money, moneyS, num, clock, dayOf, dur, pct, plural } from './dom.js';
 import { icon, setIcon } from './icons.js';
@@ -11,7 +11,7 @@ const STATUS = { delivery: 'On its delivery flight', away: 'Away', inbound: 'Inb
 export const statusName = s => STATUS[s] || String(s || '').replace(/^./, c => c.toUpperCase());
 export const fin = (c1, c2, big) => { const k = drawFin(big ? 66 : 48, big ? 55 : 40, c1, c2); k.classList.add('fin'); return k; };
 export const airlineOf = c => AIRLINES[c] || { name: c, c1: '#777777', c2: '#cccccc' };
-export const liveryOf = (ui, t) => MILITARY[t] || SPECIAL_OPERATORS[t] || Object.values(AIRLINES).find(a => a.types.includes(t)) || AIRLINES.PRL;
+export const liveryOf = (ui, t) => HELIS[t] || MILITARY[t] || SPECIAL_OPERATORS[t] || Object.values(AIRLINES).find(a => a.types.includes(t)) || AIRLINES.PRL;
 const hero = (type, o, cap) => h('div', { class: 'hero' + (o.dark ? ' un' : '') }, drawPlane(type, 270, 92, o), cap && h('small', { text: cap }));
 
 // ---- needs, with a way to act on the ones still missing
@@ -97,7 +97,7 @@ export function openType(ui, t) {
     return () => {
       const st = ui.game.state, s = S && specialInfo(ui, t), R = activeRunways(st), longest = Math.max(0, ...R.map(r => r.len || Math.max(r.w, r.h))), stands = Object.values(st.objects || {}).filter(q => q.code && RANK[q.size] >= RANK[A.stand] && (q.kind === 'cargo') === !!A.freighter).length;
       kv(dl, [['Class', A.cls], [A.pax ? 'Seats' : 'Freight', A.pax ? num(A.pax) : num(A.cargo) + ' t'], ['Range', num(A.range) + ' km'], ['Length and span', `${A.len} m, ${A.span} m`], ['Turnaround', dur(A.turn)], ['Fuel a turn', A.fuel + ' t'], S ? [A.pax ? 'Fares' : 'Rates', S.fare.toFixed(1) + ' times the usual'] : null].filter(Boolean));
-      const F = [{ text: `Runway of ${A.rwy} tiles, ${rwyFt(A.rwy)}`, ok: longest >= A.rwy }, { text: `${SIZE_NAME[A.stand]} ${A.freighter ? 'cargo ' : ''}stand`, ok: stands > 0 }]; if (!S && A.lvl > 1) F.push({ text: `Airport class ${A.lvl}`, ok: st.level >= A.lvl });
+      const F = A.heli ? [{ text: t === 's92' ? 'A heliport' : 'A helipad or a heliport', ok: Object.values(st.objects || {}).some(q => q.type === 'heliport' || q.type === 'pad' && t !== 's92') }] : [{ text: `Runway of ${A.rwy} tiles, ${rwyFt(A.rwy)}`, ok: longest >= A.rwy }, { text: `${SIZE_NAME[A.stand]} ${A.freighter ? 'cargo ' : ''}stand`, ok: stands > 0 }]; if (!S && A.lvl > 1) F.push({ text: `Airport class ${A.lvl}`, ok: st.level >= A.lvl });
       keyed(fit, F, n => n.text, n => { const ic = icon('tick', 22), li = h('li', {}, ic, h('span', { text: n.text })); li.ic = ic; return li; }, (li, n) => { setIcon(li.ic, n.ok ? 'tick' : 'cross'); cls(li, 'no', !n.ok); });
       const locked = S && !s.unlocked; show(ph, locked && (s.needs || []).length); show(pn, locked); if (locked) pn.up(s.needs);
       const L = (st.spotted || {})[t]; set(log, L ? `In your log: ${plural(L.count, 'visit')}, first on day ${dayOf(L.first)}.` : 'Not in your log yet.');

@@ -1,5 +1,6 @@
 // Short Final user interface. Builds everything inside #ui. See SPEC.md for the contract.
-import { N, RWY_UPGRADES, ITEMS, CATS, LEVELS, AIRCRAFT, AIRLINES, SPECIALS, rwyFt } from '../config.js';
+import { everybody } from '../sim/util.js';
+import { N, RWY_UPGRADES, ITEMS, CATS, menuOf, LEVELS, AIRCRAFT, AIRLINES, SPECIALS, rwyFt } from '../config.js';
 import { h, set, cls, show, sty, keyed, btn, moneyS, cashText, clock, p3, wind10, clear, seasonOf } from './dom.js';
 import { REGIONS } from '../regions.js';
 import { view, rect, onView, screenFill } from '../view.js';
@@ -15,11 +16,12 @@ import { paper, welcome, TIPS } from './news.js';
 const SHORT = { // what it is for, in one breath; shown on the build cards. The full description is in config
   taxi: 'Lets aircraft roll between the runway and the stands', runway: 'For landing and taking off. Longer takes bigger aircraft', apron: 'Plain concrete. Trucks drive faster on it',
   stand_s: 'Parking for small turboprops and light jets', ramp_m: 'Parking for one big private jet, a Falcon or a G650', ramp_l: 'Parking for a Hercules or a C-17 on a fuel stop', stand_m: 'Parking for airliners, Dash 8 up to A321. A gate when it touches a terminal', stand_l: 'Parking for wide bodies like the 787', cargo_m: 'Parking for smaller freighters. Needs a warehouse', cargo_l: 'Parking for 767 and 747 freighters. Needs a warehouse',
+  pad: 'One helicopter at a time: air ambulance, private and sightseeing flights', heliport: 'Three spots, hangar and fuel. Brings the big crew helicopters too',
   term_s: 'Passengers: 90 an hour. Needs a road', term_m: 'Passengers: 320 an hour. Needs a road', term_l: 'Passengers: 1,100 an hour, with customs. Needs a road', concourse_s: 'Brick wing for the regional terminal, for more gates', concourse: 'Makes a terminal longer, for more gates',
   tower: 'Up to 11 aircraft moving at once, not 2, and closer landings', deice: 'Goes over a taxiway. Trucks spray departures here, so gates stay free', base_m: 'Home of one of your own aircraft. The door needs a taxiway', base_l: 'Home of one of your wide bodies. The door needs a taxiway', lounge: 'Keeps the private ramps beside it for your own jets, at better fares. Needs a road', tower_l: '14 more moving at once, and close landings even in fog', fuel: 'Holds the fuel you sell to aircraft. Trucks start here', warehouse: 'Handles freight. Cargo stands need one', hangar: 'Keeps two aircraft of your own airline, and earns repair work', fire: 'Fire trucks and rescue. Bigger jets need it', snow: 'Ploughs the runways and de-ices aircraft',
   road: 'Joins terminals and parking to the highway', parking: 'Earns parking fees. 90 cars, needs a road', fbo: 'For private flyers. Stands within 8 tiles earn far more from them', parkade: 'Earns parking fees. 600 cars, needs a road', hotel: 'Earns from passengers staying over. Needs a road', station: 'Brings passengers by train. Counts as 900 parking spaces',
   taxi_g: 'Green lights down the middle. Drag over a plain one to light it', tarmac: 'Dark asphalt instead of concrete', brick: 'Red pavers for squares and forecourts', flowers: 'Rows of tulips in every colour', lawn: 'Grass mown in stripes',
-  letters: 'Your airport code, big enough to read from the air', flags: 'Three tall flags in your colours', beacon: 'A turning light at night, white and green', prop: 'A great propeller on a stone', hill: 'For the people with long lenses', wtower: 'Checkered, so nobody flies into it', radar: 'A turning antenna, for looks', heli: 'With a helicopter parked on it', fount: 'A paved square with benches and blossom', globe: 'The world in steel, with an airliner around it',
+  letters: 'Your airport code, big enough to read from the air', flags: 'Three tall flags in your colours', beacon: 'A turning light at night, white and green', prop: 'A great propeller on a stone', hill: 'For the people with long lenses', wtower: 'Checkered, so nobody flies into it', radar: 'A turning antenna, for looks', heli: 'An old one on a pad of its own, for looks', fount: 'A paved square with benches and blossom', globe: 'The world in steel, with an airliner around it',
   trees: 'Less noise for the neighbours, a little rating', park: 'A small garden, for looks', guardian: 'A retired jet on a pole. Spotters love it',
 };
 const HINT = {
@@ -166,11 +168,11 @@ export class UI {
   }
   putAway() { this.tool.cancel(); if (this.tool.current) this.tool.select(null); this.syncTool(); }
   // from the thing being placed back to the list it came from
-  backToList() { const I = ITEMS[this.tool.current], mv = this.tool.mv; this.putAway(); if (mv) this.inspectObject(mv); else if (I) this.openTray(I.cat, true); }
+  backToList() { const I = ITEMS[this.tool.current], mv = this.tool.mv; this.putAway(); if (mv) this.inspectObject(mv); else if (I) this.openTray(menuOf(I), true); }
   thingName(id) { const o = (this.game.state.objects || {})[id]; return !o ? 'it' : o.code ? (o.kind === 'base' ? 'Hangar ' : 'Stand ') + o.code : (ITEMS[o.type] || {}).name || o.type; }
   afterBuild(id, r, mv) {
     if (!r) return; if (r.ok === false) return this.toast(r.reason || 'Not possible here', r.same ? 'info' : 'bad'); if (mv) { this.toast(`${this.thingName(mv)} moved`, 'good'); return; } this.builtAt = this.real; this.paintUndo();
-    if (!this.desk && !this.tool.current && ITEMS[id]) this.openTray(ITEMS[id].cat, true); // placed one: the list is where the next one starts
+    if (!this.desk && !this.tool.current && ITEMS[id]) this.openTray(menuOf(ITEMS[id]), true); // placed one: the list is where the next one starts
   }
   paintUndo() { const on = this.real - (this.builtAt == null ? -99 : this.builtAt) < 50, i = this.game && this.game.undoInfo ? this.game.undoInfo() : null; show(this.trayU, on && i); show(this.pU, on && i && !this.placement); const t = i ? i.text + (i.cash ? ', ' + (i.cash > 0 ? moneyS(i.cash) + ' back' : 'costs ' + moneyS(-i.cash)) : '') : 'Nothing to undo'; if (this.undoT !== t) { this.undoT = t; for (const b of [this.trayU, this.pU, this.bUndo]) { b.title = t; b.setAttribute('aria-label', t); } } }
   cancel() { if (this.placement) this.tool.cancel(); else { this.tool.select(null); } this.syncTool(); }
@@ -209,11 +211,11 @@ export class UI {
     if (cat && !this.desk) this.wins && this.wins.closeAll();
     if (cat && this.tool.current) { this.tool.select(null); }
     this.trayCat = cat; show(this.tray, cat); cls(this.root, 'trayopen', cat);
-    for (const k in this.catB) cls(this.catB[k], 'on', k === cat || (!cat && this.tool.current && ITEMS[this.tool.current] && ITEMS[this.tool.current].cat === k));
+    for (const k in this.catB) cls(this.catB[k], 'on', k === cat || (!cat && this.tool.current && ITEMS[this.tool.current] && menuOf(ITEMS[this.tool.current]) === k));
     if (cat) { setIcon(this.trayIc, cat); set(this.trayT, CATS.find(c => c[0] === cat)[1]); this.fillTray(); this.paintUndo(); const at = keep && this.trayAt && this.trayAt[0] === cat ? this.trayAt : [cat, 0, 0]; this.trayList.scrollLeft = at[1]; this.trayList.scrollTop = at[2]; this.nudge(); for (const n of this.trayList.children) cls(n, 'want', n.item === item); if (item) { const n = [...this.trayList.children].find(n => n.item === item); if (n) n.scrollIntoView({ block: 'center', inline: 'center' }); } }
   }
   fillTray() {
-    const s = this.game.state, L = Object.entries(ITEMS).filter(([, i]) => i.cat === this.trayCat);
+    const s = this.game.state, L = Object.entries(ITEMS).filter(([, i]) => menuOf(i) === this.trayCat);
     keyed(this.trayList, L, e => e[0], ([id, I]) => {
       const pr = h('span', { class: 'price' }), lk = h('span', { class: 'lk' }), sz = I.tool === 'place' ? `${I.w} by ${I.h}` : 'a tile';
       const n = h('button', { type: 'button', class: 'item', onclick: () => { if (s && this.game.state.level < I.lvl) { this.toast(`${I.name} opens at class ${I.lvl}, ${LEVELS[I.lvl].name.toLowerCase()}`, 'info'); this.sound('error'); return; } this.pick(id); } },
@@ -236,7 +238,7 @@ export class UI {
   }
   syncTool() {
     const c = this.tool.current || null; cls(this.bDem, 'on', c === 'demolish'); cls(this.bLand, 'on', c === 'land');
-    for (const k in this.catB) cls(this.catB[k], 'on', k === this.trayCat || (c && ITEMS[c] && ITEMS[c].cat === k));
+    for (const k in this.catB) cls(this.catB[k], 'on', k === this.trayCat || (c && ITEMS[c] && menuOf(ITEMS[c]) === k));
     if (!c) this.placement = null; else if (this.trayCat) this.openTray(null);
     this.paintPlace();
   }
@@ -246,7 +248,7 @@ export class UI {
     const I = ITEMS[id], dem = id === 'demolish', land = id === 'land', r = p && p.res; show(this.coach, false);
     if (this.pIc.__id !== id) { this.pIc.__id = id; this.pIc.replaceChildren(I ? this.itemPic(id, 60) : icon(id, 40)); }
     const mv = (p && p.moving) || (I && this.tool.mv) || 0, way = !!(I && I.tool === 'line' && I.rots === 2), dir = (this.tool.rot || 0) % 2; show(this.seg, way); if (way) this.segB.forEach((b, i) => { cls(b, 'on', i === dir); b.setAttribute('aria-pressed', i === dir); });
-    show(this.pB, I); if (mv) { set(this.pBT, 'Back'); this.pB.setAttribute('aria-label', 'Back to ' + this.thingName(mv)); } else if (I) { const c = CATS.find(c => c[0] === I.cat)[1]; set(this.pBT, c); this.pB.setAttribute('aria-label', 'Back to ' + c.toLowerCase()); } set(this.pT, mv ? 'Moving ' + this.thingName(mv) : dem ? 'Demolish' : land ? 'Buy land' : I ? I.name : id);
+    show(this.pB, I); if (mv) { set(this.pBT, 'Back'); this.pB.setAttribute('aria-label', 'Back to ' + this.thingName(mv)); } else if (I) { const c = CATS.find(c => c[0] === menuOf(I))[1]; set(this.pBT, c); this.pB.setAttribute('aria-label', 'Back to ' + c.toLowerCase()); } set(this.pT, mv ? 'Moving ' + this.thingName(mv) : dem ? 'Demolish' : land ? 'Buy land' : I ? I.name : id);
     cls(this.placeEl, 'full', !!p || way); set(this.pX.lastChild, mv ? 'Cancel' : 'Done'); show(this.pBtns, p || way); show(this.bOk, p); cls(this.pBtns, 'way', way); cls(this.pBtns, 'pre', !p); this.paintUndo();
     if (!p) { show(this.bRot, false); show(this.bCan, false); set(this.pC, I ? moneyS(I.cost) + (I.tool === 'place' ? '' : ' a tile') : ''); const t = dem ? HINT.demolish : land ? HINT.land : HINT[I ? I.tool : 'place']; set(this.pR, (I && SHORT[id] && I.tool === 'place' ? SHORT[id] + '. ' : '') + t + (!this.desk && t.startsWith('Drag') ? '. Two fingers pan' : '')); cls(this.pR, 'no', false); return; }
     const ok = !!(r && r.ok), cost = r && r.cost, v = r && r.preview;
@@ -361,11 +363,11 @@ export class UI {
   inspectObject(id) { const o = (this.game.state.objects || {})[id]; if (!o) return; const [x, y] = this.tileOf(o); this.ctx.focus(o.x + o.w / 2, o.y + o.h / 2); this.showInspect(this.game.inspect(x, y)); }
   objIcon(id) { const o = (this.game.state.objects || {})[id]; return (o && o.type) || 'info'; }
   // how far out and how high, from the area map
-  skyLine(id) { const a = this.game.state.aircraft.find(a => a.id === id); if (!a || !/^(inbound|hold|approach|goaround|climb)$/.test(a.phase)) return null; let w = null; try { w = this.ctx.area().place(a); } catch (_) { return null; } if (!w || !w.p) return null; const d = Math.hypot(w.p[0], w.p[1]) / 1.852, alt = Math.round((w.alt || 0) / 100) * 100; return ['Where', (d < 10 ? d.toFixed(1) : Math.round(d)) + ' nm out, ' + (alt >= 18000 ? 'FL' + Math.round(alt / 100) : alt.toLocaleString('en-CA') + ' ft')]; }
+  skyLine(id) { const a = everybody(this.game.state).find(a => a.id === id); if (!a || !/^(inbound|hold|approach|goaround|climb|h_in|h_out)$/.test(a.phase)) return null; let w = null; try { w = this.ctx.area().place(a); } catch (_) { return null; } if (!w || !w.p) return null; const d = Math.hypot(w.p[0], w.p[1]) / 1.852, alt = Math.round((w.alt || 0) / 100) * 100; return ['Where', (d < 10 ? d.toFixed(1) : Math.round(d)) + ' nm out, ' + (alt >= 18000 ? 'FL' + Math.round(alt / 100) : alt.toLocaleString('en-CA') + ' ft')]; }
   reinspect(info) {
     const s = this.game.state; let r = null;
     try {
-      if (info.kind === 'aircraft') { const a = s.aircraft.find(a => a.id === info.id); if (!a) return null; r = this.game.inspectAircraft ? this.game.inspectAircraft(a.id) : this.game.inspect(a.x, a.y); if (!r || r.id !== info.id) r = info; }
+      if (info.kind === 'aircraft') { const a = everybody(s).find(a => a.id === info.id); if (!a) return null; r = this.game.inspectAircraft ? this.game.inspectAircraft(a.id) : this.game.inspect(a.x, a.y); if (!r || r.id !== info.id) r = info; }
       else if (info.kind === 'object') { const o = s.objects[info.id]; if (!o) return null; r = this.game.inspect(...this.tileOf(o)); if (!r || r.id !== info.id) r = info; }
       else r = info;
     } catch (_) { r = info; }
@@ -376,7 +378,7 @@ export class UI {
     if (this.ctx.inspectAction && this.ctx.inspectAction(info, a) === true) return this.refresh();
     if (a.id === 'plough') return this.plough(info.id);
     if (a.id === 'move') { this.wins.closeAll(); if (!this.tool.startMove || !this.tool.startMove(info.id)) this.toast('This one stays where it is', 'info'); this.syncTool(); return; }
-    if (a.id === 'follow') return this.follow(o ? o.aircraft : info.id);
+    if (a.id === 'follow') return this.follow(a.who || (o ? o.aircraft : info.id));
     if (a.id === 'buyParcel') { if (this.act('buyParcel', info.px, info.py).ok) { this.wins.close('inspect'); this.sound('cash'); this.toast('The land is yours', 'good'); } return; }
     if (o && RWY_UPGRADES[a.id]) { if (this.act('upgradeRunway', info.id, a.id).ok) this.sound('build'); return this.refresh(); }
     if (a.id === 'demolish' && info.kind === 'ground') { const x = info.id % N, y = Math.floor(info.id / N); if (this.act('demolish', x, y, x, y).ok) this.wins.close('inspect'); return; }
@@ -393,13 +395,13 @@ const cut = r && (r.ok || r.busy) ? this.game.strandText(r.cut) : ''; return (cu
   }
   // The map keeps up with it. On a phone its card stays, as the strip, so that one can read along.
   follow(id) {
-    const a = this.game.state.aircraft.find(a => a.id === id); if (!a) return this.toast('That aircraft has left the area', 'info'); this.ctx.focus(a.x, a.y, a.id); if (this.desk) return this.refresh();
+    const a = everybody(this.game.state).find(a => a.id === id); if (!a) return this.toast('That aircraft has left the area', 'info'); this.ctx.focus(a.x, a.y, a.id); if (this.desk) return this.refresh();
     const w = this.wins.get('inspect'); if (w && this.card && this.card.kind === 'aircraft' && this.card.id === id) { this.wins.fold(w, true); return this.refresh(); }
     this.wins.closeAll(); this.showInspect({ kind: 'aircraft', id: a.id, title: a.flight, lines: [], ...(this.game.inspectAircraft && this.game.inspectAircraft(a.id)) });
   }
   followed(id) { return !!this.ctx.following && this.ctx.following() === id; }
   followFlight(r) {
-    const L = this.game.state.aircraft || [], a = L.find(a => r.id != null ? a.id === r.id : a.flight === r.flight);
+    const L = everybody(this.game.state), a = L.find(a => r.id != null ? a.id === r.id : a.flight === r.flight);
     if (!a) return this.toast(`${r.flight} is not in the area yet`, 'info'); this.ctx.focus(a.x, a.y, a.id);
     this.showInspect({ kind: 'aircraft', id: a.id, title: a.flight, lines: [], ...(this.game.inspectAircraft && this.game.inspectAircraft(a.id)) });
   }

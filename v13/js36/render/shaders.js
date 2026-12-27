@@ -125,7 +125,7 @@ void main(){ vec2 p=gl_FragCoord.xy*uPx, d=uDir*uPx; o=texture(uSrc,p)*0.227+(te
 // flat world polygons and grid lines
 export const POLY_VS = `#version 300 es
 precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec4 aC; uniform vec2 uCam,uView; uniform float uK; out vec4 vC; out vec2 vP;
-void main(){ vec2 a=vec2((aP.x-aP.y)*48.0,(aP.x+aP.y)*24.0-aP.z*58.79); vec2 n=(a-uCam)*uK/uView*2.0; gl_Position=vec4(n.x,-n.y,0.0,1.0); vC=aC; vP=a; }`;
+void main(){ vec2 a=vec2((aP.x-aP.y)*48.0,(aP.x+aP.y)*24.0-aP.z*58.79); vec2 n=(a-uCam)*uK/uView*2.0; float d=(aP.x+aP.y)*0.61237+aP.z*0.5+0.03, z=1.0-clamp((d+12.0)/160.0,0.0,1.0); gl_Position=vec4(n.x,-n.y,z*2.0-1.0,1.0); vC=aC; vP=a; }`; // the depth is for what is up in the air, like a rotor: what lies on the ground is drawn with the farthest there is
 export const POLY_FS = `#version 300 es
 precision mediump float; in vec4 vC; out vec4 o; void main(){ o=vec4(vC.rgb*vC.a,vC.a); }`;
 

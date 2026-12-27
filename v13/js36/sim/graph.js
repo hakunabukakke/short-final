@@ -221,6 +221,8 @@ export function compilePath(g, wp, type, rev) {
   straight(cx, cy, P[P.length - 1][0], P[P.length - 1][1]);
   const n = X.length, S = new Float64Array(n), V = new Float64Array(n);
   for (let i = 1; i < n; i++) S[i] = S[i - 1] + Math.hypot(X[i] - X[i - 1], Y[i] - Y[i - 1]);
+  // The runway is only for speed along it: straight over it, or onto it to line up, an aircraft keeps its taxi speed. Only the roll after a landing and a long way back along it are faster.
+  if (A && !rev) for (let i = 1; i < n; i++) { if (VG[i] <= taxi) continue; let j = i; while (j < n - 1 && VG[j + 1] > taxi) j++; if (S[j] - S[i] <= 8) for (let k = i; k <= j; k++) VG[k] = taxi; i = j; }
   // A long aircraft is still turning until its tail is round, so it keeps the corner speed for that long. Big ones sweep wide and need not crawl.
   if (A && !rev) { const d = A.len / 18 * .4, up = Math.max(0, A.len / 18 - .8) * .2; for (let i = 0; i < n; i++) { let m = VG[i]; for (let j = i - 1; j >= 0 && S[i] - S[j] < d; j--) if (VG[j] < m) m = VG[j]; for (let j = i + 1; j < n && S[j] - S[i] < d; j++) if (VG[j] < m) m = VG[j]; V[i] = m < taxi ? Math.min(taxi, m + up) : VG[i]; } } else V.set(VG);
   // running integral of the line, for bodyAt

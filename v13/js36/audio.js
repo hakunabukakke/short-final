@@ -56,7 +56,7 @@ const GAIN = { click: .6, flap: .55, build: .5, demolish: .36, cash: .85, error:
 const GAP = { click: .03, error: .2, flap: .05, takeoff: .8, proptakeoff: .8, pistontakeoff: .8, plough: 2.2, touchdown: .15, chime: 6, radio: 3, thunder: 3, paper: .5, alarm: 2, siren: 2.4 };
 const SPATIAL = { touchdown: 1, takeoff: 1, proptakeoff: 1, pistontakeoff: 1, plough: .6, chime: .6, radio: .5, build: .3, demolish: .3, cash: .5 };
 // How hard the engines work in each phase: the voices spool towards these, as real ones do.
-const EFF = { approach: .4, flare: .22, rollout: .66, taxi_in: .16, parking: .12, pushback: .07, taxi_out: .18, lineup: .26, takeoff: 1, climb: .86, goaround: .95 };
+const EFF = { approach: .4, flare: .22, rollout: .66, taxi_in: .16, parking: .12, pushback: .07, taxi_out: .18, lineup: .26, takeoff: 1, climb: .86, goaround: .95, h_in: .62, h_down: .72, turnaround: .3, h_up: .86, h_out: .74 };
 const VOICES = 6, SOUND_SPEED = 38; // tiles a second, matched to the pace of the runway so a flypast bends like a real one
 export const doppler = (vr) => { const m = Math.max(-.34, Math.min(.34, vr / SOUND_SPEED)); return 1 / (1 + m); }; // vr: speed away from the listener
 
@@ -108,11 +108,11 @@ export class AudioEngine {
   }
   engines(list, rate, now, dt) {
     const V = this.voices, best = []; if (!this.paused) for (let i = 0; i < list.length; i++) {
-      const a = list[i], e = EFF[a.phase]; if (!e || a.visible === false || a.x === undefined || (a.phase === 'pushback' && (a.props ?? 1) < .1)) continue; const h = (a.z || 0) * .8, d = this.near(a.x, a.y) / (1 + h * h * .004), g = d * (.10 + .90 * Math.pow(e, 1.35)) * (HUGE[a.type] || 1); if (g < .012) continue;
+      const a = list[i], e = EFF[a.phase]; if (!e || a.visible === false || a.x === undefined || (a.phase === 'pushback' && (a.props ?? 1) < .1) || a.phase === 'turnaround' && !(a.kind === 'heli' && a.props > .15)) continue; const h = (a.z || 0) * .8, d = this.near(a.x, a.y) / (1 + h * h * .004), g = d * (.10 + .90 * Math.pow(e, 1.35)) * (HUGE[a.type] || 1); if (g < .012) continue;
       if (best.length < V.length) best.push({ a, e, g, d }); else { let lo = 0; for (let k = 1; k < best.length; k++) if (best[k].g < best[lo].g) lo = k; if (g > best[lo].g) best[lo] = { a, e, g, d }; }
     }
     for (const v of V) { v.hit = null; if (v.id) v.hit = best.find(b => b.a.id === v.id) || null; if (v.hit) v.hit.used = true; else if (v.id) v.stop(now); }
-    for (const b of best) if (!b.used) { const v = V.find(v => !v.id && now > v.freeAt); if (v) { v.begin(b.a, now, PISTON[b.a.type] ? 2 : PROP[b.a.type] ? 1 : 0, BIG[b.a.type] || 1, b.e); v.hit = b; } }
+    for (const b of best) if (!b.used) { const v = V.find(v => !v.id && now > v.freeAt); if (v) { v.begin(b.a, now, HELI[b.a.type] ? 3 : PISTON[b.a.type] ? 2 : PROP[b.a.type] ? 1 : 0, BIG[b.a.type] || 1, b.e); v.hit = b; } }
     for (const v of V) if (v.hit) {
       const { a, e, d } = v.hit, H = 4 / this.lz + (a.z || 0), dx = a.x - this.lx, dy = a.y - this.ly, r = Math.sqrt(dx * dx + dy * dy + H * H), s = (a.speed || 0) * rate, ch = Math.cos(a.hdg), sh = Math.sin(a.hdg), vr = ((ch * s - this.lvx) * dx + (sh * s - this.lvy) * dy) / r, front = -(ch * dx + sh * dy) / r;
       v.set(now, dt * Math.max(1, rate), { e, d, dop: doppler(vr), front, side: this.side(a.x, a.y), big: HUGE[a.type] || 1 });
@@ -137,8 +137,9 @@ export class AudioEngine {
   }
   announce(t) { const c = this.c, g = c.createGain(); g.gain.value = .5; g.connect(this.hall); SOUNDS.chime.fn(c, g, t); const s = c.createBufferSource(), b = c.createBiquadFilter(), h = c.createBiquadFilter(), v = c.createGain(); s.buffer = announcement(c); b.type = 'lowpass'; b.frequency.value = 2100; h.type = 'highpass'; h.frequency.value = 380; v.gain.value = 1.15; s.connect(b); b.connect(h); h.connect(v); v.connect(this.hall); s.start(t + 1.5); }
 }
-const PISTON = { c172: 1, dc3: 1, b377: 1, l1049: 1 }, PROP = { c208: 1, be20: 1, b350: 1, dh8d: 1, dh8f: 1, dh7f: 1, c295: 1, c130: 1, pc12: 1, dhc6: 1, sgt: 1, ...PISTON }, BIG = { c172: 1.5, b350: 1.12, pc12: 1.06, dhc6: 1.15, c501: 1.35, l1049: .8, sgt: .84, b77w: .72, a388: .7, a225: .68, c208: 1.1, be20: 1.18, c25b: 1.3, glf6: 1.12, b763: .84, b789: .8, b744: .76, conc: .9, comet: .96, dc3: .86, b377: .78, dh8d: .92, dh8f: .92, cf18: .92, f16: .95, f35a: .86, ct14: 1.4, c295: 1, c130: .84, c17: .78, sf50: 1.42, hdjt: 1.36, rj85: 1.16, rj1h: 1.14, b73f: .95, b75f: .9, e50p: 1.38, e55p: 1.28, fa50: 1.2, f900: 1.16, fa7x: 1.12, b722: .94, a20n: .96, b38m: .95, b752: .9, dc10: .8, l101: .82, md11: .79, a339: .79, a359: .76, b748: .74 };
-const HUGE = { c172: .55, c208: .65, be20: .7, b350: .72, pc12: .65, dhc6: .75, c501: .75, c25b: .72, b744: 1.25, a388: 1.2, a225: 1.45, conc: 1.7, b77w: 1.2, sgt: 1.1, comet: 1.2, l1049: 1.05, b377: 1.1, cf18: 1.75, f16: 1.6, f35a: 1.85, ct14: .75, c130: 1.2, dh7f: .85, c17: 1.3, sf50: .6, hdjt: .7, rj85: .85, rj1h: .87, e50p: .7, e55p: .72, fa50: .85, f900: .88, b722: 1.4, a20n: .92, b38m: .92, dc10: 1.3, l101: 1.25, md11: 1.35, b748: 1.2 };
+const HELI = { r44: 1, as50: 1, ec35: 1, a139: 1, s92: 1 }; // the size below sets how fast the blades beat
+const PISTON = { c172: 1, dc3: 1, b377: 1, l1049: 1 }, PROP = { c208: 1, be20: 1, b350: 1, dh8d: 1, dh8f: 1, dh7f: 1, c295: 1, c130: 1, pc12: 1, dhc6: 1, sgt: 1, ...PISTON }, BIG = { r44: .82, as50: 1.1, ec35: 1.3, a139: 1.22, s92: .92, c172: 1.5, b350: 1.12, pc12: 1.06, dhc6: 1.15, c501: 1.35, l1049: .8, sgt: .84, b77w: .72, a388: .7, a225: .68, c208: 1.1, be20: 1.18, c25b: 1.3, glf6: 1.12, b763: .84, b789: .8, b744: .76, conc: .9, comet: .96, dc3: .86, b377: .78, dh8d: .92, dh8f: .92, cf18: .92, f16: .95, f35a: .86, ct14: 1.4, c295: 1, c130: .84, c17: .78, sf50: 1.42, hdjt: 1.36, rj85: 1.16, rj1h: 1.14, b73f: .95, b75f: .9, e50p: 1.38, e55p: 1.28, fa50: 1.2, f900: 1.16, fa7x: 1.12, b722: .94, a20n: .96, b38m: .95, b752: .9, dc10: .8, l101: .82, md11: .79, a339: .79, a359: .76, b748: .74 };
+const HUGE = { r44: .75, as50: .9, ec35: .85, a139: 1.05, s92: 1.3,  c172: .55, c208: .65, be20: .7, b350: .72, pc12: .65, dhc6: .75, c501: .75, c25b: .72, b744: 1.25, a388: 1.2, a225: 1.45, conc: 1.7, b77w: 1.2, sgt: 1.1, comet: 1.2, l1049: 1.05, b377: 1.1, cf18: 1.75, f16: 1.6, f35a: 1.85, ct14: .75, c130: 1.2, dh7f: .85, c17: 1.3, sf50: .6, hdjt: .7, rj85: .85, rj1h: .87, e50p: .7, e55p: .72, fa50: .85, f900: .88, b722: 1.4, a20n: .92, b38m: .92, dc10: 1.3, l101: 1.25, md11: 1.35, b748: 1.2 };
 
 // One aircraft's engines. Jets: fan whine ahead, roar behind. Turboprops: blade harmonics beating between two propellers, with a turbine whistle.
 // Radials and small pistons: a rough, uneven firing note.
@@ -158,7 +159,10 @@ export function makeEngine(c, out, air) {
     set(t, dt, { e, d, dop, front, side, big }) {
       V.p += (e - V.p) * (1 - Math.exp(-dt / (e > V.p ? 1.1 : .8))); const p = V.p, k = V.kind, z = V.size, T = V.first ? .001 : .06, aft = .5 - .5 * front, fwd = 1 - aft; V.first = false; V.dop = dop;
       S(g.gain, d * (.10 + .90 * Math.pow(p, 1.35)) * big * .62, t, .09); if (pan) S(pan.pan, side, t, .1); S(dist.frequency, 700 + 11000 * Math.pow(d, .75), t, .15); S(n1.playbackRate, dop, t, T); S(n2.playbackRate, dop, t, T);
-      if (k === 0) {
+      if (k === 3) { // a helicopter: the slap of the blades, which chops up everything else, a hiss from the disc and a thin turbine on top
+        const f = 19 * z * dop * (.72 + .28 * Math.min(1, p / .6)); S(lump.frequency, f, t, T); S(ld.gain, .55, t, .1); S(o1.frequency, f * 2, t, T); S(o2.frequency, f * 4.02, t, T); S(of.frequency, (300 + 520 * p) * dop, t, T); S(og.gain, .55 * (.7 + .5 * p), t, .12);
+        S(rl.frequency, (210 + 420 * p) * dop, t, T); S(rg.gain, .20 + .22 * p, t, .12); S(cb.frequency, 1250 * dop, t, T); S(cg.gain, .07 + .06 * p, t, .12); const wf = (z < .9 ? 300 : 3100 + 900 * p) * dop; S(w1.frequency, wf, t, T); S(w2.frequency, wf * 1.5, t, T); S(wg.gain, z < .9 ? 0 : .010, t, .12);
+      } else if (k === 0) {
         S(rl.frequency, (170 + 820 * Math.pow(p, 1.4)) * dop * (.7 + .3 * z), t, T); S(rg.gain, (.34 + .56 * p) * (.55 + .75 * aft), t, .12); S(cb.frequency, (560 + 900 * p) * (.6 + .4 * z) * dop, t, T); S(cg.gain, .34 * Math.pow(p, 1.7) * (.4 + aft), t, .12);
         const f = (620 + 2050 * Math.pow(p, .8)) * z * dop; S(w1.frequency, f, t, T); S(w2.frequency, f * 1.507, t, T); S(wg.gain, (.042 + .02 * (1 - p)) * (.3 + 1.2 * fwd), t, .12); S(o1.frequency, 104 * z * dop * (.5 + .5 * p), t, T); S(o2.frequency, 105.3 * z * dop * (.5 + .5 * p), t, T); S(of.frequency, 1500 * dop, t, T); S(og.gain, .07 * Math.pow(p, 4) * fwd, t, .12); S(ld.gain, 0, t, .05);
       } else {

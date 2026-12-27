@@ -1,3 +1,4 @@
+import { everybody } from './sim/util.js';
 import { Game } from './sim/game.js';
 import { UI } from './ui/ui.js';
 import { AudioEngine } from './audio.js';
@@ -20,10 +21,10 @@ const app = {
   middle() { return this.renderer.toWorld(view.W / 2, view.H * (view.mode === 'phone' ? .42 : .5)); },
   get tops() { return topsSheet(); },
   // an aircraft still up in the sky is on the area map, everything else is here
-  focus(x, y, id) { const a = id && this.game.state.aircraft.find(a => a.id === id); if (a && (a.phase === 'inbound' || a.phase === 'hold' || a.phase === 'goaround' || a.phase === 'approach' && a.u < -16 || a.phase === 'climb' && a.z > 5)) { this.area.open(id); this.area.follow = id; return; } this.area.close(); this.renderer.centre(x, y); if (view.mode === 'phone') this.renderer.cam.y += 90 * this.renderer.view.dpr / this.renderer.cam.s; this.follow = id || 0; this.fling = null; if (!id) this.ping = { x, y, t: 1.6 }; },
+  focus(x, y, id) { const a = id && everybody(this.game.state).find(a => a.id === id); if (a && (a.far || a.phase === 'inbound' || a.phase === 'hold' || a.phase === 'goaround' || a.phase === 'approach' && a.u < -16 || a.phase === 'climb' && a.z > 5)) { this.area.open(id); this.area.follow = id; return; } this.area.close(); this.renderer.centre(x, y); if (view.mode === 'phone') this.renderer.cam.y += 90 * this.renderer.view.dpr / this.renderer.cam.s; this.follow = id || 0; this.fling = null; if (!id) this.ping = { x, y, t: 1.6 }; },
   tap(cx, cy) {
     const R = this.renderer, st = this.game.state; let best = 0, bd = 1e9;
-    for (const a of st.aircraft) { if (a.visible === false || a.x === undefined || a.inH) continue; const [sx, sy] = R.toScreen(a.x, a.y, a.z + .15), r = Math.max(20, AIRCRAFT[a.type].len / 18 * 26 * R.cam.s / R.view.dpr), d = Math.hypot(sx - cx, sy - cy); if (d < r && d < bd) { bd = d; best = a; } }
+    for (const a of everybody(st)) { if (a.visible === false || a.x === undefined || a.inH) continue; const [sx, sy] = R.toScreen(a.x, a.y, a.z + .15), r = Math.max(20, AIRCRAFT[a.type].len / 18 * 26 * R.cam.s / R.view.dpr), d = Math.hypot(sx - cx, sy - cy); if (d < r && d < bd) { bd = d; best = a; } }
     const [x, y] = R.toWorld(cx, cy), tx = Math.floor(x), ty = Math.floor(y); this.audio.play('click'); this.tapped = 0;
     if (best) { const info = this.game.inspect(best.x, best.y, best.id) || null; R.overlay.selId = best.id; this.ui.showInspect(info && info.kind === 'aircraft' ? info : { ...(info || {}), kind: 'aircraft', id: best.id, title: best.callsign || best.flight, lines: info ? info.lines : [], actions: [] }); return; }
     R.overlay.selId = null; const o = R.pick(st, cx, cy), mid = o && centreOf(o), info = o ? this.game.inspect(mid[0], mid[1]) : this.game.inspect(x, y); this.tapped = o ? o.id : 0; this.ui.showInspect(info || null);
@@ -96,12 +97,12 @@ app.step = function (dt) {
   for (const e of g.events.splice(0)) this.event(e);
   const v = 620 * dt * R.view.dpr / R.cam.s, ax = (k.d || k.arrowright ? 1 : 0) - (k.a || k.arrowleft ? 1 : 0), ay = (k.s || k.arrowdown ? 1 : 0) - (k.w || k.arrowup ? 1 : 0); if (ax || ay) { R.cam.x += ax * v; R.cam.y += ay * v; R.bound(); this.unfollow(); }
   if (this.fling) { const f = this.fling; R.cam.x -= f[0] * dt * R.view.dpr / R.cam.s; R.cam.y -= f[1] * dt * R.view.dpr / R.cam.s; f[0] *= Math.exp(-dt * 5); f[1] *= Math.exp(-dt * 5); if (Math.hypot(...f) < 12) this.fling = null; R.bound(); }
-  const O = R.overlay, sid = this.follow || O.selId, a = sid && st.aircraft.find(q => q.id === sid);
+  const O = R.overlay, sid = this.follow || O.selId, a = sid && everybody(st).find(q => q.id === sid);
   if (a && a.visible !== false && a.x !== undefined) { O.sel = { x: a.x, y: a.y, r: AIRCRAFT[a.type].len / 36 + .25 }; if (this.follow) { const tx = (a.x - a.y) * 48, ty = (a.x + a.y) * 24 - a.z * 58.79 + (view.mode === 'phone' ? 70 * R.view.dpr / R.cam.s : 0), q = 1 - Math.exp(-dt * 5); R.cam.x += (tx - R.cam.x) * q; R.cam.y += (ty - R.cam.y) * q; R.bound(); } } else { O.sel = null; if (sid) { this.follow = 0; O.selId = null; } }
   if (this.ping) { this.ping.t -= dt; if (this.ping.t <= 0) this.ping = null; else O.sel = { x: this.ping.x, y: this.ping.y, r: .6 + (this.ping.t % .8) }; }
   if (this.tool.p && (this.rt = (this.rt || 0) + dt) > (this.tool.armed ? .12 : .5)) { this.rt = 0; this.tool.refresh(); } // a busy runway clears, cash comes in: the verdict must follow
   this.area.frame(dt); if (!this.area.on) { R.frame(g, dt); this.labels(dt); } this.ui.frame(dt);
-  { const [x, y] = this.middle(), z = R.cam.s / R.view.dpr; this.audio.setListener(x, y, z, dt); this.audio.engineUpdate(st.aircraft, st.speed); this.at = (this.at || 0) + dt; if (this.at > .25) { this.at = 0; this.audio.setCrowd(this.indoors(x, y, z)); } }
+  { const [x, y] = this.middle(), z = R.cam.s / R.view.dpr; this.audio.setListener(x, y, z, dt); this.audio.engineUpdate(everybody(st), st.speed); this.at = (this.at || 0) + dt; if (this.at > .25) { this.at = 0; this.audio.setCrowd(this.indoors(x, y, z)); } }
 };
 // How much of a terminal you can hear: tap one and you are inside, or lean in close to it.
 app.indoors = function (x, y, z) {
@@ -122,7 +123,7 @@ app.labels = function (dt) {
   if (this.settings.labels && R.cam.s / R.view.dpr > .42) for (const id in st.objects) { const o = st.objects[id]; if (!o.code || (o.size === 'S' && R.cam.s / R.view.dpr < .8)) continue; const m = centreOf(o), [x, y] = R.toScreen(m[0], m[1]); if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue; if (o.aircraft && o.kind !== 'base') continue; set(o.code, o.linked === false ? 'code off' : 'code', x, y); }
   // Every airplane in sight has a tag. From high up, where they would only cover each other, just the ones that matter: the chosen one and whoever is waiting.
   const tags = [], near = R.cam.s / R.view.dpr > .5, first = a => a.id === R.overlay.selId || a.id === this.follow ? 0 : a.phase === 'turnaround' ? 2 : 1;
-  if (this.settings.labels) for (const a of st.aircraft.filter(a => a.visible !== false && a.x !== undefined && !a.inH && (near || !first(a) || a.hold && a.z < .1 && a.phase !== 'turnaround')).sort((a, b) => first(a) - first(b) || a.id - b.id)) {
+  if (this.settings.labels) for (const a of everybody(st).filter(a => a.visible !== false && a.x !== undefined && !a.inH && (near || !first(a) || a.hold && a.z < .1 && a.phase !== 'turnaround')).sort((a, b) => first(a) - first(b) || a.id - b.id)) {
     const [x, y0] = R.toScreen(a.x, a.y, a.z + .55 + Math.max(0, AIRCRAFT[a.type].len / 18 - 1) * .4); if (x < -20 || y0 < -20 || x > W + 20 || y0 > H + 20) continue; let y = y0 - 14; for (let k = 0; k < 8; k++) { const hit = tags.find(q => Math.abs(q[0] - x) < 58 && Math.abs(q[1] - y) < 26); if (!hit) break; y = hit[1] - 27; } tags.push([x, y]);
     set((a.flight || a.reg) + '\n' + (ICAO[a.type] || a.type.toUpperCase()), first(a) ? 'tag' : 'tag on', x, y, 1, a.c1 || '#c9ccd2'); }
   for (; i < this.pool.length; i++) { const p = this.pool[i]; if (p.on) { p.d.style.display = 'none'; p.on = false; } }

@@ -1,4 +1,5 @@
 // Settings, how to play, the panel menu and the inspect window.
+import { everybody } from '../sim/util.js';
 import { offline, keepCopy } from '../offline.js';
 import { REGIONS, REGION_KEYS, CITY } from '../regions.js';
 import { moneyS } from './dom.js';
@@ -110,7 +111,7 @@ function moveAirport(ui) {
 }
 
 // ---- the paint shop: two rows of tins, straight onto the building
-const PARTS = { term_s: ['Roof', 'Walls'], term_m: ['Roof', 'Trim'], term_l: ['Roof', 'Trusses and trim'], deice: ['Masts', 'Tanks'], concourse_s: ['Roof', 'Walls'], concourse: ['Vault', 'Trim'], tower: ['Shaft', 'Cab trim'], tower_l: ['Shaft', 'Cab trim'], hangar: ['Roof', 'Doors'], base_m: ['Broad bands', 'Thin bands'], base_l: ['Broad bands', 'Thin bands'], lounge: ['Tail and band', 'Thin band'], warehouse: ['Roof', 'Stripe'], fuel: ['Canopy', 'Tank band'], fire: ['Walls', 'Tower roof'], snow: ['Shed', 'Salt dome'], fbo: ['Roof', 'Walls'], hotel: ['Walls', 'Window frames'], letters: ['Letters'], prop: ['Blade tips'], hill: ['Shade roof', 'Edge'], globe: ['Seas', 'Land'], heli: ['Helicopter', 'Tail'], wtower: ['Checks', 'And'], radar: ['Tower', 'Platform'], beacon: ['Bands', 'And'], flags: ['Main', 'Second'] };
+const PARTS = { heliport: ['Hangar roof', 'Trim'], term_s: ['Roof', 'Walls'], term_m: ['Roof', 'Trim'], term_l: ['Roof', 'Trusses and trim'], deice: ['Masts', 'Tanks'], concourse_s: ['Roof', 'Walls'], concourse: ['Vault', 'Trim'], tower: ['Shaft', 'Cab trim'], tower_l: ['Shaft', 'Cab trim'], hangar: ['Roof', 'Doors'], base_m: ['Broad bands', 'Thin bands'], base_l: ['Broad bands', 'Thin bands'], lounge: ['Tail and band', 'Thin band'], warehouse: ['Roof', 'Stripe'], fuel: ['Canopy', 'Tank band'], fire: ['Walls', 'Tower roof'], snow: ['Shed', 'Salt dome'], fbo: ['Roof', 'Walls'], hotel: ['Walls', 'Window frames'], letters: ['Letters'], prop: ['Blade tips'], hill: ['Shade roof', 'Edge'], globe: ['Seas', 'Land'], heli: ['Helicopter', 'Tail'], wtower: ['Checks', 'And'], radar: ['Tower', 'Platform'], beacon: ['Bands', 'And'], flags: ['Main', 'Second'] };
 function paintBox(ui, id) {
   const obj = () => ui.game.state.objects[id], o0 = obj(), parts = PARTS[o0.type] || ['Main', 'Trim'], C = (o0.c || ['', '']).slice(), rows = [], say = h('p', { class: 'mut', role: 'status', hidden: true });
   const put = all => { const r = ui.act('paint', id, C[0], C[1], all); if (r.ok) { ui.sound('click'); show(say, all); if (all) set(say, all === 'all' ? 'Done. Whatever you build next comes in these colours too.' : r.count === 1 ? 'You have only this one.' : `All ${r.count} painted.`); } mark(); };
@@ -139,9 +140,9 @@ export function inspect(ui, info) {
       info = cur; if (cur.kind === 'aircraft') { const q = ui.skyLine(cur.id); if (q && cur.lines) cur.lines.splice(4, 0, q); } const w = ui.wins.get('inspect'); if (w) ui.wins.title(w, cur.title || 'Inspect');
       kv(dl, (cur.lines || []).filter(l => l && l[1] !== '' && l[1] != null && !(info.kind === 'aircraft' && /^(Note|Passengers off|Bags off|Fuel|Cleaning|Boarding|Bags on|Cargo off|Checks|Cargo on)$/.test(l[0]))));
       show(about, cur.about); if (cur.about) set(about, cur.about);
-      const a = cur.kind === 'aircraft' && (ui.game.state.aircraft || []).find(a => a.id === cur.id);
+      const a = cur.kind === 'aircraft' && everybody(ui.game.state).find(a => a.id === cur.id);
       if (air) {
-        const V = Object.fromEntries((cur.lines || []).filter(l => l && l[1] != null)), go = ui.followed(info.id); set(g1, V.Status || ''); cls(g2, 'warn', a && a.hold); set(g2, a && a.hold ? a.hold : [V.Aircraft, V.Where || (V.To && V.From ? /^(Taxiing out|Lining|Taking|Climbing|Pushing)/.test(V.Status || '') ? 'to ' + V.To : 'from ' + V.From : V['Going to'] ? 'to ' + V['Going to'] : V.Operator), V.Stand && 'stand ' + String(V.Stand).replace(/ \(.*/, '')].filter(Boolean).join(', ')); set(fol.lastChild, go ? 'Following' : 'Follow'); cls(fol, 'on', go); fol.setAttribute('aria-pressed', go);
+        const V = Object.fromEntries((cur.lines || []).filter(l => l && l[1] != null)), go = ui.followed(info.id); set(g1, V.Status || ''); cls(g2, 'warn', a && a.hold); set(g2, a && a.hold ? a.hold : [V.Aircraft, V.Where || (V.To && V.From ? /^(Taxiing out|Lining|Taking|Climbing|Pushing)/.test(V.Status || '') ? 'to ' + V.To : 'from ' + V.From : V['Going to'] ? 'to ' + V['Going to'] : V.Operator), V.Pad ? 'pad ' + V.Pad : V.Stand && 'stand ' + String(V.Stand).replace(/ \(.*/, '')].filter(Boolean).join(', ')); set(fol.lastChild, go ? 'Following' : 'Follow'); cls(fol, 'on', go); fol.setAttribute('aria-pressed', go);
       } else { show(hold, a && a.hold); if (a && a.hold) set(hold, a.hold); }
       const on = !!(a && a.phase === 'turnaround' && a.svc); show(svc, on);
       if (on) for (const k in B) { const F = a.mil ? { fuel: 'Fuel' } : a.freight ? { unload: 'Cargo off', fuel: 'Fuel', clean: 'Checks', load: 'Cargo on' } : null, off = F && !F[k]; for (const q of B[k].slice(0, 3)) q.hidden = !!off; if (off) continue; set(B[k][2], F ? F[k] : B[k][3]); const v = a.svc[k] || 0; B[k][0].set(v); cls(B[k][0], 'done', v >= 1); set(B[k][1], v >= 1 ? 'Done' : v > 0 ? Math.round(v * 100) + '%' : ''); }

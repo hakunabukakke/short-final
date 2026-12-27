@@ -74,12 +74,18 @@ export const AIRCRAFT = {
   c295:  { name: 'CC-295 Kingfisher',cls: 'Search and rescue', len: 24.5, span: 25.8, stand: 'M', rwy: 20, pax: 8, cargo: 2, turn: 50, fuel: 4,   taxi: 1.75, range: 4500,  price: 0,      engines: 'prop', lvl: 1, special: true, mil: true },
   c130:  { name: 'C-130J Hercules',  cls: 'Transport',     len: 29.8, span: 40.4, stand: 'M', rwy: 24, pax: 20,  cargo: 12,  turn: 60, fuel: 14,  taxi: 1.7,  range: 5200,  price: 0,      engines: 'prop', lvl: 1, special: true, mil: true },
   c17:   { name: 'C-17 Globemaster', cls: 'Transport',     len: 53.0, span: 51.8, stand: 'L', rwy: 34, pax: 30,  cargo: 50,  turn: 80, fuel: 38,  taxi: 1.55, range: 8000,  price: 0,      engines: 'jet',  lvl: 2, special: true, mil: true },
+  r44:   { name: 'Robinson R44',     cls: 'Helicopter',    len: 11.7, span: 10.1, stand: 'H', rwy: 0,  pax: 3,   cargo: 0,   turn: 30, fuel: 0.1, taxi: 1,    range: 550,   price: 0,      engines: 'prop', lvl: 1, special: true, heli: 2 },
+  as50:  { name: 'AS350 AStar',      cls: 'Helicopter',    len: 12.9, span: 10.7, stand: 'H', rwy: 0,  pax: 5,   cargo: 0,   turn: 30, fuel: 0.3, taxi: 1,    range: 650,   price: 0,      engines: 'prop', lvl: 1, special: true, heli: 3 },
+  ec35:  { name: 'EC135',            cls: 'Helicopter', len: 12.2, span: 10.2, stand: 'H', rwy: 0,  pax: 6,   cargo: 0,   turn: 35, fuel: 0.4, taxi: 1,    range: 620,   price: 0,      engines: 'prop', lvl: 1, special: true, heli: 4 },
+  a139:  { name: 'AW139',            cls: 'Helicopter', len: 16.7, span: 13.8, stand: 'H', rwy: 0,  pax: 12,  cargo: 0,   turn: 40, fuel: 1,   taxi: 1,    range: 1060,  price: 0,      engines: 'prop', lvl: 2, special: true, heli: 5 },
+  s92:   { name: 'Sikorsky S-92',    cls: 'Helicopter',    len: 20.9, span: 17.2, stand: 'H', rwy: 0,  pax: 19,  cargo: 0,   turn: 45, fuel: 1.9, taxi: 1,    range: 1000,  price: 0,      engines: 'prop', lvl: 2, special: true, heli: 4 },
   l1049: { name: 'Super Constellation', cls: 'Classic',    len: 34.6, span: 37.5, stand: 'M', rwy: 30, pax: 95,  cargo: 4,   turn: 85, fuel: 9,   taxi: 1.5,  range: 8300,  price: 0,      engines: 'prop', lvl: 2, special: true },
   comet: { name: 'DH.106 Comet',     cls: 'Classic',       len: 34.0, span: 35.1, stand: 'M', rwy: 36, pax: 81,  cargo: 4,   turn: 75, fuel: 14,  taxi: 1.75, range: 5200,  price: 0,      engines: 'jet',  lvl: 2, special: true },
   sgt:   { name: 'Super Guppy',      cls: 'Outsize',       len: 43.8, span: 47.6, stand: 'L', rwy: 36, pax: 0,   cargo: 24,  turn: 120,fuel: 14,  taxi: 1.4,  range: 3200,  price: 0,      engines: 'prop', lvl: 3, special: true, freighter: true },
   a225:  { name: 'An-225',           cls: 'Outsize',       len: 84.0, span: 88.4, stand: 'L', rwy: 64, pax: 0,   cargo: 250, turn: 200,fuel: 160, taxi: 1.25, range: 15400, price: 0,      engines: 'jet',  lvl: 5, special: true, freighter: true },
 };
 
+// heli: how many blades the rotor has. Helicopters use a pad and nothing else, see sim/heli.js.
 // Everything the player can build.
 // tool: line (drag, 1 wide) | runway (drag, 3 wide) | rect (drag) | place (tap, w x h, rotates if rots>1)
 // w,h are the footprint at rot 0 (x extent, y extent); rot 1/3 swap them. rot = the way the front faces.
@@ -109,6 +115,8 @@ export const ITEMS = {
   base_m:   { name: 'Airline hangar',      cat: 'services', tool: 'place', w: 3, h: 3, rots: 4, cost: 420000,  upkeep: 320,  lvl: 2, size: 'M', kind: 'base', desc: 'The home of one of your own aircraft, up to a 757. It taxies in for the night and is looked after there. The door needs a taxiway.' },
   base_l:   { name: 'Large airline hangar', cat: 'services', tool: 'place', w: 5, h: 5, rots: 4, cost: 1300000, upkeep: 850,  lvl: 4, size: 'L', kind: 'base', desc: 'Home for one of your own wide bodies, up to a 747. The door needs a taxiway.' },
   lounge:   { name: 'Company lounge',      cat: 'services', tool: 'place', w: 2, h: 2, rots: 4, cost: 260000,  upkeep: 240,  lvl: 2, desc: 'The front door of your own airline for its private flyers. Private ramps within 7 tiles are kept for your own business jets and small aircraft, and their passengers pay 15% more. Needs a road.' },
+  pad:      { name: 'Helipad',             cat: 'services', menu: 'stands', tool: 'place', w: 2, h: 2, rots: 1, cost: 90000,   upkeep: 90,   lvl: 1, pads: 1, desc: 'A landing spot for one helicopter: the air ambulance at any hour, private visitors by day, and sightseeing flights when the weather is nice. They keep off your runways.' },
+  heliport: { name: 'Heliport',            cat: 'services', menu: 'stands', tool: 'place', w: 5, h: 3, rots: 4, cost: 600000,  upkeep: 520,  lvl: 2, pads: 3, desc: 'Three spots with a hangar, a small hall and fuel. Also brings the big crew helicopters to and from the work camps, and now and then a military one. Keep one side of it open.' },
   hangar:   { name: 'Maintenance hangar',  cat: 'services', tool: 'place', w: 3, h: 3, rots: 4, cost: 850000,  upkeep: 900,  lvl: 2, desc: 'Overnight maintenance work for the airlines. Your own aircraft are looked after faster too.' },
   fire:     { name: 'Emergency services',           cat: 'services', tool: 'place', w: 2, h: 2, rots: 1, cost: 320000,  upkeep: 850,  lvl: 2, desc: 'Fire trucks, an ambulance and a recovery tug. Required for jets above regional size.' },
   snow:     { name: 'Winter operations',   cat: 'services', tool: 'place', w: 2, h: 2, rots: 1, cost: 380000,  upkeep: 420,  lvl: 2, desc: 'Ploughs for the runways, and trucks that de-ice aircraft at the stand. Without it snow slows every turnaround.' },
@@ -132,7 +140,7 @@ export const ITEMS = {
   hill:     { name: 'Viewing hill',        cat: 'decor', tool: 'place', w: 2, h: 2, rots: 1, cost: 70000,  upkeep: 15, lvl: 1, green: true, charm: .8, desc: 'A path, a deck and a crowd with long lenses.' },
   wtower:   { name: 'Water tower',         cat: 'decor', tool: 'place', w: 1, h: 1, rots: 1, cost: 85000,  upkeep: 12, lvl: 2, green: true, charm: .4, desc: 'Checkered, so nobody flies into it.' },
   radar:    { name: 'Radar',               cat: 'decor', tool: 'place', w: 1, h: 1, rots: 1, cost: 160000, upkeep: 40, lvl: 2, green: true, charm: .4, desc: 'A turning antenna on a tower. For looks: the control tower has its own.' },
-  heli:     { name: 'Helipad',             cat: 'decor', tool: 'place', w: 2, h: 2, rots: 1, cost: 180000, upkeep: 40, lvl: 2, green: true, charm: .8, desc: 'With a helicopter parked on it. It has never been seen to leave.' },
+  heli:     { name: 'Retired helicopter',  cat: 'decor', tool: 'place', w: 2, h: 2, rots: 1, cost: 180000, upkeep: 40, lvl: 2, green: true, charm: .8, desc: 'An old helicopter on a pad of its own. It has not flown for years, and it is for looks only.' },
   fount:    { name: 'Grand fountain',      cat: 'decor', tool: 'place', w: 2, h: 2, rots: 1, cost: 130000, upkeep: 40, lvl: 2, charm: 1, desc: 'A paved square with a fountain, benches and blossom.' },
   globe:    { name: 'Globe',               cat: 'decor', tool: 'place', w: 1, h: 1, rots: 1, cost: 95000,  upkeep: 10, lvl: 2, green: true, charm: .5, desc: 'The world in steel, with an airliner on its way around.' },
   guardian: { name: 'Gate guardian',       cat: 'decor', tool: 'place', w: 2, h: 2, rots: 1, cost: 140000, upkeep: 20, lvl: 2, green: true, desc: 'A retired jet on a pole. Spotters love it.' },
@@ -141,6 +149,8 @@ export const ITEMS = {
 export const LOOK = { taxi_g: 1, tarmac: 2, brick: 3, flowers: 4, lawn: 5 }, LOOK_ON = [-1, 1, 3, 3, 0, 0];
 // Tins of paint for buildings
 export const PAINTS = [['White', '#f6f4ec'], ['Cream', '#ecdfc0'], ['Sand', '#cfae7c'], ['Silver', '#bcc5ca'], ['Slate', '#6b7780'], ['Charcoal', '#3b4046'], ['Red', '#d8362b'], ['Burgundy', '#8e2c3c'], ['Orange', '#ee7a26'], ['Gold', '#eab42e'], ['Lime', '#9cc544'], ['Green', '#3f9a58'], ['Forest', '#2c6650'], ['Teal', '#2b9c9c'], ['Sky', '#74bce4'], ['Blue', '#2c68bc'], ['Navy', '#24416f'], ['Purple', '#7c55ac'], ['Pink', '#ea8db0']];
+// menu: the part of the build menu it is listed under, where that is not its cat (which also says how it is drawn)
+export const menuOf = I => I.menu || I.cat;
 export const CATS = [
   ['airfield', 'Airfield'], ['stands', 'Stands'], ['terminal', 'Terminals'],
   ['services', 'Services'], ['landside', 'Landside'], ['decor', 'Scenery'],
@@ -179,6 +189,7 @@ export const AIRLINES = {
 };
 // Specialty aircraft. Reach every need and the type joins your airline's market for good, with a premium on its fares.
 // need keys: flights, pax, cargo (tonnes handled), rating, level, runway (tiles), spotted (types logged), own (flights by your own airline), visits (times this type has called here)
+export const HELIS = { r44: { name: 'Private owners', c1: '#c8322b', c2: '#f2efe6' }, as50: { name: 'Sightseeing flights and private owners', c1: '#22426e', c2: '#f2efe6' }, ec35: { name: 'Air ambulance', c1: '#d3251f', c2: '#f4f5f5' }, a139: { name: 'Air ambulance', c1: '#d3251f', c2: '#f4f5f5' }, s92: { name: 'Crew flights', c1: '#1f3a5f', c2: '#e8b52c' } }; // who flies them
 export const SPECIALS = {
   dc3:   { price: 0.9e6, fare: 1.5, need: { flights: 80, visits: 2 },                              blurb: 'Eighty years old and still on time.' },
   b377:  { price: 6e6,   fare: 1.7, need: { visits: 2, spotted: 11, pax: 15000 },                   blurb: 'Two decks, four big radials and a lounge downstairs.' },
