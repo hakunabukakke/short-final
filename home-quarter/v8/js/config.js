@@ -50,8 +50,8 @@ export const GRAINS = Object.keys(CROPS).filter(k => CROPS[k].kind === 'grain');
 export const PRODUCE = Object.keys(CROPS).filter(k => CROPS[k].kind === 'veg' || CROPS[k].kind === 'fruit');
 export const PALLET = 1000;
 export const kindOf = c => { const C = CROPS[c]; return C.tank ? 'milk' : C.kind === 'grain' || C.kind === 'feed' ? C.kind : 'produce'; };   // where it is kept
-export const haulOf = c => { const k = kindOf(c); return k === 'feed' ? 'grain' : k; };                                                   // which truck takes it
-export const holdOf = (type, c) => MACHINES[type].hold * (c && CROPS[c].kind === 'feed' ? .03 : 1);                                       // a grain truck of 1,000 bushels takes 30 tonnes
+export const hauls = (type, kind) => !!MACHINES[type].haul && MACHINES[type].haul.includes(kind);                                            // can it carry this kind
+export const holdOf = (type, c) => { const M = MACHINES[type]; return c && CROPS[c].kind === 'feed' ? M.feed || M.hold * .03 : M.hold; };         // silage goes by the tonne
 export const GLASS = { berry: { cycle: 6, crop: 1150, seed: 230 }, rasp: { cycle: 8, crop: 900, seed: 260 }, blue: { cycle: 8, crop: 1000, seed: 270 }, tomato: { cycle: 6, crop: 1350, seed: 190 }, pepper: { cycle: 7, crop: 1080, seed: 210 }, cuke: { cycle: 4, crop: 1230, seed: 170 } };
 // Animals. sil: tonnes of silage a week for a full barn, in place of the grain. each: price of one. feed: bushels a week for a full barn. makes: pounds a week from one animal. on: the weeks it is brought out, if not every week
 const every = (n, a) => Array.from({ length: Math.floor(48 / n) }, (_, i) => (a + i * n) % 48);
@@ -64,27 +64,53 @@ export const HERDS = {
 export const FEED = ['barley', 'oats', 'winter', 'wheat'], FEED_PRICE = 7.5, HEAT = 30; // what they eat from your bins, best first; bought feed a bushel; heating a greenhouse, a cold week
 
 // ---- machines. job: what it can do. need: it has to be pulled by a tractor of at least this pull.
-// wide: tiles per pass. pace: tiles a second in the field. hold: what it carries.
+// wide: tiles per pass. pace: tiles a second in the field. hold: what it carries. haul: the kinds of load it takes to town or home.
+// semi: pulls trailers. trail: is one. For these, in tiles: mid = from the hitch to the middle of the body, axle, at = where it is loaded, drop = where it lets go, rear = the back end.
+const T3 = { group: 'Tractors' }, F3 = { group: 'Field work' }, H3 = { group: 'Harvest' }, S3 = { group: 'Trucks', self: true }, L3 = { group: 'Trailers', trail: true };
 export const MACHINES = {
-  tractorS: { name: 'Utility tractor', group: 'Tractors', price: 18000, pull: 1, pace: 1.45, road: 3, model: 'tractorS', note: 'Pulls light equipment' },
-  tractorM: { name: 'Row tractor', group: 'Tractors', price: 58000, pull: 2, pace: 1.7, road: 3.2, model: 'tractorM', note: 'Pulls light and medium equipment' },
-  tractorL: { name: 'Four-wheel-drive tractor', group: 'Tractors', price: 132000, pull: 3, pace: 1.9, road: 3.2, model: 'tractorL', note: 'Pulls anything' },
-  cultS:  { name: 'Cultivator', group: 'Field work', price: 7500, need: 1, job: 'till', wide: 2, model: 'cultS' },
-  cultL:  { name: 'Wide cultivator', group: 'Field work', price: 34000, need: 3, job: 'till', wide: 4, model: 'cultL' },
-  drillS: { name: 'Seed drill', group: 'Field work', price: 11000, need: 1, job: 'seed', wide: 2, model: 'drillS', note: 'Seeds grain' },
-  drillL: { name: 'Air drill', group: 'Field work', price: 72000, need: 3, job: 'seed', wide: 4, model: 'drillL', note: 'Seeds grain' },
-  planter: { name: 'Row planter', group: 'Field work', price: 14000, need: 1, job: 'plant', wide: 2, model: 'planter', note: 'Plants vegetables, berries and trees' },
-  sprayerS: { name: 'Sprayer', group: 'Field work', price: 9000, need: 1, job: 'spray', wide: 3, model: 'sprayerS', note: 'Keeps weeds down in June, for a bigger crop' },
-  combineS: { name: 'Used combine', group: 'Harvest', price: 36000, self: true, job: 'reap', wide: 2, pace: 1.5, road: 2.6, hold: 500, side: .95, model: 'combineS', note: 'Harvests grain' },
-  combineL: { name: 'Big combine', group: 'Harvest', price: 178000, self: true, job: 'reap', wide: 3, pace: 1.75, road: 2.7, hold: 900, side: 1.1, model: 'combineL', note: 'Harvests grain' },
-  chopper: { name: 'Forage harvester', group: 'Harvest', price: 34000, self: true, job: 'chop', blow: 1, wide: 3, pace: 1.5, road: 2.6, model: 'chopper', note: 'Cuts and chops barley silage in one pass, straight into a grain truck driving beside it. Takes two workers' },
-  digger: { name: 'Vegetable harvester', group: 'Harvest', price: 26000, need: 1, job: 'dig', wide: 2, hold: 6000, model: 'digger', note: 'Potatoes, corn, carrots and pumpkins' },
-  picker: { name: 'Fruit picker', group: 'Harvest', price: 22000, need: 1, job: 'pick', wide: 2, hold: 5000, model: 'picker', note: 'Strawberries, saskatoons and apples' },
-  truckS: { name: 'Grain truck', group: 'Trucks', price: 16000, self: true, haul: 'grain', road: 3.9, pace: 1.5, hold: 1000, model: 'truckS', note: 'Takes grain from the combine to the bins, and from the bins to the elevators. Takes silage to the pit' },
-  truckL: { name: 'Super B grain truck', group: 'Trucks', price: 84000, self: true, haul: 'grain', road: 3.7, pace: 1.3, hold: 2700, model: 'truckL', note: 'Hauls grain, nearly three loads in one' },
-  van: { name: 'Produce truck', group: 'Trucks', price: 19000, self: true, haul: 'produce', road: 4, pace: 1.5, hold: 12000, model: 'van', note: 'Takes everything on pallets to town' },
-  tanker: { name: 'Milk tanker', group: 'Trucks', price: 22000, self: true, haul: 'milk', road: 3.8, pace: 1.3, hold: 9000, model: 'tanker', note: 'Takes milk from the tank at the cattle barn to the dairy in town' },
+  tractorU: { name: 'Old chore tractor', ...T3, price: 9500, pull: 1, pace: 1.2, road: 2.5, back: .47, note: 'Pulls light equipment, slowly' },
+  tractorS: { name: 'Utility tractor', ...T3, price: 18000, pull: 1, pace: 1.45, road: 3, back: .47, note: 'Pulls light equipment' },
+  tractorM: { name: 'Row tractor', ...T3, price: 58000, pull: 2, pace: 1.7, road: 3.2, back: .5, note: 'Pulls light and medium equipment' },
+  tractorD: { name: 'Big row tractor', ...T3, price: 104000, pull: 3, pace: 1.75, road: 3.3, back: .5, note: 'Pulls all but the very widest equipment' },
+  tractorL: { name: 'Four-wheel-drive tractor', ...T3, price: 132000, pull: 3, pace: 1.95, road: 3.2, back: .62, note: 'The same pull as the big row tractor, and faster in the field' },
+  tractorQ: { name: 'Tracked tractor', ...T3, price: 245000, pull: 4, pace: 2.1, road: 3, back: .64, note: 'Pulls anything' },
+  cultS:  { name: 'Cultivator', ...F3, price: 7500, need: 1, job: 'till', wide: 2, note: 'Works the soil before planting' },
+  cultM:  { name: 'Folding cultivator', ...F3, price: 19000, need: 2, job: 'till', wide: 3, note: 'Works the soil before planting' },
+  cultL:  { name: 'Wide cultivator', ...F3, price: 34000, need: 3, job: 'till', wide: 4, note: 'Works the soil before planting' },
+  discL:  { name: 'High-speed disc', ...F3, price: 92000, need: 4, job: 'till', wide: 6, note: 'Works the soil before planting' },
+  drillS: { name: 'Seed drill', ...F3, price: 11000, need: 1, job: 'seed', wide: 2, note: 'Seeds grain and silage' },
+  drillM: { name: 'Disc drill', ...F3, price: 36000, need: 2, job: 'seed', wide: 3, note: 'Seeds grain and silage' },
+  drillL: { name: 'Air drill', ...F3, price: 72000, need: 3, job: 'seed', wide: 4, note: 'Seeds grain and silage' },
+  drillX: { name: 'Big air drill', ...F3, price: 168000, need: 4, job: 'seed', wide: 6, note: 'Seeds grain and silage' },
+  planter: { name: 'Row planter', ...F3, price: 14000, need: 1, job: 'plant', wide: 2, note: 'Plants vegetables, berries and trees' },
+  planterL: { name: 'Wide planter', ...F3, price: 48000, need: 2, job: 'plant', wide: 4, note: 'Plants vegetables, berries and trees' },
+  sprayerS: { name: 'Sprayer', ...F3, price: 9000, need: 1, job: 'spray', wide: 3, note: 'Keeps weeds down in June, for a bigger crop' },
+  sprayerL: { name: 'High-clearance sprayer', ...F3, price: 126000, self: true, job: 'spray', wide: 6, pace: 2.3, road: 3.4, note: 'Keeps weeds down in June. Drives itself, no tractor needed' },
+  combineS: { name: 'Used combine', ...H3, price: 36000, self: true, job: 'reap', wide: 2, pace: 1.5, road: 2.6, hold: 500, side: .78, tip: .5, note: 'Harvests grain' },
+  combineM: { name: 'Mid-size combine', ...H3, price: 88000, self: true, job: 'reap', wide: 2, pace: 1.95, road: 2.7, hold: 700, side: .79, tip: .51, note: 'Harvests grain, a third faster than the used one' },
+  combineL: { name: 'Big combine', ...H3, price: 178000, self: true, job: 'reap', wide: 3, pace: 1.85, road: 2.7, hold: 900, side: .86, tip: .6, note: 'Harvests grain' },
+  combineX: { name: 'Tracked combine', ...H3, price: 345000, self: true, job: 'reap', wide: 5, pace: 1.9, road: 2.7, hold: 1400, side: .87, tip: .61, note: 'Harvests grain, a very wide strip at a time' },
+  chopper: { name: 'Forage harvester', ...H3, price: 34000, self: true, job: 'chop', blow: 1, wide: 3, pace: 1.5, road: 2.6, note: 'Cuts and chops barley silage straight into a truck driving beside it. Takes two workers' },
+  chopperL: { name: 'Big forage harvester', ...H3, price: 118000, self: true, job: 'chop', blow: 1, wide: 4, pace: 1.8, road: 2.8, note: 'The same, wider and faster. Keep a big truck beside it' },
+  digger: { name: 'Vegetable harvester', ...H3, price: 26000, need: 1, job: 'dig', wide: 2, hold: 6000, note: 'Potatoes, corn, carrots and pumpkins' },
+  diggerL: { name: 'Self-propelled vegetable harvester', ...H3, price: 98000, self: true, job: 'dig', wide: 3, pace: 1.7, road: 2.7, hold: 11000, side: 1.05, note: 'Potatoes, corn, carrots and pumpkins. No tractor needed' },
+  picker: { name: 'Fruit picker', ...H3, price: 22000, need: 1, job: 'pick', wide: 2, hold: 5000, note: 'Strawberries, saskatoons and apples' },
+  pickerL: { name: 'Self-propelled fruit picker', ...H3, price: 86000, self: true, job: 'pick', wide: 3, pace: 1.65, road: 2.6, hold: 9000, side: 1.0, note: 'Strawberries, saskatoons and apples. No tractor needed' },
+  truckS: { name: 'Old grain truck', ...S3, price: 16000, haul: ['grain', 'feed'], load: 'tip', road: 3.9, pace: 1.5, hold: 1000, rear: .49, at: .24, note: 'Grain from the combine to the bins, and on to the elevators. Also silage' },
+  truckT: { name: 'Tandem grain truck', ...S3, price: 38000, haul: ['grain', 'feed'], load: 'tip', road: 4, pace: 1.5, hold: 1500, rear: .58, at: .26, note: 'Grain and silage, half as much again' },
+  van: { name: 'Produce truck', ...S3, price: 19000, haul: ['produce'], load: 'van', road: 4, pace: 1.5, hold: 12000, rear: .55, note: 'Takes everything on pallets to town' },
+  semiD: { name: 'Used day cab', ...S3, semi: true, price: 26000, road: 3.6, pace: 1.3, mid: .23, note: 'A semi truck. Pulls any trailer' },
+  semiH: { name: 'Highway semi', ...S3, semi: true, price: 58000, road: 4.1, pace: 1.3, mid: .29, note: 'A semi truck. Pulls any trailer, faster' },
+  semiL: { name: 'Long-nose semi', ...S3, semi: true, price: 82000, road: 4.5, pace: 1.3, mid: .3, note: 'A semi truck. Pulls any trailer, and nothing passes it' },
+  hopper: { name: 'Grain hopper trailer', ...L3, price: 20000, haul: ['grain'], load: 'hop', hold: 1900, mid: -.54, axle: 1, at: .53, drop: .81, rear: 1.16, note: 'Hauls grain' },
+  superb: { name: 'Super B grain trailers', ...L3, price: 40000, haul: ['grain'], load: 'hop', hold: 3000, mid: -.7, axle: 1.34, at: .27, drop: 1.05, rear: 1.48, note: 'Two in a row, for the biggest loads of grain' },
+  silage: { name: 'Silage trailer', ...L3, price: 26000, haul: ['feed'], load: 'floor', hold: 2000, feed: 60, mid: -.58, axle: 1, at: .57, drop: 1.24, rear: 1.24, note: 'Twice what the old grain truck takes' },
+  milk: { name: 'Milk trailer', ...L3, price: 14000, haul: ['milk'], load: 'tank', hold: 9000, mid: -.54, axle: .96, at: .55, drop: 1.12, rear: 1.15, note: 'Takes milk from the cattle barn to the dairy in town' },
+  milkB: { name: 'Long milk trailer', ...L3, price: 30000, haul: ['milk'], load: 'tank', hold: 18000, mid: -.68, axle: 1.17, at: .68, drop: 1.4, rear: 1.45, note: 'The same, twice the load. For several cattle barns' },
+  reefer: { name: 'Refrigerated trailer', ...L3, price: 27000, haul: ['produce'], load: 'van', hold: 26000, mid: -.62, axle: 1.1, at: .65, drop: 1.31, rear: 1.31, note: 'Pallets to town, twice what the produce truck takes' },
 };
+export const low = n => n.toLowerCase().replace('super b', 'Super B');
+export const PULLS = { 2: 'Needs a row tractor or bigger', 3: 'Needs a big row tractor or a four-wheel drive', 4: 'Needs the tracked tractor' };
 export const SELL_BACK = .6;
 
 // ---- buildings. w x h tiles before turning. The front is the +z side.
