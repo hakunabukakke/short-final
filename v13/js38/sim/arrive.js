@@ -3,7 +3,7 @@
 // The last 46 tiles before the runway and the climb over the field are the real aircraft of aircraft.js; everything here joins on to that.
 import { D8, AXIS } from './geom.js';
 import { rwPoint, rwDir } from './graph.js';
-import { AIRCRAFT } from '../config.js';
+import { AIRCRAFT, vTd } from '../config.js';
 import { regionOf, CITY, bearing } from '../regions.js';
 export const TILE = .36, FAR = 46, FAF = FAR * TILE;                       // kilometres a tile stands for, and where final begins
 // The approach is an RNAV T: an initial fix SIDE km out on either hand, the intermediate fix on the centreline between them, then the final approach fix.
@@ -14,7 +14,7 @@ export const fixAt = i => [Math.sin(FIX[i]) * FIXR, -Math.cos(FIX[i]) * FIXR];
 // Speeds in the air fall off gently: 7 km a second far out, 4.4 as it turns for the field, the final approach speed at the end of the turn.
 const AC = .15, VX = 7, TX = (VX - VT) / (2 * AC), DX = VT * TX + AC * TX * TX;
 const inKm = T => T <= TX ? VT * T + AC * T * T : DX + (T - TX) * VX, inT = d => d <= DX ? (Math.sqrt(VT * VT + 4 * AC * d) - VT) / (2 * AC) : TX + (d - DX) / VX; // km still to fly T seconds before the turn, and back
-export const vApp = t => 6.4 + AIRCRAFT[t].rwy * .062 - .6 + 1.4;            // tiles a second on final
+export const vApp = t => vTd(t) + 1.4;                                     // tiles a second on final
 export const bearingOf = (g, a) => { const c = CITY[a.from], h = regionOf(g.state.region).home; return c ? bearing(h, [c[1], c[2]]) : (a.id * 2.4) % TAU; };
 export const postOf = (g, a) => { const b = ((bearingOf(g, a) % TAU) + TAU) % TAU; return Math.floor(b / (Math.PI / 2)) % 4; };
 export const kmOf = (x, y) => [(x - 48) * TILE, (y - 48) * TILE];

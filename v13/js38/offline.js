@@ -5,7 +5,7 @@ export const offline = { on: !!(tag && V && 'serviceWorker' in navigator && 'cac
 const root = tag ? new URL(tag.content, document.baseURI).href : '', key = k => root + 'keep/' + k, MAP = root + 'keep/map', tell = () => { for (const f of offline.watch) f(); }; let tries = 0;
 const sum = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].slice(0, 8).map(x => x.toString(16).padStart(2, '0')).join('');
 async function have(c) { const r = await c.match(MAP), m = r ? await r.json() : null; if (!m) return null; const K = new Set((await c.keys()).map(q => q.url)); return { m, K, whole: Object.values(m.files).every(k => K.has(key(k))) }; }
-async function grab(p, k) { for (const cache of ['default', 'reload']) { const r = await fetch(root + p, { cache }); if (!r.ok) continue; const b = await r.arrayBuffer(); if (await sum(b) === k) return new Response(b, { headers: { 'content-type': r.headers.get('content-type') || 'application/octet-stream' } }); } throw new Error('not the file it should be: ' + p); }
+async function grab(p, k, more) { for (const cache of ['default', 'reload']) { const r = await fetch(root + p, { cache }); if (!r.ok) continue; let b, n = 0; if (r.body && r.body.getReader) { const R = r.body.getReader(), L = []; for (;;) { const { done, value } = await R.read(); if (done) break; L.push(value); n += value.length; more(value.length); } b = await new Blob(L).arrayBuffer(); } else b = await r.arrayBuffer(); if (await sum(b) === k) return new Response(b, { headers: { 'content-type': r.headers.get('content-type') || 'application/octet-stream' } }); more(-n); } throw new Error('not the file it should be: ' + p); }
 // What lets the page open without signal. Asked for in the first moment (index.html does it too): on a phone a game that was open for only a few seconds must have it already.
 export const setUp = () => navigator.serviceWorker.register(root + 'sw.js', { scope: root });
 export async function keepCopy() {
@@ -16,11 +16,12 @@ export async function keepCopy() {
     const l = await (await fetch(root + 'offline.json', { cache: 'no-store' })).json(); if (l.v !== V) { offline.why = 'late'; return; }
     if (!(h && h.whole && h.m.v === V)) {
       const K = new Set((await c.keys()).map(q => q.url)), F = Object.entries(l.files), all = F.reduce((s, f) => s + f[1][1], 0); let got = 0;
-      const next = async () => { for (let f; (f = F.shift());) { const [p, [k, n]] = f; if (!K.has(key(k))) { await c.put(key(k), await grab(p, k)); K.add(key(k)); } got += n; const q = Math.floor(got / all * 100); if (q !== offline.pct) { offline.pct = q; tell(); } } };
+      const say = () => { const q = Math.min(99, Math.max(0, Math.floor(got / all * 100))); if (q !== offline.pct) { offline.pct = q; tell(); } }; // counted as it comes in, so that a big file on a slow line does not look stuck
+      const next = async () => { for (let f; (f = F.shift());) { const [p, [k, n]] = f; let part = 0; if (!K.has(key(k))) { await c.put(key(k), await grab(p, k, v => { part += v; got += v; say(); })); K.add(key(k)); } got += n - part; say(); } };
       await Promise.all([next(), next(), next()]); // three at a time
       const files = Object.fromEntries(Object.entries(l.files).map(([p, f]) => [p, f[0]])); await c.put(MAP, new Response(JSON.stringify({ v: V, files }), { headers: { 'content-type': 'application/json' } }));
       const use = new Set([MAP, ...Object.values(files).map(key)]); for (const q of await c.keys()) if (!use.has(q.url)) await c.delete(q);
-      const first = !h; offline.ready = true; tries = 0; if (first && offline.onReady) offline.onReady();
+      const first = !h; offline.pct = 100; offline.ready = true; tries = 0; if (first && offline.onReady) offline.onReady();
     }
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // asks the phone not to tidy it away, saves included
   } catch (e) { offline.why = 'net'; if (navigator.onLine !== false && tries < 6) setTimeout(keepCopy, 4000 * ++tries); } finally { offline.busy = false; tell(); }

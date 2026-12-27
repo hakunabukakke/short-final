@@ -138,6 +138,10 @@ let HEAD = 1.3; const LONGER = 8; // tiles, and an eighth of a turn counts as on
 
 const manner = r => { let len = 0, over = 0, back = 0; for (let i = 0; i < r.steps.length; i++) { const s = r.steps[i], p = r.steps[i - 1]; if (s.mode) back++; if (!p) continue; const dx = Math.abs(s.t % N - p.t % N), dy = Math.abs(((s.t / N) | 0) - ((p.t / N) | 0)); if (Math.max(dx, dy) > 1) over++; len += Math.hypot(dx, dy) + (s.mode || p.mode ? 0 : turn8(p.dir, s.dir)); } return { len, over, back }; };
 export function route(g, starts, goals, size, avoid, own = 0) { // own: the aircraft asking, which may cross the pavement it is waiting on itself
+  if (REL) { // with a look ahead at when every tile comes free: the way that gets there first, waits included
+    const a = search(g, starts, goals, size, avoid, own); if (!a || a.steps.length < 8) return a; const A = manner(a); if (A.len <= 10) return a; const R = REL; REL = null; HEAD = 0; const z = search(g, starts, goals, size, avoid, own); HEAD = 1.3; REL = R; const Z = z && manner(z);
+    return z && Z.len + LONGER < A.len ? { cost: z.cost + 12, tile: z.tile, steps: z.steps } : a;
+  }
   let a = search(g, starts, goals, size, avoid, own); if (!a || a.steps.length < 8) return a; let A = manner(a);
   if (A.len > 10) { HEAD = 0; const z = search(g, starts, goals, size, avoid, own); HEAD = 1.3; const Z = z && manner(z); if (z && Z.len + LONGER < A.len) { a = { cost: z.cost + 12, tile: z.tile, steps: z.steps }; A = Z; } } // never on a grand tour of the field to keep out of the way: wait a moment instead
   HEAD = 3.5; const b = search(g, starts, goals, size, avoid, own); HEAD = 1.3; if (!b) return a;
@@ -146,6 +150,7 @@ export function route(g, starts, goals, size, avoid, own = 0) { // own: the airc
 function search(g, starts, goals, size, avoid, own) {
   const P = g._park, shut = t => P && P.has(t) && P.get(t) !== own;
   const gr = graphOf(g), { ground } = g.state, { links } = gr, Q = g._q; FLOW = g.x.flow; CLOSING = g._rsv || null; stampN++; hn = 0;
+  REL0 = Infinity; for (const s of starts) if (s.cost < REL0) REL0 = s.cost;
   for (const s of starts) {
     const k = s.tile * 16 + (s.mode ? 8 : 0) + s.dir;
     if (stamp[k] === stampN && dist[k] <= s.cost) continue;
@@ -162,20 +167,21 @@ function search(g, starts, goals, size, avoid, own) {
       const tail = (dir + 4) & 7;
       for (let m = 0; m < 8; m++) {
         const tn = turn8(tail, m); if (tn > 2 || !(lk >> m & 1)) continue; const nx = x + D8[m][0], ny = y + D8[m][1], nt = idx(nx, ny); if (gr.strip.has(nt) || shut(nt)) continue;
-        let over = 0; for (let k = 1; k <= (size === 'L' ? 3 : size === 'M' ? 2 : 1); k++) { const tx = nx + D8[m][0] * k, ty = ny + D8[m][1] * k; if (inMap(tx, ty) && (ground[idx(tx, ty)] === G.RUNWAY || gr.strip.has(idx(tx, ty)))) over = Math.max(over, 9); else if (inMap(tx, ty) && ground[idx(tx, ty)] === G.STAND) { const o = g.state.objects[g.state.occ[idx(tx, ty)]]; if (o && o.aircraft) over = 26; } } // keep the tail off the runway, and out of whoever is parked straight behind
-        relax(nt * 16 + 8 + ((m + 4) & 7), kk + 2.6 * STEP[m] + over + [0, .7, 1.2][tn] + busy(Q, nt, m));
+        let over = 0; for (let k = 1; k <= (size === 'L' ? 3 : size === 'M' ? 2 : 1); k++) { const tx = nx + D8[m][0] * k, ty = ny + D8[m][1] * k; if (inMap(tx, ty) && (ground[idx(tx, ty)] === G.RUNWAY || gr.strip.has(idx(tx, ty)))) over = Math.max(over, LOOK ? 24 : 9); else if (inMap(tx, ty) && ground[idx(tx, ty)] === G.STAND) { const o = g.state.objects[g.state.occ[idx(tx, ty)]]; if (o && o.aircraft) over = LOOK ? 90 : 26; } } // keep the tail off the runway, and out of whoever is parked straight behind
+        relax(nt * 16 + 8 + ((m + 4) & 7), kk + 2.6 * STEP[m] + over + [0, .7, 1.2][tn] + busy(Q, nt, m, kk + 2.6));
       }
       // Start rolling forward from here. Straight ahead is what a crew wants; turning on the spot is a last resort.
       const came = prev[k] >= 0;
-      if (came && lk >> dir & 1) { const ft = idx(x + D8[dir][0], y + D8[dir][1]); if (!shut(ft)) relax(ft * 16 + dir, kk + 3 + busy(Q, ft, dir)); }
-      for (let d = 0; d < 8; d++) if (d === dir || !(d & 1) || lk >> d & 1) relax(t * 16 + d, kk + (d === dir ? 12 : 17));
+      if (came && lk >> dir & 1) { const ft = idx(x + D8[dir][0], y + D8[dir][1]); if (!shut(ft)) relax(ft * 16 + dir, kk + 3 + busy(Q, ft, dir, kk + 3)); }
+      let sweep = 0; if (LOOK && size !== 'S') { const r = size === 'L' ? 2 : 1; for (let b = -r; b <= r && !sweep; b++) for (let a = -r; a <= r; a++) if (inMap(x + a, y + b) && ground[idx(x + a, y + b)] === G.STAND) { const o = g.state.objects[g.state.occ[idx(x + a, y + b)]]; if (o && o.aircraft && o.id !== LOOK) { sweep = 500; break; } } } // nose and tail would brush whoever is parked across the way
+      for (let d = 0; d < 8; d++) if (d === dir || !(d & 1) || lk >> d & 1) relax(t * 16 + d, kk + (d === dir ? 12 : 17) + sweep); // the big ones would sweep whoever is parked across the way
     } else {
       if (gr.nips.size && gr.nips.has(t) && prev[k] >= 0 && !(prev[k] >> 3 & 1)) continue; // that bit of ramp is for its own stand, nobody cuts the corner over it
       for (let m = 0; m < 8; m++) {
         const tn = turn8(dir, m); if (tn > 3) continue; let c = kk + STEP[m] + TURN[tn] * tc, nt;
         if (!(lk >> m & 1)) { const cr = gr.cross.get(t * 8 + m); if (!cr || cr.rw === avoid) continue; nt = cr.to; c += 11; }
         else { nt = idx(x + D8[m][0], y + D8[m][1]); if (gr.strip.has(nt)) c += 2.5; }
-        if (!shut(nt)) relax(nt * 16 + m, c + busy(Q, nt, m));
+        if (!shut(nt)) relax(nt * 16 + m, c + busy(Q, nt, m, c));
       }
     }
   }
@@ -183,8 +189,11 @@ function search(g, starts, goals, size, avoid, own) {
   const steps = []; for (let k = bestK; k >= 0; k = prev[k]) steps.push({ t: k >> 4, dir: k & 7, mode: (k >> 3) & 1 });
   steps.reverse(); return { cost: best, tile: bestK >> 4, steps };
 }
-function busy(Q, t, m) { // prefer pavement nobody has claimed, avoid head-on claims, keep to the usual direction of travel
+let REL = null, LOOK = 0, RELT = 0, REL0 = 0; const RV = 1.6;                      // when each tile comes free, seconds from now; when the one asking sets off; tiles a second
+export function lookingAhead(rel, t0, fn, own = -1) { REL = rel; LOOK = own; RELT = t0; try { return fn(); } finally { REL = null; LOOK = 0; } }
+function busy(Q, t, m, at) { // prefer pavement nobody has claimed, avoid head-on claims, keep to the usual direction of travel
   const f = FLOW[t]; let c = f !== undefined && turn8(f, m) > 2 ? .4 : 0; if (CLOSING && CLOSING.has(t)) c += 60; /* the crews are waiting for it: only when there is no other way */ const q = Q.get(t); if (!q) return c;
+  if (REL) { const r = REL.get(t); if (r > 0) { const w = (r - RELT) * RV - (at - REL0); if (w > 0) c += Math.min(w, 40); } let n = 0; for (const e of q) if (turn8(e.d, m) > 2) n++; return c + Math.min(n, 3) * .25; }
   if (!HEAD) return c; for (const e of q) c += turn8(e.d, m) > 2 ? HEAD : .3;
   return Math.min(c, HEAD > 2 ? 9 : 5);
 }

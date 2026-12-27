@@ -1,7 +1,7 @@
 // Runways that cross. Each keeps its own traffic (rw.user, rw.next ...); the place where they meet is shared, and is looked at in time:
 // from when to when will somebody be in it? A landing that is on its way comes first. A departure starts when it will be through with room
 // to spare, an arrival is only cleared for a moment when nobody else is in there, and one that still finds it taken goes around.
-import { AIRCRAFT } from '../config.js';
+import { AIRCRAFT, vTd, vRot, landRoll, takeRoll } from '../config.js';
 import { idx, LEN } from './util.js';
 import { AXIS, tilesOf, rwOrg, rwAlong, rwLat } from './geom.js';
 import { compilePath, speedAt, pointAt } from './graph.js';
@@ -31,7 +31,7 @@ function pathFor(g, x) { if (!x.path) return null; const c = g._paths.get(x.id);
 function rollTo(c, s, v, br, m0, m1, cap = 99) {
   let t = 0, t0 = m0 <= s ? 0 : -1; const end = Math.min(m1, c.len); while (s < end && t < 90) { const vt = Math.max(.3, Math.min(cap, speedAt(c, s))); v = v > vt ? Math.max(vt, v - (v > 3 && br ? br : 3.2) * .1) : Math.min(vt, v + .14); s += v * .1; t += .1; if (t0 < 0 && s >= m0) t0 = t; } if (t0 < 0) t0 = t; return [t0, t];
 }
-const vTd = t => 5.8 + AIRCRAFT[t].rwy * .062, vRot = t => 6.4 + AIRCRAFT[t].rwy * .062, TD = 5.2, qOf = (C, act) => act ? C.rw.len - C.p : C.p, brake = (rw, t) => { const v = vTd(t), roll = Math.min(AIRCRAFT[t].rwy * .56 - 1, Math.max(3, rw.len - TD - 1.6)); return (v * v - 1) / (2 * roll); };
+const TD = 5.2, qOf = (C, act) => act ? C.rw.len - C.p : C.p, brake = (rw, t) => { const v = vTd(t), roll = Math.min(landRoll(t), Math.max(3, rw.len - TD - 1.6)); return (v * v - 1) / (2 * roll); };
 // A landing that is u tiles past the threshold (below nought: still out), with its way in.
 function landing(g, C, type, act, u, c, r, roll) {
   const h = C.h + LEN(type) / 2, q = qOf(C, act), v = vTd(type); if (roll) { if (!r) return null; if (roll.s > r[1] + LEN(type) / 2) return null; const [a, b] = rollTo(c, roll.s, roll.v, brake(C.rw, type), r[0] - LEN(type) / 2, r[1] + LEN(type) / 2, roll.cap); return [a, b]; }
@@ -40,7 +40,7 @@ function landing(g, C, type, act, u, c, r, roll) {
   if (!r) return null; const [a, b] = rollTo(c, 0, v, brake(C.rw, type), r[0] - LEN(type) / 2, r[1] + LEN(type) / 2); return [at + a, at + b];
 }
 function leaving(C, type, act, u, v = 0, t = 0) { // a departure at u, rolling at v
-  const h = C.h + LEN(type) / 2, q = qOf(C, act); if (u > q + h) return null; const vr = vRot(type), a = vr * vr / (2 * Math.max(3, Math.min(AIRCRAFT[type].rwy * .6, C.rw.len - 4) - .5)), lag = Math.max(0, .26 - t * .5);
+  const h = C.h + LEN(type) / 2, q = qOf(C, act); if (u > q + h) return null; const vr = vRot(type), a = vr * vr / (2 * Math.max(3, Math.min(takeRoll(type), C.rw.len - 4) - .5)), lag = Math.max(0, .26 - t * .5);
   const when = d => { if (d <= 0) return 0; const run = Math.max(0, (vr * vr - v * v) / (2 * a)); return lag + (d < run ? (Math.sqrt(v * v + 2 * a * d) - v) / a : Math.max(0, vr - v) / a + (d - run) / (Math.max(v, vr) + .8)); }; return [when(q - h - u), when(q + h - u)];
 }
 // From when to when somebody already cleared is in the crossing.

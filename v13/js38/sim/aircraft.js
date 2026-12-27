@@ -5,9 +5,10 @@
 // further on can still be re-ordered: an arrival is slotted in ahead of departures that have not got there yet, and they wait
 // wherever they happen to be. A runway is only given to someone who can leave it without waiting for an aircraft that itself
 // still needs a runway.
-import { N, AIRCRAFT, G, rwyFt } from '../config.js';
+import { N, AIRCRAFT, G, rwyFt, vRot, vTd, landRoll, takeRoll } from '../config.js';
+export { vRot, vTd, landRoll };
 import { clamp, angDiff, turnTo, LEN, chance, rnd, SIZE_N, effLen } from './util.js';
-import { graphOf, standEntry, standLinked, parkPoint, route, compilePath, pointAt, bodyAt, speedAt, corners, annotate, endsOf, rwPoint, rwDir, rwAng, rwAlong, qToP, standAng } from './graph.js';
+import { lookingAhead, graphOf, standEntry, standLinked, parkPoint, route, compilePath, pointAt, bodyAt, speedAt, corners, annotate, endsOf, rwPoint, rwDir, rwAng, rwAlong, qToP, standAng } from './graph.js';
 import { rampW, isEven, tailPoint, tailTiles, tailIn, AXIS, D8, turn8, ang8, dir8, rwHdg, face8, centreOf, frameOf } from './geom.js';
 import { onTouchdown, onParked, onAirborne, onDiverted, flightName } from './flights.js';
 import { touches } from './build.js';
@@ -19,14 +20,11 @@ import { ownShifted } from './airline.js';
 import { hairpin, setParked, onParked$, waiters, roomToWait, bayGoals, reaches, STEPS } from './wait.js';
 import { mayRoll, mayEnter, mayLand, cleared$, finalCheck, holdShort, rollDelay, crossesOf } from './cross.js';
 import { icing, ways, baysOf, sprayed, SPRAY } from './deice.js';
+import { foresee } from './foresee.js';
 import { leadTime, longFor, toHold, expects, direct, cleared, turnSpot } from './arrive.js';
 
 export const TD = 5.2;                       // touchdown point, tiles past the threshold
 const SLOPE = .15, FAR = 46;
-export const vRot = t => 6.4 + AIRCRAFT[t].rwy * .062;
-export const vTd = t => vRot(t) - .6;
-export const landRoll = t => AIRCRAFT[t].rwy * .56 - 1;       // touchdown to walking pace
-const takeRoll = t => AIRCRAFT[t].rwy * .6;
 const wheelbase = t => Math.max(.2, LEN(t) * .45), sweep = t => Math.max(.2, LEN(t) * .52);
 const RAD = { S: .5, M: .75, L: .95 }, EXT = { S: .15, M: .35, L: .48 };
 const tileC = t => [(t % N) + .5, ((t / N) | 0) + .5];
@@ -39,6 +37,7 @@ export const rwName = rw => rw.names[rw.active];
 
 // ---- claims ------------------------------------------------------------------------------------
 function enqueue(g, ac, claims) { // in clearance order; the first claim on a tile sets its direction
+  g._moved = (g._moved || 0) + 1;
   for (const c of claims) { let q = g._q.get(c.t); if (!q) g._q.set(c.t, q = []); if (q.some(e => e.id === ac.id)) continue; let k = q.length; while (k > 0 && ordOf(g, q[k - 1].id) > ac.ord) k--; q.splice(k, 0, { id: ac.id, d: c.d }); }
 }
 const ordOf = (g, id) => { const a = g._ac.get(id); return a ? a.ord : 0; };
@@ -148,29 +147,34 @@ export function tryOvertake(g, b) {
   if (!moveUp(g, b, lo, at, back)) return false;
   g.debug.overtakes = (g.debug.overtakes || 0) + 1; return true;
 }
-// First come, first served, on the taxiways: the clearance order was fixed when each of them was cleared, long before they met. Whoever reaches the
-// place they share first goes first, with a little in hand for the bigger one and for the airlines, and the other one waits short of it. Nobody who
+// First come, first served, on the taxiways: the clearance order was fixed when each of them was cleared, long before they met. Whoever is held up by
+// somebody who will not be there for a while goes first, if looking ahead (foresee.js) says that all of them together are done sooner that way. Nobody who
 // already has one of these tiles is passed, unless it can still stop before it, so the order stays one that cannot lock up.
-const rank = a => (AIRCRAFT[a.type].stand === 'L' ? 1.1 : AIRCRAFT[a.type].stand === 'M' ? .8 : 0) + (a.kind === 'visitor' ? 0 : .4);
 function goFirst(g, b) {
-  if (b.phase !== 'taxi_in' && b.phase !== 'taxi_out' && b.phase !== 'parking' || b.ghost || b.towed || b.halt !== undefined || b.ds !== undefined) return false; const cl = b.claims, q0 = blockedAt(g, b); if (!q0) return false; const q = g._q.get(q0.t); if (!q) return false; let lo = Infinity;
-  for (const e of q) { if (e.id === b.id) break; const a = acById(g, e.id); if (a && a.ord < lo) lo = a.ord; } if (!(lo < b.ord)) return false;
-  const LB = LEN(b.type), vb = AIRCRAFT[b.type].taxi * .85, zs = b.zones.slice(b.zg), at = new Map(); let edge = Infinity; // where its tail will be once it stands in the queue for its runway
+  const push = b.phase === 'pushback'; if (push ? b.stage > 0 || !b.nx || b.zones.length : b.phase !== 'taxi_in' && b.phase !== 'taxi_out' && b.phase !== 'parking') return false;
+  if (b.ghost || b.towed || b.halt !== undefined || (b.gfT || 0) > g.x.sim) return false; const q0 = push ? b.claims.find(c => !atHead(g, b, c.t)) : blockedAt(g, b); if (!q0) return false; const q = g._q.get(q0.t); if (!q) return false; let lo = Infinity;
+  for (const e of q) { if (e.id === b.id) break; const a = acById(g, e.id); if (a && a.ord < lo) lo = a.ord; } if (!(lo < b.ord)) return false; b.gfT = g.x.sim + .7;
+  const LB = LEN(b.type), vb = AIRCRAFT[b.type].taxi * .85, off = push ? pathOf(g, b).len / .66 + 4 : .5, s0 = push ? 0 : b.s, zs = push ? b.nx.zones : b.zones.slice(b.zg), at = new Map(); let edge = Infinity; // where its tail will be once it stands in the queue for its runway
   if (zs.length) { edge = zs[0].a - LB - .5; for (const y of g.state.aircraft) if (y !== b && y.ord && y.ord < b.ord && y.phase === 'taxi_out' && y.zg < y.zones.length && y.zones[y.zg].r === zs[0].r) edge -= LEN(y.type) + .6; }
-  for (const c of cl.slice(b.cg)) { const t = .5 + Math.max(0, c.b + LB / 2 + .1 - b.s) / vb, r = Math.max(0, c.a - LB / 2 - b.s) / vb, past = c.b > edge, o = at.get(c.t); if (!o) at.set(c.t, { t, r, past, d: c.d }); else { o.t = Math.max(o.t, t); o.past = o.past || past; } }
-  const set = new Set(), back = new Map(), kept = []; let tB = 0;
+  if (push) for (const c of b.claims) at.set(c.t, { t: off, past: false, d: c.d });
+  for (const c of push ? b.nx.claims : b.claims.slice(b.cg)) { const t = off + Math.max(0, c.b + LB / 2 + .1 - s0) / vb, past = c.b > edge, o = at.get(c.t); if (!o) at.set(c.t, { t, past, d: c.d }); else { o.t = Math.max(o.t, t); o.past = o.past || past; } }
+  const back = new Map(), kept = []; let risky = false;
   for (const x of g.state.aircraft) {
-    if (!x.ord || x.ord < lo || x.ord >= b.ord || x === b) continue; set.add(x.id); const xp = x.phase === 'pushback', land = landingNow(x), LX = LEN(x.type) / 2, vx = AIRCRAFT[x.type].taxi; let mine = Infinity, his = Infinity;
+    if (!x.ord || x.ord < lo || x.ord >= b.ord || x === b) continue; const xp = x.phase === 'pushback', land = landingNow(x), LX = LEN(x.type) / 2; let met = false;
     if (x.ghost || x.wt) { if (x.claims.some((c, i) => i >= x.cr && at.has(c.t))) return false; continue; }
-    const out = land ? exitEnd(x) : 0, t0 = land ? (x.phase === 'rollout' ? 0 : Math.max(0, TD - x.u) / (vTd(x.type) + 1.4)) + (x.occ || 4) * .6 : 0, xz = land || xp ? null : x.zones[x.zg], line = xz ? xz.a : Infinity, hold = xz ? runwayFor(g, x, xz) : 0, behind = !land && needsRunway(x) && (xp || x.phase === 'taxi_out');
-    const see = (c, i, e) => { const m = at.get(c.t); if (!m) return true; if (m.past && !(behind && turn8(m.d, c.d) < 2)) return false; if (land && c.a <= out) { if (i < x.cg || m.past || m.t + 1.2 > (x.phase === 'rollout' ? 0 : Math.max(0, TD - x.u) / (vTd(x.type) + 1.4)) + Math.max(0, c.a - (x.s || 0) - LX) / (vTd(x.type) * .8)) return false; } // the way off the runway is open by the time a landing gets there
-      if (!m.past) tB = Math.max(tB, m.t); mine = Math.min(mine, m.r); his = Math.min(his, e); if (!land && x.zr < x.zg && c.a < x.zones[x.zg - 1].b + LX * 2 + .8) return false; if (i >= 0 && i < x.cg) { const d = c.a - (x.s || 0) - LX; if (land || x.phase === 'parking' || d < .5 + x.speed * x.speed / 2) return false; if (!back.has(x)) back.set(x, i); } return true; };
-    if (xp) { for (const c of x.claims) if (at.has(c.t) && (x.stage > 0 || !see(c, -1, 2))) return false; if (x.nx) for (const c of x.nx.claims) if (!see(c, -1, (x.stage ? 2 : 5) + Math.max(0, c.a - LX) / vx)) return false; }
-    else for (let i = x.cr; i < x.claims.length; i++) { const c = x.claims[i]; if (at.has(c.t) && !see(c, i, t0 + Math.max(0, c.a - (x.s || 0) - LX) / vx + (c.a > line ? hold : 0))) return false; }
-    if (mine === Infinity) continue; if ((x.yl || 0) >= 3 || mine + .4 > his + rank(b) - rank(x)) return false; kept.push(x);
+    const out = land ? exitEnd(x) : 0, behind = !land && needsRunway(x) && (xp || x.phase === 'taxi_out'), t0 = x.phase === 'rollout' ? 0 : land ? Math.max(0, TD - x.u) / (vTd(x.type) + 1.4) : 0;
+    const see = (c, i) => { const m = at.get(c.t); if (!m) return true; if (m.past && !(behind && turn8(m.d, c.d) < 2)) risky = true; if (land && c.a <= out && (i < x.cg || m.past || m.t + 1.2 > t0 + Math.max(0, c.a - (x.s || 0) - LX) / (vTd(x.type) * .8))) return false; // the way off the runway is open by the time a landing gets there
+      met = true; if (!land && x.zr < x.zg && c.a < x.zones[x.zg - 1].b + LX * 2 + .8) return false; if (i >= 0 && i < x.cg) { const d = c.a - (x.s || 0) - LX; if (land || x.phase === 'parking' || d < .5 + x.speed * x.speed / 2) return false; if (!back.has(x)) back.set(x, i); } return true; };
+    if (xp) { for (const c of x.claims) if (at.has(c.t) && (x.stage > 0 || !see(c, -1))) return false; if (x.nx) for (const c of x.nx.claims) if (!see(c, -1)) return false; }
+    else for (let i = x.cr; i < x.claims.length; i++) if (at.has(x.claims[i].t) && !see(x.claims[i], i)) return false;
+    if (met) kept.push(x);
   }
-  if (!kept.length) return false; for (const [t, m] of at) if (m.t <= tB + 1.5) { const qq = g._q.get(t); if (qq) for (const e of qq) { if (e.id === b.id) break; if (!set.has(e.id)) { const y = acById(g, e.id); if (!y || y.speed < .5 || y.phase !== 'taxi_in' && y.phase !== 'taxi_out' || turn8(e.d, m.d) > 1) return false; } } } // behind somebody who is on the move the same way is fine
-  if (!moveUp(g, b, lo, at, back)) return false; for (const x of kept) x.yl = (x.yl || 0) + 1; g.debug.first = (g.debug.first || 0) + 1; return true;
+  const secondsOff = (q, t) => { const x = acById(g, q[0].id); if (!x || x === b || !x.claims || landingNow(x)) return false; let c = x.claims.find((k, i) => i >= x.cr && k.t === t), d = 0; if (!c && x.nx) { c = x.nx.claims.find(k => k.t === t); d = 6; } return !!c && d + c.a - (x.s || 0) > 11; }; // nobody waits for somebody at the other end of the field unless that really saves time
+  if (!kept.length) return false; const no = between(g, lo); if (!no) return false; const f0 = foresee(g), f1 = foresee(g, { id: b.id, ord: no }), later = kept.filter(x => f1.fin.get(x.id) > f0.fin.get(x.id) + .6); if (f1.cost > f0.cost + (secondsOff(q, q0.t) ? 4 : -.8) + (b.psT && (push || b.phase === 'taxi_out') ? clamp((g.x.sim - b.psT - 30) * .3, 0, 15) : 0) || later.some(x => (x.yl || 0) >= 5)) return false; // nobody loses out again and again
+  const was = b.ord, cgs = [...back.keys()].map(x => [x, x.cg]); if (!moveUp(g, b, lo, at, back)) return false;
+  // It may come to stand at its runway in front of somebody. That is all right as long as nobody who is about to land has to wait for that one.
+  if (risky && g.state.aircraft.some(l => landingNow(l) && runwayNeederAhead(g, l, l.claims, exitEnd(l)))) { b.ord = was; for (const t of at.keys()) { const qq = g._q.get(t); if (qq) qq.sort((p, r) => ordOf(g, p.id) - ordOf(g, r.id)); } for (const [x, i] of cgs) x.cg = i; g._moved++; return false; }
+  for (const x of later) x.yl = (x.yl || 0) + 1; g.debug.first = (g.debug.first || 0) + 1; return true;
 }
 // Ready to push, but the tug has not moved yet: whoever is already out on the taxiways goes first, and it falls in behind them. It stands on nothing
 // but its own stand, so going to the back of the line locks nothing up, unless somebody is going to stop on its way to wait for a gate: never behind that one.
@@ -178,12 +182,12 @@ function goFirst(g, b) {
 function stepBack(g, b) {
   if (b.phase === 'pushback' || b.ghost || b.wt || b.halt !== undefined || b.towed) return false; const q0 = blockedAt(g, b), q = q0 && g._q.get(q0.t); if (!q) return false; const L = [];
   for (const e of q) { if (e.id === b.id) break; const x = acById(g, e.id); if (x && x.phase === 'pushback' && x.stage === 0 && !x.ghost && x.nx && x.stand !== b.stand && (g.x.sim - (x.psT ?? g.x.sim)) % (PATIENT + TURN) < PATIENT && !overWaiter(g, x)) L.push(x); } if (!L.length) return false;
-  for (const x of L.sort((a, c) => a.ord - c.ord)) { const C = x.claims.concat(x.nx.claims), D = C.map(c => { const e = (g._q.get(c.t) || []).find(e => e.id === x.id); return { t: c.t, d: e ? e.d : c.d }; }); for (const c of C) releaseTile(g, x, c.t); x.ord = ++g.x.ord; enqueue(g, x, D); } g.debug.back = (g.debug.back || 0) + 1; return true;
+  for (const x of L.sort((a, c) => a.ord - c.ord)) { const C = x.claims.concat(x.nx.claims), D = C.map(c => { const e = (g._q.get(c.t) || []).find(e => e.id === x.id); return { t: c.t, d: e ? e.d : c.d }; }); for (const c of C) releaseTile(g, x, c.t); x.ord = ++g.x.ord; enqueue(g, x, D); g._moved = (g._moved || 0) + 1; } g.debug.back = (g.debug.back || 0) + 1; return true;
 }
 const PATIENT = 25, TURN = 25; // seconds
 const overWaiter = (g, x) => g.state.aircraft.some(a => a.wh && a !== x && (x.claims.some(c => a.wh.includes(c.t)) || x.nx.claims.some(c => a.wh.includes(c.t))));
 function moveUp(g, b, lo, at, back) {
-  const no = between(g, lo); if (!no) return false; b.ord = no; for (const [x, i] of back) x.cg = Math.min(x.cg, i); // told to expect it, and far enough off to stop: it asks for those tiles again when it gets there
+  const no = between(g, lo); if (!no) return false; b.ord = no; g._moved = (g._moved || 0) + 1; for (const [x, i] of back) x.cg = Math.min(x.cg, i); // told to expect it, and far enough off to stop: it asks for those tiles again when it gets there
   for (const t of at.keys()) { const qq = g._q.get(t); if (!qq) continue; const i = qq.findIndex(e => e.id === b.id); if (i <= 0) continue; const [e] = qq.splice(i, 1); let k = 0; while (k < qq.length && (acById(g, qq[k].id) || { ord: 0 }).ord < b.ord) k++; qq.splice(k, 0, e); } return true;
 }
 // Coming up to a tile that somebody else has first? Then ask before having to stop.
@@ -216,12 +220,12 @@ const latSide = (rw, c) => { const v = AXIS[rw.axis].v, d = D8[c.dir]; return d[
 // Turning round on a runway is for airfields that leave no other way: it holds everybody up, so any sensible taxi route wins.
 // Landing: which exits work, with their cost and runway waypoints.
 function landingExits(g, rw, act, type, R) {
-  const list = [], conns = graphOf(g).conns[rw.id] || [], qmin = TD + landRoll(type) + .7, sg = act ? 1 : -1, hd = rwDir(rw, act), AN = [0, -.5, 0, 3, 0]; // sg: back up the runway from the far end, in p. AN: exits angled forward are quick, angled back are not
+  const list = [], conns = graphOf(g).conns[rw.id] || [], qmin = TD + landRoll(type) + .7, sg = act ? 1 : -1, hd = rwDir(rw, act), AN = [0, -.5, 0, 3, 0], near = AIRCRAFT[type].stand === 'S' ? 2.6 : AIRCRAFT[type].stand === 'M' ? 1.1 : .8; // sg: back up the runway from the far end, in p. AN: exits angled forward are quick, angled back are not
   for (const c of conns) {
     const q = act ? rw.len - c.p : c.p, T = tileC(c.t), touch = rwPoint(rw, qToP(rw, TD, act));
     if (q >= qmin) {
       let pts; if (!c.end) pts = [touch, [...rwPoint(rw, c.p), R]]; else pts = c.lat ? [touch, [...rwPoint(rw, qToP(rw, rw.len - 1.7, act)), 1.2]] : [touch];
-      list.push({ c, cost: (q - TD) / 2 + (c.end ? 0 : AN[turn8(hd, c.dir)]), pts, q });
+      list.push({ c, cost: (q - TD) * near + (c.end ? 0 : AN[turn8(hd, c.dir)]), pts, q });
     } else {
       if (rw.len < 9) continue; const farEnd = act ? 0 : rw.len, side = c.end ? 1 : -latSide(rw, c), u = uTurn(rw, farEnd, sg, side, 1);
       let pts; const k = rw.len - q; // distance of the exit from the far end
@@ -237,7 +241,8 @@ function departEntry(rw, act, type, c, R) {
   const L = LEN(type), need = AIRCRAFT[type].rwy, q = act ? rw.len - c.p : c.p, Q = (k, l = 0, r) => { const a = rwPoint(rw, qToP(rw, k, act), l); return [a[0], a[1], r]; };
   if (c.end && q < 0) { const line = 1.2 + L / 2; return { cost: 1, pts: c.lat ? [Q(1.6, 0, 1.2), Q(2.8 + L * .3)] : [Q(line)], line: c.lat ? 2.8 + L * .3 : line }; }
   const direct = q + R + .7 + L * .3;
-  if (!c.end && (q <= 3.7 || rw.len - q >= need + 1)) return { cost: 1.5, mid: q > 3.7 ? q : 0, pts: [Q(q, 0, R), Q(direct)], line: direct };
+  const jet = AIRCRAFT[type].engines === 'jet', few = jet && q <= 8.5 && rw.len - q >= need + 1; // a jet takes the whole runway; a few tiles from the end nobody asks it to go back for them
+  if (!c.end && (q <= 3.7 || rw.len - q >= need + 1)) return { cost: few && q > 3.7 ? 1.5 + (q - 3.7) * 3 : 1.5, mid: q > 3.7 && !few ? q : 0, pts: [Q(q, 0, R), Q(direct)], line: direct };
   const line = 4.0 + .7 + L * .3, side = c.end ? 1 : latSide(rw, c), sg = act ? -1 : 1, u = uTurn(rw, act ? rw.len : 0, sg, side, 1);
   let pts; if (c.end) pts = [...(c.lat ? [Q(rw.len - 1.7, 0, 1.2)] : []), ...u, Q(line)];
   else pts = q >= 5.4 ? [Q(q, 0, R), ...u, Q(line)] : [Q(q, side * .75, .7), ...u.slice(2), Q(line)];
@@ -255,9 +260,11 @@ export function byLounge(g, s) { const L = g._byKind.lounge; if (!L || !s || s.k
 export const coRamp = (g, s) => !!s && !s.pub && byLounge(g, s);
 export const kept = (g, s) => !!g.state.own && coRamp(g, s) && g.state.own.planes.some(p => p.status !== 'sold' && privType(p.type));
 const rampFor = (g, T) => g._stands.some(s => s.kind === 'ga' && s.linked && !s.shut && T.span <= rampW(s) * 19);
+const littlePlace = g => g._stands.some(s => s.linked && !s.shut && (s.kind === 'pax' && !s.freight && (s.size === 'S' || !s.gate && s.size === 'M')));
 export function standFits(g, s, ac) {
   const T = AIRCRAFT[ac.type], freight = ac.freight && T.stand !== 'S';
-  if (s.kind === 'base' || s.shut || SIZE_N[s.size] < SIZE_N[T.stand] || ac.based && s.kind !== 'ga') return false; if (s.kind === 'ga') return !freight && T.span <= rampW(s) * 19 && (ac.kind === 'visitor' ? !kept(g, s) : ac.kind === 'own' && (bizJet(ac.type) || privType(ac.type) && coRamp(g, s))); if (T.mil && (T.stand !== 'S' || s.size !== 'S')) return false; // the military keeps to the ramps and the small stands
+  if (s.kind === 'base' || s.shut || SIZE_N[s.size] < SIZE_N[T.stand] || ac.based && s.kind !== 'ga') return false; if (s.kind === 'ga') return !freight && T.span <= rampW(s) * 19 && (ac.kind === 'visitor' ? !kept(g, s) : ac.kind === 'own' ? bizJet(ac.type) || privType(ac.type) && coRamp(g, s) : ac.kind === 'contract' && privType(ac.type) && rampW(s) < 3 && !kept(g, s)); if (T.mil && (T.stand !== 'S' || s.size !== 'S')) return false; // the military keeps to the ramps and the small stands
+  if (s.gate && s.size !== 'S' && T.stand === 'S' && !ac.emerg && ac.kind !== 'visitor' && littlePlace(g)) return false; // nothing that small goes to a jet bridge: a small stand, or a private ramp when those are full
   if (ac.kind === 'visitor' && s.gate && !(ac.emerg && T.stand === 'S')) return false; // private aircraft, big or small, never take a gate from the airlines
   if (s.gate && ac.kind === 'own' && bizJet(ac.type) && rampFor(g, T)) return false; // the player's own: a gate only on a field without a ramp
   return (s.kind === 'cargo') === freight;
@@ -270,7 +277,7 @@ export const spareRamps = g => Math.max(0, g._stands.filter(s => s.kind === 'ga'
 // How much further it may be to a stand that suits better: a gate for an airliner, a ramp for a private aircraft, no stand that is too big.
 function standPen(g, s, ac, S) {
   const mine = ac.kind === 'own' && g._byKind.lounge && privType(ac.type); if (mine && coRamp(g, s)) return 0;
-  if (s.kind === 'ga' && S === 'S' && ac.kind === 'visitor' && !ac.mil) return rampW(s) < 3 && spareRamps(g) > 0 ? -6 : 60;
+  if (s.kind === 'ga' && S === 'S' && ac.kind === 'visitor' && !ac.mil) return [0, -6, spareRamps(g) > 0 ? 6 : 30, 150][Math.min(3, rampW(s))]; // the smallest ramp it fits on; the large one is for the large ones
   if (S !== 'S' && !ac.freight && (ac.kind === 'visitor' || ac.kind === 'own' && bizJet(ac.type))) return s.kind === 'ga' ? (SIZE_N[s.size] - SIZE_N[S]) * 60 + (mine ? 200 : 0) : (fboRamp(g, s) ? 400 : 440) + (SIZE_N[s.size] - SIZE_N[S]) * 60; // a big private jet takes a ramp if there is one it can get to, however far it is
   return (mine ? 200 : 0) + (SIZE_N[s.size] - SIZE_N[S]) * 60 + (s.gate || S === 'S' || ac.freight || ac.kind === 'visitor' ? 0 : 45) + ((g._byKind.fbo || s.kind === 'ga') && ac.kind !== 'own' ? ((s.kind === 'ga' || fboRamp(g, s)) === (ac.kind === 'visitor') ? 0 : 40) : 0);
 }
@@ -354,7 +361,7 @@ export function tryApproach(g, ac) {
     if (old) old.push({ s, pen }); else at.set(e, [{ s, pen }]);
   }
   for (const [e, l] of at) goals.set(e, dir => { let b = -1; for (const o of l) { const tn = turn8(dir, face8(o.s.rot)); if (tn > 3) continue; const c = o.pen + [0, .4, .7, 4][tn]; if (b < 0 || c < b) b = c; } return b; });
-  let res; if (!bay) res = route(g, starts, goals, S, Rv ? Rv.rws[0] || 0 : 0); else {
+  let res; if (!bay) res = lookingAhead(foresee(g).rel, leadTime(g, ac, rws[0], rws[0].active) + (FAR + TD) / vOn(ac.type), () => route(g, starts, goals, S, Rv ? Rv.rws[0] || 0 : 0)); else {
     for (let n = 0; n < 3; n++) { const q = bayGoals(g, ac.type, later, bay.bad); res = route(g, starts, q.goals, S, Rv ? Rv.rws[0] || 0 : 0); if (!res) break; const b = q.at(res.tile, res.steps[res.steps.length - 1].dir); if (bayWorks(g, ac, b, later)) { bay.b = b; break; } bay.bad.add(b); }
     if (!bay.b) { ac.wtT = g.x.sim + .6; return wait(ac, noGate(g, ac, S) + ', and no room to wait on the ground', 'stand'); }
   }
@@ -383,7 +390,7 @@ export function tryApproach(g, ac) {
   // Cleared.
   const rw = ex.rw; ac.hold = null; ac.path = { wp, rev: false }; ac.s = 0; ac.claims = an.claims; ac.zones = an.zones; ac.cg = ac.cr = ac.zr = 0; ac.zg = 1; ac.dep = false; ac.ord = pos.ord;
   enqueue(g, ac, an.claims); flow(g, an.claims); if (stand) { stand.aircraft = ac.id; ac.stand = stand.id; } else { ac.stand = 0; ac.ws = +ws.toFixed(4); ac.wh = wh; ac.we = bay.b.run[bay.b.run.length - 1]; ac.wd = bay.b.d; ac.wt = 0; ac.late = 1; setParked(g); } ac.runway = rw.id; ac.gapd = gapFor(g, rw, ac) ? 1 : 0;
-  cleared$(g, rw, c); rw.lastG = 'a'; if (rw.next) (rw.trail ||= []).push(ac.id); else if (rw.user) rw.next = ac.id; else rw.user = ac.id;
+  delete ac.dtN; cleared$(g, rw, c); rw.lastG = 'a'; if (rw.next) (rw.trail ||= []).push(ac.id); else if (rw.user) rw.next = ac.id; else rw.user = ac.id;
   ac.phase = 'approach'; ac.cmtT = st.time; ac.rb = !!ex.back; ac.u0 = -FAR - leadTime(g, ac, rw, rw.active) * vOn(ac.type); ac.u = ac.u0; cleared(g, ac, rw); ac.visible = false; delete ac.ease; delete ac.hsT; delete ac.noEx; delete ac.over; delete ac.met; delete ac.slot; delete ac.slotR; delete ac.chk; delete ac.hfrom; delete ac.dct; delete ac.slow; delete ac.vk; delete ac.ld; delete ac.ldT; delete ac.ldR; ac.occ = rollTime(c, ac.type, rw.len, an.zones[0].b); ac.act = rw.active; ac.dq = 0; ac.speed = vTd(ac.type) + 1.4; ac.gear = 1; ac.props = 1; ac.stuck = 0;
   const w = st.weather, gusty = Math.max(0, w.gust - 24) * .004 + (w.kind === 'storm' ? .06 : 0);
   ac.ga = !ac.emerg && st.stats.total.flights > 0 && chance(g, .003 + gusty) ? 1 : 0;
@@ -430,7 +437,7 @@ const forUse = (g, rws, want) => { const no = want === 'arr' ? 'dep' : 'arr', l 
 // Every way onto these runways, as goals for the route search. bestE: the best line-up from a taxiway tile, arriving that way.
 function lineUps(g, ac, rws, round = false) {
   const R = RAD[AIRCRAFT[ac.type].stand], goals = new Map(), gr = graphOf(g), info = new Map();
-  for (const rw of rws) { const busy = (g._depLoad.get(rw.id) || 0) > 2, load = queueCost(g, rw) + (roleOf(g, rw) === 'arr' ? 14 : 0) + (l => l > 9 ? 130 : Math.min(24, l * 3))(windLoss(g, rw, ac.type)), E = gr.conns[rw.id].map(c => [c, departEntry(rw, rw.active, ac.type, c, R)]), plain = !round && E.some(([, e]) => !e.back); for (const [c, e] of E) { if (plain && e.back) continue; e.cost += load + (e.mid ? busy ? 5 : 70 + e.mid * 2 : 0); e.rw = rw; e.c = c; const l = info.get(c.t); if (l) l.push(e); else info.set(c.t, [e]); } }
+  for (const rw of rws) { const jet = AIRCRAFT[ac.type].engines === 'jet', busy = (g._depLoad.get(rw.id) || 0) > 2, load = queueCost(g, rw) + (roleOf(g, rw) === 'arr' ? 14 : 0) + (l => l > 9 ? 130 : Math.min(24, l * 3))(windLoss(g, rw, ac.type)), E = gr.conns[rw.id].map(c => [c, departEntry(rw, rw.active, ac.type, c, R)]), plain = !round && E.some(([, e]) => !e.back && !(jet && !busy && e.mid)); for (const [c, e] of E) { if (plain && e.back) continue; e.cost += load + (e.mid ? jet ? 130 + e.mid * 3 : busy ? 5 : 70 + e.mid * 2 : 0); e.rw = rw; e.c = c; const l = info.get(c.t); if (l) l.push(e); else info.set(c.t, [e]); } }
   const bestE = (t, dir) => { let b = null; for (const e of info.get(t)) if (turn8(dir, e.c.dir) !== 0 && (!b || e.cost < b.cost)) b = e; return b; };
   for (const t of info.keys()) goals.set(t, dir => { const b = bestE(t, dir); return b ? b.cost + (turn8(dir, b.c.dir) === 1 ? 4 : 0) : -1; });
   return { goals, bestE };
@@ -453,15 +460,34 @@ function changeRunway(g, ac) {
   ac.path = { wp, rev: false }; ac.s = s0; ac.claims = an.claims; ac.zones = an.zones; ac.cg = ac.cr = ac.zg = ac.zr = 0; enqueue(g, ac, an.claims); for (let i = an.claims.length - 1; i >= 0; i--) setDir(g, ac, an.claims[i].t, an.claims[i].d); while (ac.cg < ac.claims.length && have.has(ac.claims[ac.cg].t)) ac.cg++; flow(g, an.claims);
   g._depLoad.set(old.id, Math.max(0, (g._depLoad.get(old.id) || 1) - 1)); g._depLoad.set(ent.rw.id, (g._depLoad.get(ent.rw.id) || 0) + 1); ac.runway = ent.rw.id; ac.act = ent.rw.active; ac.line = ent.line; ac.zreq = 0; ac.stuck = 0; ac.hold = null; ac.chg = 1; { const x = ac.x, y = ac.y; ac.fix = null; settle(ac, pathOf(g, ac)); ac.fix = [x - ac.x, y - ac.y, s0]; ac.x = x; ac.y = y; } /* ease onto the new line */ g.debug.changed = (g.debug.changed || 0) + 1; return true;
 }
+// Standing nose to nose with somebody's way out, or behind a long wait: is there another way round to the same gate, or to a runway, that gets it there
+// sooner, waits and all? It keeps its place in the order, so it may only take pavement that nobody behind it in the order is on already.
+function detour(g, ac) {
+  if (ac.ds !== undefined || ac.wh || ac.ws !== undefined || ac.ghost || ac.towed || ac.halt !== undefined || ac.zr < ac.zg || (ac.dtN || 0) >= 3 || (ac.dtT || 0) > g.x.sim || g.x.reserve || g._park) return false; ac.dtT = g.x.sim + 2.5; const dep = ac.phase === 'taxi_out', st = g.state, T = AIRCRAFT[ac.type], S = T.stand, L = LEN(ac.type), h = L / 2;
+  const c0 = ac.claims[ac.cg]; if (!c0 || atHead(g, ac, c0.t)) return false; const stand = dep ? null : st.objects[ac.stand]; if (!dep && (!stand || ac.shift)) return false; if (dep && ac.runway) { const rw = st.objects[ac.runway]; if (rw && (rw.user === ac.id || rw.lu === ac.id || rw.next === ac.id)) return false; }
+  const ux = Math.cos(ac.hdg), uy = Math.sin(ac.hdg), dirNow = dir8(ux, uy), held = ac.claims.slice(ac.cr, ac.cg); if (Math.abs(angDiff(ac.hdg, ang8(dirNow))) > .06) return false; let T0 = -1, f0 = 0;
+  for (const c of held) { const [x, y] = tileC(c.t), f = (x - ac.x) * ux + (y - ac.y) * uy, l = Math.abs((x - ac.x) * uy - (y - ac.y) * ux); if (l < .1 && f > h - .7 && (T0 < 0 || f < f0)) { T0 = c.t; f0 = f; } } if (T0 < 0) return false;
+  let goals, bestE = null; if (dep) { const rws = forUse(g, g._rws.filter(r => runwayFits(r, ac.type) && !r.snowed && !r.turning), 'dep'); if (!rws.length) return false; ({ goals, bestE } = lineUps(g, ac, rws)); } else goals = new Map([[standEntry(stand), dir => { const tn = turn8(dir, face8(stand.rot)); return tn > 3 ? -1 : [0, .4, .7, 4][tn]; }]]);
+  const R = RAD[S], res = lookingAhead(foresee(g, null, ac.id).rel, 0, () => route(g, [{ tile: T0, dir: dirNow, mode: 0, cost: f0 }], goals, S, 0)); if (!res || f0 < .15 && res.steps[1] && res.steps[1].dir !== dirNow || res.steps.length > 1 && hairpin(res, dirNow, L)) return false;
+  const last = res.steps[res.steps.length - 1], ent = dep ? bestE(last.t, last.dir) : null; if (dep && (!ent || ent.back)) return false; const s0 = h + .9, pts = [[ac.x - ux * s0, ac.y - uy * s0]]; for (const k of res.steps) pts.push([...tileC(k.t), R]); if (dep) pts.push(...ent.pts); else { if (isEven(stand)) pts.splice(pts.length - 1, 1, ...tailIn(stand, last.dir, N).map(p => [...p, R])); pts.push(parkPoint(stand, ac.type)); }
+  const wp = corners(pts), c = compilePath(g, wp, ac.type, false), an0 = annotate(g, c, s0 - h - .1, c.len, wheelbase(ac.type)), an = dep ? an0 : bothTiles(g, stand, an0, c.len, ac.type), have = new Set(held.map(k => k.t)); if (dep && !an.zones.length || onParked$(g, an.claims)) return false;
+  for (const k of an.claims) if (!have.has(k.t)) { const q = g._q.get(k.t); if (q) for (const e of q) { if (e.id === ac.id) continue; const o = acById(g, e.id); if (o && (o.ord > ac.ord ? holdsAny(o, new Set([k.t])) || landingNow(o) : holdsAny(o, new Set([k.t])) && turn8(e.d, k.d) > 2)) return false; } }
+  const keep = new Set(an.claims.map(k => k.t)); for (const k of held) if (!keep.has(k.t)) { const [x, y] = tileC(k.t); if (Math.hypot(x - ac.x, y - ac.y) < h + .8) an.claims.unshift({ t: k.t, a: 0, b: +(s0 + .1).toFixed(3), d: k.d }); }
+  let cg = 0; while (cg < an.claims.length && have.has(an.claims[cg].t)) cg++; if (foresee(g, { id: ac.id, ord: ac.ord, claims: an.claims, zones: an.zones, s: s0, cg }).cost > foresee(g).cost - 2.5) return false;
+  const was = { path: ac.path, s: ac.s, claims: ac.claims, zones: ac.zones, cg: ac.cg, cr: ac.cr, zg: ac.zg, zr: ac.zr }, put = o => { for (const k of ac.claims.slice(ac.cr)) releaseTile(g, ac, k.t); Object.assign(ac, o); enqueue(g, ac, ac.claims.slice(ac.cr)); for (let i = ac.claims.length - 1; i >= ac.cr; i--) setDir(g, ac, ac.claims[i].t, ac.claims[i].d); };
+  put({ path: { wp, rev: false }, s: s0, claims: an.claims, zones: an.zones, cg, cr: 0, zg: 0, zr: 0 }); if (st.aircraft.some(l => landingNow(l) && runwayNeederAhead(g, l, l.claims, exitEnd(l)))) { put(was); return false; }
+  flow(g, an.claims); ac.dtN = (ac.dtN || 0) + 1; ac.stuck = 0; ac.hold = null; if (dep) { if (ent.rw.id !== ac.runway) { g._depLoad.set(ac.runway, Math.max(0, (g._depLoad.get(ac.runway) || 1) - 1)); g._depLoad.set(ent.rw.id, (g._depLoad.get(ent.rw.id) || 0) + 1); } ac.runway = ent.rw.id; ac.act = ent.rw.active; ac.line = ent.line; ac.zreq = 0; }
+  { const x = ac.x, y = ac.y; ac.fix = null; settle(ac, pathOf(g, ac)); ac.fix = [x - ac.x, y - ac.y, s0]; ac.x = x; ac.y = y; } g.debug.detours = (g.debug.detours || 0) + 1; return true;
+}
 // By way of a de-ice bay: to its near end, straight through, and on to the runway from there. Never over the same piece of taxiway twice.
 function through(g, bay, from, goals, S, avoid) {
   const { T, d } = bay, A = route(g, from, new Map([[T[0], dir => turn8(dir, d) < 2 ? 0 : -1]]), S, avoid); if (!A || A.steps.length < 3 || A.steps[A.steps.length - 1].mode || A.steps[A.steps.length - 2].mode) return null;
   const B = route(g, [{ tile: T[2], dir: d, mode: 0, cost: 0 }], goals, S, avoid); if (!B) return null; const on = new Set(A.steps.map(s => s.t)); if (on.has(T[1]) || B.steps.some(s => on.has(s.t) || s.t === T[1])) return null;
   return { ...B, steps: [...A.steps, { ...B.steps[0], t: T[1], dir: d, mode: 0 }, ...B.steps], cost: A.cost + B.cost + 2 };
 }
-function planOut(g, type, stand, X, Y, rws, avoid, bay = null, to = null) { // the push and the taxi from this stand to one of these runways
+function planOut(g, type, stand, X, Y, rws, avoid, bay = null, to = null, look = 0, me = 0) { // the push and the taxi from this stand to one of these runways
   const S = AIRCRAFT[type].stand, R = RAD[S]; let { goals, bestE } = to || lineUps(g, { type }, rws);
-  const e0 = standEntry(stand), from = [{ tile: e0, dir: face8(stand.rot), mode: 1, cost: 0 }]; let res = bay ? through(g, bay, from, goals, S, avoid) : route(g, from, goals, S, avoid);
+  const e0 = standEntry(stand), from = [{ tile: e0, dir: face8(stand.rot), mode: 1, cost: 0 }]; let res = bay ? through(g, bay, from, goals, S, avoid) : look ? lookingAhead(foresee(g, null, me).rel, 2, () => route(g, from, goals, S, avoid), stand.id) : route(g, from, goals, S, avoid);
   if (!res && !bay && !to && !g._park) { ({ goals, bestE } = lineUps(g, { type }, rws, true)); res = route(g, from, goals, S, avoid); }
   if (!res) return null;
   // Split into the push and the taxi.
@@ -469,7 +495,8 @@ function planOut(g, type, stand, X, Y, rws, avoid, bay = null, to = null) { // t
   for (const s of rev) P1.push([...tileC(s.t), R]); if (isEven(stand) && P1.length > 1) { const n = rev[1], back = n ? dir8((rev[0].t % N) - (n.t % N), ((rev[0].t / N) | 0) - ((n.t / N) | 0)) : (face8(stand.rot) + 1) & 7; P1.splice(1, 1, ...tailIn(stand, back, N).reverse().map(p => [...p, R])); }
   if (rev.length > 1) { const a = tileC(rev[rev.length - 2].t), b = tileC(rev[rev.length - 1].t), h = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, dx = (b[0] - a[0]) / h, dy = (b[1] - a[1]) / h; P1.push([b[0] + dx * EXT[S], b[1] + dy * EXT[S], R]); }
   const wp1 = corners(P1), end = wp1[wp1.length - 1], lastStep = fwd[fwd.length - 1], ent = bestE(lastStep.t, lastStep.dir); if (!ent) return null;
-  const P2 = [[end[0], end[1]]]; for (const s of fwd) { const c = tileC(s.t); if (P2.length === 1 && fwd.length > 1 && isEven(stand) && Math.hypot(c[0] - end[0], c[1] - end[1]) < .6) continue; P2.push([...c, R]); } P2.push(...ent.pts);
+  const P2 = [[end[0], end[1]]]; for (const s of fwd) { const c = tileC(s.t); if (P2.length === 1 && fwd.length > 1 && (isEven(stand) || rev.length && turn8(rev[rev.length - 1].dir, fwd[1].dir) > 2) && Math.hypot(c[0] - end[0], c[1] - end[1]) < .6) continue; // turned round by the tug: it leaves from where it stands
+    P2.push([...c, R]); } P2.push(...ent.pts);
   const wp2 = corners(P2), c1 = compilePath(g, wp1, type, true), c2 = compilePath(g, wp2, type, false), L = LEN(type);
   const a1 = bothTiles(g, stand, annotate(g, c1, 0, c1.len + L / 2 + .1, wheelbase(type)), undefined, type), a2 = to ? bothTiles(g, ent.stand, annotate(g, c2, -(L / 2 + .15), c2.len, wheelbase(type)), c2.len, type) : annotate(g, c2, -(L / 2 + .15), c2.len, wheelbase(type));
   for (const c of a2.claims) if (c.a < L / 2 + .15 && !a1.claims.some(k => k.t === c.t)) a1.claims.push({ t: c.t, a: 0, b: 0, d: c.d }); // room for the nose once the tug has turned it
@@ -489,7 +516,7 @@ export function tryShift(g, ac, stands) {
   for (const [e, l] of at) goals.set(e, dir => { const b = best(l, dir); return b ? b.c : -1; });
   const plan = planOut(g, ac.type, from, ac.x, ac.y, [], Rv ? Rv.rws[0] || 0 : 0, null, { goals, bestE: (t, dir) => { const b = at.has(t) && best(at.get(t), dir); return b ? { stand: b.s, pts: [parkPoint(b.s, ac.type)] } : null; } }); if (!plan) return null;
   const { wp1, wp2, a1, a2, ent } = plan; if (Rv && !Rv.orders && (touches(Rv, a1) || touches(Rv, a2)) || headOnAhead(g, ac, a2.claims, 7) || g._arrWait && a2.claims.some(c => g._arrWait.includes(c.t))) return false;
-  ac.hold = null; ac.path = { wp: wp1, rev: true }; ac.s = 0; ac.claims = a1.claims; ac.zones = a1.zones; ac.cg = ac.cr = ac.zg = ac.zr = 0; ac.ord = ++g.x.ord; ac.psT = g.x.sim; ac.chg = 0; delete ac.yl; ac.fix = null; delete ac.ds; delete ac.dz; delete ac.bay; ac.db = false; ac.dep = false;
+  ac.hold = null; ac.path = { wp: wp1, rev: true }; ac.s = 0; ac.claims = a1.claims; ac.zones = a1.zones; ac.cg = ac.cr = ac.zg = ac.zr = 0; ac.ord = ++g.x.ord; ac.psT = g.x.sim; ac.chg = 0; delete ac.yl; delete ac.dtN; ac.fix = null; delete ac.ds; delete ac.dz; delete ac.bay; ac.db = false; ac.dep = false;
   ac.nx = { wp: wp2, claims: a2.claims, zones: a2.zones, line: 0, to: ent.stand.id }; enqueue(g, ac, a1.claims); enqueue(g, ac, a2.claims); flow(g, a2.claims); ent.stand.aircraft = ac.id; ac.shift = ent.stand.kind === 'base' ? 'in' : 'out';
   ac.runway = 0; ac.phase = 'pushback'; ac.stage = 0; ac.t = 0; ac.stuck = 0; ac.speed = 0; attachTug(g, ac); return true;
 }
@@ -510,20 +537,29 @@ export function tryDeparture(g, ac) {
   let plan = null, bay = null; if (!ac.deiced && !ac.truck && baysOf(g).length && icing(g)) { // it has to be sprayed on the way: the quickest way through a bay
     let c = Infinity; for (const w of ways(g)) { const p = planOut(g, ac.type, stand, ac.x, ac.y, rws, Rv && !rws.some(r => r.id === Rv.rws[0]) ? Rv.rws[0] || 0 : 0, w); if (!p) continue; let q = 0; for (const a of st.aircraft) if (a.bay === w.o.id) q++; if (p.cost + q * 14 < c) { c = p.cost + q * 14; plan = p; bay = w.o; } }
     if (!plan) { ac.truck = 1; return wait(ac, 'Waiting for a de-ice truck', 'route'); }
-  } else plan = planOut(g, ac.type, stand, ac.x, ac.y, rws, Rv && !rws.some(r => r.id === Rv.rws[0]) ? Rv.rws[0] || 0 : 0); if (!plan) return wait(ac, 'No taxi route to a runway', 'route'); const { wp1, wp2, a1, a2, ent } = plan;
+  } else plan = planOut(g, ac.type, stand, ac.x, ac.y, rws, Rv && !rws.some(r => r.id === Rv.rws[0]) ? Rv.rws[0] || 0 : 0, null, null, 1); if (!plan) return wait(ac, 'No taxi route to a runway', 'route'); const { wp1, wp2, a1, a2, ent } = plan;
   if (Rv && !Rv.orders && (touches(Rv, a1) || touches(Rv, a2))) return wait(ac, 'The way out is closing for construction', 'build');
   const opp = headOnAhead(g, ac, a2.claims, 7);
   if (opp && g.x.sim - ac.readyT < 7) return wait(ac, 'Waiting for ' + opp.flight + ' to come past', 'taxi');
   if (g._arrWait && !ac.emerg && g.x.sim - ac.readyT < 14) { // an arrival has been waiting for the taxiway: do not push out in front of it
     const mine = new Set(a2.claims.map(c => c.t)); if (g._arrWait.some(t => mine.has(t))) return wait(ac, 'Holding at the stand for an arrival', 'taxi');
   }
-  ac.hold = null; ac.path = { wp: wp1, rev: true }; ac.s = 0; ac.claims = a1.claims; ac.zones = a1.zones; ac.cg = ac.cr = ac.zg = ac.zr = 0; ac.ord = ++g.x.ord; ac.psT = g.x.sim; ac.chg = 0; delete ac.yl; ac.fix = null;
+  ac.hold = null; ac.path = { wp: wp1, rev: true }; ac.s = 0; ac.claims = a1.claims; ac.zones = a1.zones; ac.cg = ac.cr = ac.zg = ac.zr = 0; ac.ord = ++g.x.ord; ac.psT = g.x.sim; ac.chg = 0; delete ac.yl; delete ac.dtN; ac.fix = null;
   ac.nx = { wp: wp2, claims: a2.claims, zones: a2.zones, line: ent.back ? Math.max(ent.line, ent.q) : ent.line }; delete ac.ds; delete ac.dz; delete ac.bay; if (bay) { ac.nx.ds = +plan.ds.toFixed(3); ac.bay = bay.id; } ac.db = !!ent.back; enqueue(g, ac, a1.claims); enqueue(g, ac, a2.claims); flow(g, a2.claims);
   ac.runway = ent.rw.id; ac.act = ent.rw.active; ac.phase = 'pushback'; ac.stage = 0; ac.t = 0; ac.stuck = 0; ac.speed = 0;
   g._depLoad.set(ent.rw.id, (g._depLoad.get(ent.rw.id) || 0) + 1);
   attachTug(g, ac); return true;
 }
 
+// Ready to push and still held up: is there by now a better way out, or a better runway? It has not moved yet, so it can simply be cleared again, last in the order.
+function planAgain(g, ac) {
+  if (ac.phase !== 'pushback' || ac.stage !== 0 || ac.shift || ac.bay || ac.ghost || g._park || g.x.reserve || ac.emerg || (ac.paT || 0) > g.x.sim || !(ac.stuck > 5)) return false; ac.paT = g.x.sim + 5; const st = g.state, stand = st.objects[ac.stand], rws = stand ? forUse(g, g._rws.filter(r => runwayFits(r, ac.type) && !r.snowed), 'dep').filter(r => !r.turning) : []; if (!rws.length) return false;
+  const old = st.objects[ac.runway], n = g._depLoad.get(ac.runway) || 0; if (old) g._depLoad.set(ac.runway, Math.max(0, n - 1)); const plan = planOut(g, ac.type, stand, ac.x, ac.y, rws, 0, null, null, 1, ac.id), back = () => { if (old) g._depLoad.set(ac.runway, n); return false; }; if (!plan) return back();
+  const { wp1, wp2, a1, a2, ent } = plan, nx = { wp: wp2, claims: a2.claims, zones: a2.zones, line: ent.back ? Math.max(ent.line, ent.q) : ent.line }; if (JSON.stringify(wp2) === JSON.stringify(ac.nx.wp) && JSON.stringify(wp1) === JSON.stringify(ac.path.wp) || headOnAhead(g, ac, a2.claims, 7)) return back();
+  if (foresee(g, { id: ac.id, ord: g.x.ord + 1, claims: a1.claims, zones1: a1.zones, nx, push: compilePath(g, wp1, ac.type, true).len }).cost > foresee(g).cost - 3) return back();
+  for (const c of ac.claims.concat(ac.nx.claims)) releaseTile(g, ac, c.t); ac.ord = ++g.x.ord; ac.path = { wp: wp1, rev: true }; ac.claims = a1.claims; ac.zones = a1.zones; ac.cg = ac.cr = ac.zg = ac.zr = 0; ac.nx = nx; ac.db = !!ent.back; enqueue(g, ac, a1.claims); enqueue(g, ac, a2.claims); flow(g, a2.claims);
+  ac.runway = ent.rw.id; ac.act = ent.rw.active; ac.zreq = 0; g._depLoad.set(ent.rw.id, (g._depLoad.get(ent.rw.id) || 0) + 1); g.debug.again = (g.debug.again || 0) + 1; return true;
+}
 // Take back a push that has not begun: the aircraft goes on waiting at its stand.
 export function unclear(g, ac) { const to = ac.shift && ac.nx && g.state.objects[ac.nx.to]; if (to && to.aircraft === ac.id) to.aircraft = 0; const back = ac.shift ? 'stored' : 'turnaround'; delete ac.shift; releaseAll(g, ac); ac.path = null; g._paths.delete(ac.id); ac.ord = 0; ac.phase = back; ac.nx = null; ac.runway = 0; ac.stuck = 0; ac.hold = null; ac.readyT = g.x.sim; }
 
@@ -770,7 +806,7 @@ export function controlTraffic(g) {
     if (rw.user || rw.next || rw.lu) rw.busyT = sim; const u = rw.user ? acById(g, rw.user) : null; if (rw.user && !u && rw.user > 0) freeRunway(g, rw);
     rw.status = !u ? (rw.user ? 'crossing' : 'free') : u.phase === 'approach' || u.phase === 'flare' || u.phase === 'rollout' ? 'landing' : u.phase === 'lineup' || u.phase === 'takeoff' || u.phase === 'climb' ? 'departing' : 'crossing';
   }
-  for (const a of st.aircraft) if (heldUp(g, a)) tryOvertake(g, a) || goFirst(g, a) || stepBack(g, a);
+  for (const a of st.aircraft) if (heldUp(g, a)) tryOvertake(g, a) || goFirst(g, a) || stepBack(g, a) || a.phase === 'pushback' && planAgain(g, a) || a.stuck > 1 && (a.phase === 'taxi_in' || a.phase === 'taxi_out') && detour(g, a);
   if (g._park) for (const a of waiters(g).filter(a => a.wt).sort((a, b) => (a.kind === 'visitor' ? 1 : 0) - (b.kind === 'visitor' ? 1 : 0) || a.wt - b.wt || a.id - b.id)) toGate(g, a);
   breakOff(g);
   // One landing order for the field (tower.js). Those whose turn it could be, in that order.

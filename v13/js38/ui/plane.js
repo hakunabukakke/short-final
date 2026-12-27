@@ -20,6 +20,7 @@ const SPEC = {
   b377: { d: 4.9, gh: 1.8, th: 11.7, tail: 'c', wing: 'low', eng: 'prop', ex: .66, win: 13, blunt: true },
   c172: { d: 1.5, gh: .7, th: 2.6, tail: 'c', wing: 'high', eng: 'nose', win: 2, cabin: true },
   pc12: { d: 1.9, gh: .9, th: 4.1, tail: 't', wing: 'low', eng: 'nose', win: 6 },
+  pa31: { d: 1.4, gh: .8, th: 3.9, tail: 'c', wing: 'low', eng: 'prop', ex: .5, win: 5 },
   dhc6: { d: 1.8, gh: .9, th: 5.6, tail: 'c', wing: 'high', eng: 'prop', ex: .5, win: 8 },
   c501: { d: 1.7, gh: .7, th: 4.2, tail: 'c', wing: 'low', eng: 'rear', win: 4 },
   glf6: { d: 2.8, gh: 1.3, th: 7.7, tail: 't', wing: 'low', eng: 'rear', win: 8 },

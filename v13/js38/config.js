@@ -35,6 +35,7 @@ export const AIRCRAFT = {
   b377:  { name: '377 Stratocruiser',cls: 'Classic',       len: 33.6, span: 43.1, stand: 'M', rwy: 30, pax: 84,  cargo: 5,   turn: 85, fuel: 9,   taxi: 1.5, range: 6700,  price: 0,      engines: 'prop', lvl: 2, special: true },
   conc:  { name: 'Concorde',         cls: 'Supersonic',    len: 61.7, span: 25.6, stand: 'L', rwy: 54, pax: 100, cargo: 2,   turn: 130, fuel: 80,  taxi: 1.75, range: 7200,  price: 0,      engines: 'jet',  lvl: 4, special: true },
   c172:  { name: 'Skyhawk 172',      cls: 'Trainer',       len: 8.3,  span: 11.0, stand: 'S', rwy: 20, pax: 3,   cargo: 0.1, turn: 35, fuel: 0.1, taxi: 1.75, range: 1100,  price: 0.16e6, engines: 'prop', lvl: 1 },
+  pa31:  { name: 'Navajo',           cls: 'Piston twin',   len: 9.94, span: 12.4, stand: 'S', rwy: 20, pax: 7,   cargo: 0.5, turn: 40, fuel: 0.3, taxi: 1.85, range: 1800,  price: 0.38e6, engines: 'prop', lvl: 1 },
   b350:  { name: 'King Air 350',     cls: 'Turboprop',     len: 14.2, span: 17.7, stand: 'S', rwy: 21, pax: 11,  cargo: 0.7, turn: 45, fuel: 1.1, taxi: 1.88, range: 3300,  price: 1.3e6,  engines: 'prop', lvl: 1 },
   pc12:  { name: 'PC-12',            cls: 'Turboprop',     len: 14.4, span: 16.3, stand: 'S', rwy: 20, pax: 9,   cargo: 0.6, turn: 45, fuel: 0.9, taxi: 1.88, range: 3300,  price: 1.1e6,  engines: 'prop', lvl: 1 },
   dhc6:  { name: 'Twin Otter',       cls: 'Turboprop',     len: 15.8, span: 19.8, stand: 'S', rwy: 20, pax: 19,  cargo: 1.2, turn: 45, fuel: 1.0, taxi: 1.75, range: 1400,  price: 1.0e6,  engines: 'prop', lvl: 1 },
@@ -84,6 +85,15 @@ export const AIRCRAFT = {
   sgt:   { name: 'Super Guppy',      cls: 'Outsize',       len: 43.8, span: 47.6, stand: 'L', rwy: 36, pax: 0,   cargo: 24,  turn: 120,fuel: 14,  taxi: 1.4,  range: 3200,  price: 0,      engines: 'prop', lvl: 3, special: true, freighter: true },
   a225:  { name: 'An-225',           cls: 'Outsize',       len: 84.0, span: 88.4, stand: 'L', rwy: 64, pax: 0,   cargo: 250, turn: 200,fuel: 160, taxi: 1.25, range: 15400, price: 0,      engines: 'jet',  lvl: 5, special: true, freighter: true },
 };
+// How they really fly, for the smaller ones: speed over the threshold in knots, feet from touchdown until slow enough to turn off, feet to lift off.
+// A Skyhawk is off at the first taxiway, some 1,700 ft down the runway, a King Air at 2,700. The airliners go by the runway they need.
+const PERF = { c172: [62, 740, 1000], pa31: [88, 1400, 1500], c208: [75, 950, 1400], dhc6: [70, 800, 1000], pc12: [85, 1300, 1700], be20: [100, 1600, 1950], b350: [104, 1850, 2300], sf50: [87, 1650, 2050], hdjt: [108, 1900, 2600], e50p: [100, 1900, 2400],
+  c501: [105, 1850, 2500], e55p: [110, 2000, 2550], c25b: [108, 2000, 2550], ct14: [100, 1800, 1900], dc3: [78, 1400, 1700], dh7f: [83, 1250, 1600], c295: [95, 1500, 1900], c130: [115, 1700, 2600], dh8d: [118, 2500, 3100], dh8f: [118, 2500, 3100],
+  rj85: [118, 2500, 3500], rj1h: [121, 2700, 3800], fa50: [112, 2200, 3400], f900: [112, 2300, 3600], fa7x: [108, 2200, 3800], glf6: [115, 2600, 4200] };
+export const vTd = t => PERF[t] ? 2.2 + PERF[t][0] * .045 : 5.8 + AIRCRAFT[t].rwy * .062;       // tiles a second at touchdown
+export const vRot = t => vTd(t) + .6;
+export const landRoll = t => PERF[t] ? PERF[t][1] / RWY_FT : AIRCRAFT[t].rwy * .56 - 1;           // tiles from touchdown to walking pace
+export const takeRoll = t => PERF[t] ? PERF[t][2] / RWY_FT : AIRCRAFT[t].rwy * (AIRCRAFT[t].engines === 'jet' ? .7 : .6);
 
 // heli: how many blades the rotor has. Helicopters use a pad and nothing else, see sim/heli.js.
 // Everything the player can build.
@@ -173,7 +183,7 @@ export const UPGRADES = {
 
 // Fictional airlines that offer contracts. c1 = main tail/body colour, c2 = accent. style is used by copy only.
 export const AIRLINES = {
-  PRL: { name: 'Prairie Link',     call: 'PRAIRIE',   c1: '#1f7a4d', c2: '#f2c230', lvl: 1, types: ['c208', 'be20', 'b350', 'dhc6', 'dh8d', 'rj85'] },
+  PRL: { name: 'Prairie Link',     call: 'PRAIRIE',   c1: '#1f7a4d', c2: '#f2c230', lvl: 1, types: ['c208', 'pa31', 'be20', 'b350', 'dhc6', 'dh8d', 'rj85'] },
   CHK: { name: 'Chinook Air',      call: 'CHINOOK',   c1: '#c8322b', c2: '#f4f1e8', lvl: 1, types: ['dh8d', 'e175', 'crj9', 'rj85', 'rj1h'] },
   FOX: { name: 'Fox Charter',      call: 'FOXTROT',   c1: '#e0752a', c2: '#2b2f38', lvl: 1, types: ['be20', 'b350', 'c25b', 'pc12', 'e50p', 'e55p', 'sf50', 'hdjt'] },
   NOR: { name: 'Norlandair Cargo', call: 'NORLAND',   c1: '#23456e', c2: '#9fd3e6', lvl: 1, types: ['c208', 'dh7f', 'dh8f', 'b73f', 'b763'] },

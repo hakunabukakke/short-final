@@ -27,7 +27,7 @@ function freeSpots(g, port) {
 }
 
 // ---- the way in and out ------------------------------------------------------------------------
-const PT = 44, zAt = d => Math.min(ZC, .85 + d * .34);
+const PT = 44, HOV = .3, zAt = d => Math.min(ZC, HOV + d * .34 + .55 * (1 - Math.exp(-d / .7))); // all the way down to a low hover over the pad, steeper towards the end
 function line(g, S, b1, b) { // from far away in direction b1, over a point 14 tiles out in direction b, to the spot
   const A = [S[0] + Math.cos(b1) * FAR, S[1] + Math.sin(b1) * FAR], C = [S[0] + Math.cos(b) * 14, S[1] + Math.sin(b) * 14], P = [], L = [0]; // P[0] is the spot
   for (let i = 0; i <= PT; i++) { const t = i / PT, u = 1 - t; P.push([S[0] * u * u + C[0] * 2 * u * t + A[0] * t * t, S[1] * u * u + C[1] * 2 * u * t + A[1] * t * t]); if (i) L.push(L[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); } return { P, L, len: L[PT] };
@@ -58,27 +58,44 @@ export function stepHelis(g, dt) {
   for (const a of L) { try { step(g, a, dt); } catch (e) { console.error('helicopter', e); a.gone = true; } if (a.gone) gone = true; }
   if (gone) { for (const a of L) if (a.gone && g._hp) g._hp.delete(a.id); g.state.helis = L.filter(a => !a.gone); }
 }
+// Nothing hovers quite still. It hangs behind the point it steers for like a weight on a spring: it swings on past when it brakes, comes back, and drifts about
+// in the wind until it is down. a.o: how far off it is, and how fast that changes. acc: how hard the point speeds up along h; tight: held firmly, near the ground.
+function sway(g, a, dt, acc, h, amp, tight) {
+  const o = a.o || (a.o = [0, 0, 0, 0]), s = g.x.sim, i = a.id * 1.7, k = tight ? 11 : 3.2, c = tight ? 4.2 : 1.35, w = amp * (.2 + Math.min(.3, (g.state.weather.windKt || 0) * .012)) * (tight ? 1.6 : 1), n = Math.max(1, Math.ceil(dt / .06)), q = dt / n;
+  const fx = w * (Math.sin(s * 1.7 + i) + .6 * Math.sin(s * 2.9 + 2 * i)) - acc * Math.cos(h), fy = w * (Math.sin(s * 2.1 + 3 * i) + .6 * Math.sin(s * 1.3 + i)) - acc * Math.sin(h);
+  for (let j = 0; j < n; j++) { o[2] += (fx - k * o[0] - c * o[2]) * q; o[3] += (fy - k * o[1] - c * o[3]) * q; o[0] = clamp(o[0] + o[2] * q, -.4, .4); o[1] = clamp(o[1] + o[3] * q, -.4, .4); }
+}
+const bob = (g, a, amp) => amp * (.045 * Math.sin(g.x.sim * 2.3 + a.id) + .03 * Math.sin(g.x.sim * 3.7 + 2 * a.id)), yaw = (g, a, amp) => amp * (.05 * Math.sin(g.x.sim * 1.5 + a.id * 2) + .035 * Math.sin(g.x.sim * 2.6 + a.id));
 const tilt = (a, p, dt) => { a.pitch += clamp(p - a.pitch, -.22 * dt, .22 * dt); };
 function step(g, a, dt) {
   const st = g.state, t = st.time, p = a.phase; if (p === 'h_wait' || p === 'away') { if (!at(g, a)) a.gone = true; return; } // heliMinute wakes them
   if (p !== 'h_out' && !at(g, a)) { a.hold = null; if (p === 'turnaround' || p === 'h_down' || p === 'h_up') { a.d = 0; a.speed = 0; } a.phase = 'h_out'; a.lost = 1; a.props = 1; } // its pad has gone from under it
-  if (p === 'h_in') {
-    const w = wayOf(g, a); let stop = 0; a.hold = null; for (const [d, rw] of w.X) if (a.d > d + 2.6 && a.d < d + 12) { const who = hot(g, rw); if (who && (a.wait || 0) < 26) { stop = Math.max(stop, d + 3); a.hold = 'Waiting for ' + who.flight + ' on runway ' + rw.names.join('/'); } }
-    const left = Math.max(0, a.d - stop), h = pointOn(w, a.d)[2] + Math.PI; let v = Math.min(VC, Math.sqrt(2 * ACC * left) + .12); if (!clearOf(g, a, a.x, a.y, h) && (a.wait || 0) < 26) { v = 0; a.hold = a.hold || 'Waiting for another helicopter'; }
-    a.speed += clamp(v - a.speed, -1.6 * dt, 1.1 * dt); if (a.hold && a.speed < .3) a.wait = (a.wait || 0) + dt; a.d = Math.max(0, a.d - a.speed * dt); if (stop && a.d < stop) a.d = stop;
-    place(a, w, Math.PI, dt); a.z = zAt(a.d) + (a.wait > 25 ? Math.min(2, (a.wait - 25) * 2) : 0) * clamp(a.d / 6, 0, 1); a.gear = a.d < 12 ? 1 : 0; tilt(a, a.speed > 3.4 ? -.12 : a.speed > 1 && v < a.speed + .1 ? .1 : 0, dt);
-    if (a.d < .04) { a.phase = 'h_down'; a.x = a.sx; a.y = a.sy; a.t = 0; a.speed = 0; } return;
+  if (p === 'h_in') { // over a runway it is well above everybody, unless that lies close to the pad: then it lets them go first
+    const w = wayOf(g, a); let stop = 0; a.hold = null; for (const [d, rw] of w.X) if (zAt(d) < 3.4 && a.d > d + 2.6 && a.d < d + 12) { const who = hot(g, rw); if (who && (a.wait || 0) < 26) { stop = Math.max(stop, d + 3); a.hold = 'Waiting for ' + who.flight + ' on runway ' + rw.names.join('/'); } }
+    const left = Math.max(0, a.d - stop), h = pointOn(w, a.d)[2] + Math.PI; let v = Math.min(VC, Math.sqrt(2 * ACC * left) + .1); if (!clearOf(g, a, a.x, a.y, h) && (a.wait || 0) < 26) { v = 0; a.hold = a.hold || 'Waiting for another helicopter'; }
+    const v0 = a.speed; a.speed += clamp(v - a.speed, -1.6 * dt, 1.1 * dt); if (a.hold && a.speed < .3) a.wait = (a.wait || 0) + dt; a.d = Math.max(0, a.d - a.speed * dt); if (stop && a.d < stop) a.d = stop;
+    const near = clamp(1.6 - a.speed * .7, 0, 1); sway(g, a, dt, dt > 0 ? (a.speed - v0) / dt : 0, h, near, false); place(a, w, Math.PI, dt); a.hdg += yaw(g, a, near); a.x += a.o[0]; a.y += a.o[1];
+    a.z = zAt(a.d) + bob(g, a, near) + (a.wait > 25 ? Math.min(2, (a.wait - 25) * 2) : 0) * clamp(a.d / 6, 0, 1); a.gear = a.d < 12 ? 1 : 0; tilt(a, a.speed > 3.4 ? -.12 : a.speed > .55 && v < v0 + .02 ? .13 : 0, dt); // nose up as it slows down
+    if (a.d < .05) { a.phase = 'h_down'; a.t = 0; a.speed = 0; a.ho = Math.round(a.hdg / (TAU / 8)) * TAU / 8; } return;
   }
-  if (p === 'h_down') { a.t += dt; tilt(a, 0, dt); if (a.t > .8) a.z = Math.max(0, a.z - (a.z > .3 ? .42 : .2) * dt); if (a.z <= 0) landed(g, a); return; }
+  if (p === 'h_down') { // a moment in the hover to line up, then down, held steadier the lower it is
+    a.t += dt; const low = a.z < .2; sway(g, a, dt, 0, 0, clamp(a.z / HOV, 0, 1), low); a.x = a.sx + a.o[0]; a.y = a.sy + a.o[1]; a.hdg = turnTo(a.hdg, a.ho ?? a.hdg, .55 * dt); tilt(a, low ? .03 : 0, dt); const off$ = Math.hypot(a.o[0], a.o[1]);
+    if (a.t < 1.3) a.z += (HOV + bob(g, a, 1) - a.z) * Math.min(1, 3 * dt); else if (off$ < .1 || a.t > 4) a.z = Math.max(0, a.z - (a.z > .14 ? .17 : .085) * dt); if (a.z <= 0) { a.pitch = 0; landed(g, a); } return;
+  }
   if (p === 'turnaround') {
-    const stay = a.std - t; a.props = clamp(a.props + (stay < 9 || a.hot && t - a.parkT < 400 ? .22 : t - a.parkT > 4 ? -.11 : 0) * dt, 0, 1); a.lights.beacon = a.lights.strobe = a.lights.landing = a.props > .1; a.gear = 1;
+    const stay = a.std - t; a.props = clamp(a.props + (stay < 9 || a.hot && t - a.parkT < 400 ? .22 : t - a.parkT > 4 ? -.11 : 0) * dt, 0, 1); a.lights.beacon = a.lights.strobe = a.lights.landing = a.props > .1; a.gear = 1; if (a.o) { const f = Math.exp(-4 * dt); a.o[0] *= f; a.o[1] *= f; a.o[2] = a.o[3] = 0; a.x = a.sx + a.o[0]; a.y = a.sy + a.o[1]; if (Math.abs(a.o[0]) + Math.abs(a.o[1]) < .002) { delete a.o; a.x = a.sx; a.y = a.sy; } } // it settles on its skids
     if (stay > 0) return; a.isReady = true; if (weatherShut(g, a)) { a.hold = 'Waiting for better weather'; return; } const b = lane(g, a); if (b) { a.hold = 'Waiting for ' + b.flight; return; } if (a.props < 1) return; a.hold = null; a.phase = 'h_up'; a.t = 0; setWay(g, a, a.to); a.ho = pointOn(wayOf(g, a), .6)[2]; g.emit({ type: 'heliUp', x: a.x, y: a.y, id: a.id }); return;
   }
-  if (p === 'h_up') { a.t += dt; a.z = Math.min(.85, a.z + (a.z < .3 ? .25 : .45) * dt); if (a.z > .4) a.hdg = turnTo(a.hdg, a.ho, 1.15 * dt); if (a.z >= .85 && Math.abs(angDiff(a.hdg, a.ho)) < .02) { a.phase = 'h_out'; a.d = 0; a.speed = 0; a.wait = 0; off(g, a); } return; }
+  if (p === 'h_up') { // light on the skids, a careful first few feet, a turn on the spot, and away
+    a.t += dt; const amp = clamp(a.z / .2, 0, 1), top = a.t < 2.2 ? .2 : HOV + .12; sway(g, a, dt, 0, 0, amp, a.z < .1); a.x = a.sx + a.o[0]; a.y = a.sy + a.o[1]; a.z = a.z < top ? Math.min(top, a.z + (a.z < .08 ? .09 : .2) * dt) : top; if (a.t > 2.2) a.z = Math.max(0, a.z + bob(g, a, .25) * dt * 4); tilt(a, a.z < .06 ? .02 : 0, dt);
+    if (a.t > 1.5) a.hdg = turnTo(a.hdg, a.ho, 1.05 * dt); if (a.t > 3 && Math.abs(angDiff(a.hdg, a.ho)) < .02) { a.phase = 'h_out'; a.d = 0; a.speed = 0; a.wait = 0; off(g, a); } return;
+  }
   if (p === 'h_out') {
     if (a.lost) { a.speed = Math.min(VC, a.speed + .8 * dt); a.x += Math.cos(a.hdg) * a.speed * dt; a.y += Math.sin(a.hdg) * a.speed * dt; a.z = Math.min(ZC, a.z + .7 * dt); tilt(a, -.1, dt); a.far = a.x < -5 || a.y < -5 || a.x > N + 5 || a.y > N + 5; if (a.far && Math.hypot(a.x - N / 2, a.y - N / 2) > FAR) a.gone = true; return; }
-    const w = wayOf(g, a); let v = VC; a.hold = null; for (const [d, rw] of w.X) if (a.d < d - 2.6) { const who = hot(g, rw); if (who && (a.wait || 0) < 26) { v = Math.min(v, Math.sqrt(2 * ACC * Math.max(0, d - 3 - a.d))); if (d - a.d < 12) a.hold = 'Waiting for ' + who.flight + ' on runway ' + rw.names.join('/'); } } if (!clearOf(g, a, a.x, a.y, a.hdg) && (a.wait || 0) < 26) v = 0;
-    a.speed += clamp(v - a.speed, -1.6 * dt, .75 * dt); if (a.hold && a.speed < .3) a.wait = (a.wait || 0) + dt; a.d += a.speed * dt; place(a, w, 0, dt); a.z = Math.max(a.z, zAt(a.d)); a.gear = a.d > 9 ? 0 : 1; tilt(a, a.speed > .4 && a.d < w.len ? -.13 : 0, dt);
+    const w = wayOf(g, a); let v = VC, up = 0; a.hold = null; for (const [d, rw] of w.X) if (a.d < d + 3 && d - a.d < 10 && hot(g, rw)) up = 1.8; // out it goes, waiting for nobody: higher, where somebody is using a runway on its way
+    if (!clearOf(g, a, a.x, a.y, a.hdg) && (a.wait || 0) < 6) { v = 0; if (a.speed < .3) a.wait = (a.wait || 0) + dt; } a.up = clamp((a.up || 0) + clamp(up - (a.up || 0), -.4 * dt, .7 * dt), 0, 2);
+    const v0 = a.speed; a.speed += clamp(v - a.speed, -1.6 * dt, .8 * dt); a.d += a.speed * dt; const near = clamp(1.4 - a.speed * .6, 0, 1), h = pointOn(w, a.d)[2]; sway(g, a, dt, dt > 0 ? (a.speed - v0) / dt * .5 : 0, h, near, false); place(a, w, 0, dt); a.x += a.o[0]; a.y += a.o[1]; a.hdg += yaw(g, a, near * clamp(a.d, 0, 1));
+    const z = Math.max(HOV + .1, zAt(Math.max(0, a.d - .35))) + a.up; a.z += clamp(z - a.z, -.5 * dt, 1.5 * dt); a.gear = a.d > 9 ? 0 : 1; tilt(a, a.d < w.len && a.speed > .12 ? (a.speed < 3 ? -.17 : -.12) : 0, dt); // nose down to gather speed
     if (a.d >= w.len - .1) { if (a.hops > 0) { a.phase = 'away'; a.visible = false; a.back = t + ri(g, 14, 26); a.sta = Math.round(a.back + 2 * w.len / VC); a.eta = a.sta; } else a.gone = true; }
   }
 }
@@ -112,8 +129,8 @@ export function heliMinute(g) {
   const st = g.state, x = g.x, t = st.time, hr = t % 1440 / 60, P = padsOf(g), L = list(g);
   for (const a of L.slice()) {
     const o = st.objects[a.pad]; if (!o) continue; if (a.phase === 'turnaround' && goingAway(g, o)) { a.hops = Math.min(a.hops, 1); a.std = Math.min(a.std, t + 10); }
-    if (a.role === 'tour' && (a.phase === 'away' || a.phase === 'h_wait') && (hr > 19 || hr < 8)) { L.splice(L.indexOf(a), 1); continue; } const due = a.phase === 'h_wait' ? a.sta - 2 * (FAR / VC + 4) : a.phase === 'away' ? a.back : Infinity; if (t < due) continue; if (weatherShut(g, a)) { a.hold = 'Waiting for better weather'; if (t > due + 360) { a.gone = true; L.splice(L.indexOf(a), 1); g.log('info', a.flight + ' stayed home because of the weather.'); } continue; } if (lane(g, a)) { a.hold = 'Waiting for another helicopter'; continue; }
-    if (a.phase === 'away') { a.pax = a.paxOn; a.outPax = a.hops > 0 ? ri(g, 2, AIRCRAFT[a.type].pax) : 0; } a.hold = null; a.phase = 'h_in'; a.speed = VC; a.wait = 0; setWay(g, a, a.from); a.d = wayOf(g, a).len; a.fresh = 1; a.z = ZC; a.pitch = -.12; place(a, wayOf(g, a), Math.PI, 0);
+    if (a.role === 'tour' && (a.phase === 'away' || a.phase === 'h_wait') && (hr > 19 || hr < 8)) { L.splice(L.indexOf(a), 1); continue; } if (a.role !== 'med' && a.phase === 'h_wait' && a.sta < t && (hr > 20.5 || hr < 5.5)) { L.splice(L.indexOf(a), 1); g.log('info', a.flight + ' will not make it before dark and stays home.'); continue; } const due = a.phase === 'h_wait' ? a.sta - 2 * (FAR / VC + 4) : a.phase === 'away' ? a.back : Infinity; if (t < due) continue; if (weatherShut(g, a)) { a.hold = 'Waiting for better weather'; if (t > due + 360) { a.gone = true; L.splice(L.indexOf(a), 1); g.log('info', a.flight + ' stayed home because of the weather.'); } continue; } if (lane(g, a)) { a.hold = 'Waiting for another helicopter'; continue; }
+    if (a.phase === 'away') { a.pax = a.paxOn; a.outPax = a.hops > 0 ? ri(g, 2, AIRCRAFT[a.type].pax) : 0; } a.hold = null; a.phase = 'h_in'; a.speed = VC; a.wait = 0; setWay(g, a, a.from); a.d = wayOf(g, a).len; a.fresh = 1; delete a.o; delete a.up; a.z = ZC; a.pitch = -.12; place(a, wayOf(g, a), Math.PI, 0);
   }
   if (!P.length || x.closed) return; const H = x.heli || (x.heli = { med: t + rr(g, 90, 300), tour: t + rr(g, 60, 400), priv: t + rr(g, 40, 260), crew: t + rr(g, 60, 200), mil: t + rr(g, 1.2, 4) * 1440 }), w = st.weather, port = P.some(o => ITEMS[o.type].pads > 1), bad = weatherShut(g, {}), k = 1 + st.level * .12;
   if (t > H.med) { H.med = t + rr(g, 9, 23) * 60 / k; if (!(w.kind === 'storm' || w.visSM < .8)) { const n = ri(g, 1, 9); add(g, { role: 'med', type: st.level >= 2 && chance(g, .35) ? 'a139' : 'ec35', col: ['#d3251f', '#f4f5f5'], op: 'Air ambulance', flight: 'MEDEVAC' + n, who: pick(g, MED), pax: 1, outPax: 0, in: 44, loud: true, text: a => 'The air ambulance is on its way in: ' + a.who[0].toLowerCase() + a.who.slice(1) + '.' }); } }
