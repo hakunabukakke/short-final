@@ -13,7 +13,7 @@ export const SUN = [-0.42, 0.62, 0.86];
 const SUNX = SUN[0] / SUN[2], SUNY = SUN[1] / SUN[2];
 const STEP = 0.35;                                   // terrain step height in tiles
 const hash = (x, y) => { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return (h ^ (h >>> 16)) >>> 0; };
-const PROPS = { c208: 'S', be20: 'S', b350: 'Q', pc12: 'Q', dhc6: 'S', c172: 'T', l1049: 'C', sgt: 'G', dc3: 'D', dh8d: 'M', dh8f: 'M', c295: 'M', c130: 'M', b377: 'L' };
+const PROPS = { c208: 'S', be20: 'S', b350: 'Q', pc12: 'Q', dhc6: 'S', c172: 'T', l1049: 'C', sgt: 'G', dc3: 'D', dh8d: 'M', dh8f: 'M', dh7f: 'H', c295: 'M', c130: 'M', b377: 'L' };
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, mod = (a, n) => ((a % n) + n) % n;
 const CELL = 64, RIM = 6;                              // the kept picture is painted in squares of this many pixels; blurred light needs a rim around them
 

@@ -57,6 +57,7 @@ const SPEC = {
   rj1h: { d: 3.6, gh: .9, th: 8.6, tail: 't', wing: 'high', eng: 'jet', ex: [.6, .52], win: 20 },
   sf50: { d: 1.7, gh: .5, th: 3.2, tail: 'c', wing: 'low', eng: 'rear', win: 2 },
   hdjt: { d: 1.7, gh: .8, th: 4.5, tail: 't', wing: 'low', eng: 'rear', win: 4 },
+  dh7f: { d: 2.8, gh: 1.2, th: 8, tail: 't', wing: 'high', eng: 'prop', ex: .6, win: 0 },
   dh8f: { d: 2.9, gh: 1.4, th: 8.3, tail: 't', wing: 'high', eng: 'prop', ex: .56, win: 0 },
   b73f: { d: 4, gh: 1.6, th: 12.5, tail: 'c', wing: 'low', eng: 'jet', ex: [.56], win: 0 },
   b75f: { d: 4, gh: 2.3, th: 13.6, tail: 'c', wing: 'low', eng: 'jet', ex: [.57], win: 0 },

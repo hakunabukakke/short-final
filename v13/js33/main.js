@@ -8,6 +8,7 @@ import { AIRCRAFT, ITEMS, AIRLINES, SPECIAL_OPERATORS } from './config.js';
 import { centreOf } from './sim/geom.js';
 import { Area, ICAO } from './area.js';
 import { topsSheet } from './ui/icons.js';
+import { offline, startOffline } from './offline.js';
 
 const KEY = 'shortfinal.save.v1', SKEY = 'shortfinal.settings.v1', VKEY = 'shortfinal.view.v1', $ = id => document.getElementById(id);
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
@@ -71,7 +72,7 @@ async function boot() {
   // Back from the background. If the pictures cannot be brought back the page starts over from the save made on the way out, at most once a minute.
   const R = app.renderer, again = () => { const t = +store.get(KEY + '.re') || 0; if (document.hidden || Date.now() - t < 60000) return; store.set(KEY + '.re', String(Date.now())); app.save(); location.reload(); };
   const watch = () => { setTimeout(() => { if (R.gl.isContextLost()) again(); }, 5000); setTimeout(() => { if (!R.ok) again(); }, 20000); }, wake = () => { touched = performance.now(); R.check(); if (!R.ok || R.gl.isContextLost()) watch(); }; R.onBlank = again; cv.addEventListener('webglcontextlost', watch);
-  addEventListener('pagehide', () => app.save()); cloud();
+  addEventListener('pagehide', () => app.save()); cloud(); offline.onReady = () => app.ui.toast('Saved to your phone. The game now opens without internet.', 'good'); startOffline();
 }
 
 // The whole airport as one line of text, to carry it to another browser or a fresh Home Screen icon.
