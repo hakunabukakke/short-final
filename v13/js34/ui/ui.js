@@ -332,6 +332,8 @@ export class UI {
     if (!this.call.hidden && this.real > this.callT) show(this.call, false);
     for (const t of this.toasts.slice()) if (this.real <= t.until) cls(t.el, 'out', this.real > t.until - .5); else { t.el.remove(); this.toasts.splice(this.toasts.indexOf(t), 1); }
   }
+  // While the first copy for offline play comes in, a line on the screen says how far it is and to keep the game open.
+  savingNote(o) { const t = h('span'), el = h('div', { class: 'saving', hidden: true, role: 'status' }, t), paint = () => { const on = o.busy && !o.ready; show(el, on); if (on) t.textContent = `Saving for offline: ${o.pct}%. Keep the game open.`; el.style.setProperty('--p', o.pct + '%'); }; this.notices.append(el); o.watch.add(paint); paint(); }
   toast(text, kind = 'info') {
     if (!text) return; const old = this.toasts.find(t => t.text === text); if (old) { old.until = this.real + 4; cls(old.el, 'out', false); return; }
     const el = h('div', { class: 'toast ' + kind }, icon(/^(spring|summer|autumn|winter|visitor|wx_\w+)$/.test(kind) ? kind : kind === 'news' ? 'news' : kind === 'good' ? 'good' : kind === 'bad' ? 'bad' : kind === 'warn' ? 'warn' : 'info', 26), h('span', { text }));

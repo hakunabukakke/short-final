@@ -163,7 +163,7 @@ function nightStop(g, ac, due) {
   const base = Math.floor(due / 1440) * 1440 + 1440; let best = 0, bd = -1; for (let i = 0; i < 6; i++) { const t = base + 365 + 5 * ri(g, 0, 21), d = Math.min(60, ...L.map(a => Math.abs(a.std - t))); if (d > bd) { bd = d; best = t; } } ac.ns = 1; ac.std = best; ac.etd = best;
 }
 // Now and then a freighter comes in the small hours: a courier with a small turboprop anywhere, a jet where there is a cargo stand for it.
-const FREIGHT = [['c208', ['NOR', 'PRL'], 1, 5], ['dhc6', ['PRL'], 1, 2], ['pc12', ['FOX'], 1, 2], ['dh8f', ['NOR', 'PRL'], 2, 4], ['b73f', ['HBX', 'TIT'], 2, 5], ['b75f', ['HBX', 'NOR'], 3, 3], ['b763', ['HBX', 'NOR', 'TIT'], 3, 5], ['md11', ['HBX', 'TIT'], 4, 4]];
+const FREIGHT = [['c208', ['NOR', 'PRL'], 1, 5], ['dhc6', ['PRL'], 1, 2], ['pc12', ['FOX'], 1, 2], ['dh7f', ['NOR', 'PRL'], 2, 4], ['dh8f', ['NOR', 'PRL'], 2, 3], ['b73f', ['HBX', 'TIT'], 2, 5], ['b75f', ['HBX', 'NOR'], 3, 3], ['b763', ['HBX', 'NOR', 'TIT'], 3, 5], ['md11', ['HBX', 'TIT'], 4, 4]];
 const freightReady = g => !!(g._byKind.warehouse && g._byKind.warehouse.length) && g._stands.some(s => s.kind === 'cargo' && s.linked);
 function nightFreight(g) {
   const st = g.state, x = g.x, t = st.time, day = Math.floor((t - 720) / 1440); // a night runs from noon to noon
