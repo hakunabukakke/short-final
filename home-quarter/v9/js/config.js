@@ -65,15 +65,16 @@ export const FEED = ['barley', 'oats', 'winter', 'wheat'], FEED_PRICE = 7.5, HEA
 
 // ---- machines. job: what it can do. need: it has to be pulled by a tractor of at least this pull.
 // wide: tiles per pass. pace: tiles a second in the field. hold: what it carries. haul: the kinds of load it takes to town or home.
-// semi: pulls trailers. trail: is one. For these, in tiles: mid = from the hitch to the middle of the body, axle, at = where it is loaded, drop = where it lets go, rear = the back end.
-const T3 = { group: 'Tractors' }, F3 = { group: 'Field work' }, H3 = { group: 'Harvest' }, S3 = { group: 'Trucks', self: true }, L3 = { group: 'Trailers', trail: true };
+// tows: the kind of trailer it pulls. trail: a trailer of that kind. For these, in tiles: mid = from the hitch to the middle of the body, pin = how far behind the truck's own point it hooks on, axle, at = where it is loaded, drop = where it lets go, rear = the back end.
+const T3 = { group: 'Tractors' }, F3 = { group: 'Field work' }, H3 = { group: 'Harvest' }, S3 = { group: 'Trucks', self: true }, L3 = { group: 'Trailers', trail: 'semi' }, P3 = { ...S3, tows: 'pickup', haul: ['produce'], load: 'van', hold: 2000, rear: .2, back: .2, pace: 1.5 };
 export const MACHINES = {
   tractorU: { name: 'Old chore tractor', ...T3, price: 9500, pull: 1, pace: 1.2, road: 2.5, back: .47, note: 'Pulls light equipment, slowly' },
   tractorS: { name: 'Utility tractor', ...T3, price: 18000, pull: 1, pace: 1.45, road: 3, back: .47, note: 'Pulls light equipment' },
   tractorM: { name: 'Row tractor', ...T3, price: 58000, pull: 2, pace: 1.7, road: 3.2, back: .5, note: 'Pulls light and medium equipment' },
   tractorD: { name: 'Big row tractor', ...T3, price: 104000, pull: 3, pace: 1.75, road: 3.3, back: .5, note: 'Pulls all but the very widest equipment' },
   tractorL: { name: 'Four-wheel-drive tractor', ...T3, price: 132000, pull: 3, pace: 1.95, road: 3.2, back: .62, note: 'The same pull as the big row tractor, and faster in the field' },
-  tractorQ: { name: 'Tracked tractor', ...T3, price: 245000, pull: 4, pace: 2.1, road: 3, back: .64, note: 'Pulls anything' },
+  tractorB: { name: 'Two-track tractor', ...T3, price: 189000, pull: 4, pace: 1.75, road: 2.9, back: .5, note: 'Pulls anything' },
+  tractorQ: { name: 'Four-track tractor', ...T3, price: 268000, pull: 4, pace: 2.15, road: 3, back: .64, note: 'Pulls anything, and pulls it fast' },
   cultS:  { name: 'Cultivator', ...F3, price: 7500, need: 1, job: 'till', wide: 2, note: 'Works the soil before planting' },
   cultM:  { name: 'Folding cultivator', ...F3, price: 19000, need: 2, job: 'till', wide: 3, note: 'Works the soil before planting' },
   cultL:  { name: 'Wide cultivator', ...F3, price: 34000, need: 3, job: 'till', wide: 4, note: 'Works the soil before planting' },
@@ -99,18 +100,24 @@ export const MACHINES = {
   truckS: { name: 'Old grain truck', ...S3, price: 16000, haul: ['grain', 'feed'], load: 'tip', road: 3.9, pace: 1.5, hold: 1000, rear: .49, at: .24, note: 'Grain from the combine to the bins, and on to the elevators. Also silage' },
   truckT: { name: 'Tandem grain truck', ...S3, price: 38000, haul: ['grain', 'feed'], load: 'tip', road: 4, pace: 1.5, hold: 1500, rear: .58, at: .26, note: 'Grain and silage, half as much again' },
   van: { name: 'Produce truck', ...S3, price: 19000, haul: ['produce'], load: 'van', road: 4, pace: 1.5, hold: 12000, rear: .55, note: 'Takes everything on pallets to town' },
-  semiD: { name: 'Used day cab', ...S3, semi: true, price: 26000, road: 3.6, pace: 1.3, mid: .23, note: 'A semi truck. Pulls any trailer' },
-  semiH: { name: 'Highway semi', ...S3, semi: true, price: 58000, road: 4.1, pace: 1.3, mid: .29, note: 'A semi truck. Pulls any trailer, faster' },
-  semiL: { name: 'Long-nose semi', ...S3, semi: true, price: 82000, road: 4.5, pace: 1.3, mid: .3, note: 'A semi truck. Pulls any trailer, and nothing passes it' },
+  pickupO: { name: 'Old farm pickup', ...P3, price: 8000, road: 3.7, mid: .18, note: 'Two pallets in the box. Pulls the pickup flatbeds, and fetches new equipment so your tractors can keep working' },
+  pickupC: { name: 'Crew-cab pickup', ...P3, price: 37000, road: 4.3, mid: .22, note: 'The same, and quicker' },
+  pickupD: { name: 'One-ton dually', ...P3, price: 61000, road: 4.7, mid: .22, note: 'The same, and the quickest' },
+  semiD: { name: 'Used day cab', ...S3, tows: 'semi', price: 26000, road: 3.6, pace: 1.3, mid: .23, note: 'A semi truck. Pulls any semi trailer' },
+  semiH: { name: 'Highway semi', ...S3, tows: 'semi', price: 58000, road: 4.1, pace: 1.3, mid: .29, note: 'A semi truck. Pulls any semi trailer, faster' },
+  semiL: { name: 'Long-nose semi', ...S3, tows: 'semi', price: 82000, road: 4.5, pace: 1.3, mid: .3, note: 'A semi truck. Pulls any semi trailer, and nothing passes it' },
   hopper: { name: 'Grain hopper trailer', ...L3, price: 20000, haul: ['grain'], load: 'hop', hold: 1900, mid: -.54, axle: 1, at: .53, drop: .81, rear: 1.16, note: 'Hauls grain' },
   superb: { name: 'Super B grain trailers', ...L3, price: 40000, haul: ['grain'], load: 'hop', hold: 3000, mid: -.7, axle: 1.34, at: .27, drop: 1.05, rear: 1.48, note: 'Two in a row, for the biggest loads of grain' },
   silage: { name: 'Silage trailer', ...L3, price: 26000, haul: ['feed'], load: 'floor', hold: 2000, feed: 60, mid: -.58, axle: 1, at: .57, drop: 1.24, rear: 1.24, note: 'Twice what the old grain truck takes' },
+  flatS: { name: 'Small flatbed', ...L3, trail: 'pickup', price: 3800, haul: ['produce'], load: 'van', hold: 6000, mid: -.37, pin: .204, axle: .37, at: .58, drop: .88, rear: .88, note: 'For pallets, behind any pickup' },
+  flatG: { name: 'Gooseneck flatbed', ...L3, trail: 'pickup', price: 11000, haul: ['produce'], load: 'van', hold: 12000, mid: -.65, axle: .86, at: .7, drop: 1.31, rear: 1.31, note: 'For pallets, behind any pickup' },
+  flatL: { name: 'Semi flatbed', ...L3, price: 18000, haul: ['produce'], load: 'van', hold: 20000, mid: -.63, axle: 1.08, at: .65, drop: 1.34, rear: 1.34, note: 'For pallets, behind any semi truck' },
   milk: { name: 'Milk trailer', ...L3, price: 14000, haul: ['milk'], load: 'tank', hold: 9000, mid: -.54, axle: .96, at: .55, drop: 1.12, rear: 1.15, note: 'Takes milk from the cattle barn to the dairy in town' },
   milkB: { name: 'Long milk trailer', ...L3, price: 30000, haul: ['milk'], load: 'tank', hold: 18000, mid: -.68, axle: 1.17, at: .68, drop: 1.4, rear: 1.45, note: 'The same, twice the load. For several cattle barns' },
   reefer: { name: 'Refrigerated trailer', ...L3, price: 27000, haul: ['produce'], load: 'van', hold: 26000, mid: -.62, axle: 1.1, at: .65, drop: 1.31, rear: 1.31, note: 'Pallets to town, twice what the produce truck takes' },
 };
 export const low = n => n.toLowerCase().replace('super b', 'Super B');
-export const PULLS = { 2: 'Needs a row tractor or bigger', 3: 'Needs a big row tractor or a four-wheel drive', 4: 'Needs the tracked tractor' };
+export const PULLS = { 2: 'Needs a row tractor or bigger', 3: 'Needs a big row tractor or a four-wheel drive', 4: 'Needs a tractor on tracks' };
 export const SELL_BACK = .6;
 
 // ---- buildings. w x h tiles before turning. The front is the +z side.

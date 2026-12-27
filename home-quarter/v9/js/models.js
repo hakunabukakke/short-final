@@ -132,7 +132,7 @@ export function silageSheet() { const s = S(), n = 12, m = 14, W = 1.72, y = (a,
 export function sheetTyre() { const s = S(); s.lathe(0, 0, 0, [[.05, .006], [.085, 0], [.1, .014], [.1, .04], [.085, .054], [.05, .046], [.05, .006]], 12, '#262626', { pat: P.RUBBER }); return s.geo(); }
 // tall sides for hauling silage, set on the grain truck's own box
 // ---- small things that belong to the farm: a forklift and a loader
-export function scoop() { const s = S(); for (let i = 0; i < 26; i++) s.ball((hash(i, 1) - .5) * .2, .07 + hash(i, 2) * .055, .24 + hash(i, 3) * .075, .026, ['#4b5426', '#434a22', '#566030'][i % 3], { d: 1, w: .6, s: i, pat: P.GRAVEL }); return s.geo(); }
+export function scoop() { const s = S(); for (let i = 0; i < 34; i++) s.ball((hash(i, 1) - .5) * .235, .045 + hash(i, 2) * .06 - Math.abs(hash(i, 3) - .35) * .02, .27 + hash(i, 3) * .085, .028, ['#4b5426', '#434a22', '#566030'][i % 3], { d: 1, w: .6, s: i, pat: P.GRAVEL }); return s.geo(); }
 
 // ---- the animals. down: head to the ground. v: which coat
 export const BEASTS = {
