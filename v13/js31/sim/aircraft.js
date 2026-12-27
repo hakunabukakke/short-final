@@ -174,13 +174,13 @@ function goFirst(g, b) {
 }
 // Ready to push, but the tug has not moved yet: whoever is already out on the taxiways goes first, and it falls in behind them. It stands on nothing
 // but its own stand, so going to the back of the line locks nothing up, unless somebody is going to stop on its way to wait for a gate: never behind that one.
-// Not for ever, either: every so often it keeps its turn for a moment.
+// Not for ever, either: after a while it keeps its turn for as long again, and the others fall in behind it.
 function stepBack(g, b) {
   if (b.phase === 'pushback' || b.ghost || b.wt || b.halt !== undefined || b.towed) return false; const q0 = blockedAt(g, b), q = q0 && g._q.get(q0.t); if (!q) return false; const L = [];
   for (const e of q) { if (e.id === b.id) break; const x = acById(g, e.id); if (x && x.phase === 'pushback' && x.stage === 0 && !x.ghost && x.nx && x.stand !== b.stand && (g.x.sim - (x.psT ?? g.x.sim)) % (PATIENT + TURN) < PATIENT && !overWaiter(g, x)) L.push(x); } if (!L.length) return false;
   for (const x of L.sort((a, c) => a.ord - c.ord)) { const C = x.claims.concat(x.nx.claims), D = C.map(c => { const e = (g._q.get(c.t) || []).find(e => e.id === x.id); return { t: c.t, d: e ? e.d : c.d }; }); for (const c of C) releaseTile(g, x, c.t); x.ord = ++g.x.ord; enqueue(g, x, D); } g.debug.back = (g.debug.back || 0) + 1; return true;
 }
-const PATIENT = 75, TURN = 12; // seconds
+const PATIENT = 25, TURN = 25; // seconds
 const overWaiter = (g, x) => g.state.aircraft.some(a => a.wh && a !== x && (x.claims.some(c => a.wh.includes(c.t)) || x.nx.claims.some(c => a.wh.includes(c.t))));
 function moveUp(g, b, lo, at, back) {
   const no = between(g, lo); if (!no) return false; b.ord = no; for (const [x, i] of back) x.cg = Math.min(x.cg, i); // told to expect it, and far enough off to stop: it asks for those tiles again when it gets there
@@ -258,7 +258,7 @@ const rampFor = (g, T) => g._stands.some(s => s.kind === 'ga' && s.linked && !s.
 export function standFits(g, s, ac) {
   const T = AIRCRAFT[ac.type], freight = ac.freight && T.stand !== 'S';
   if (s.kind === 'base' || s.shut || SIZE_N[s.size] < SIZE_N[T.stand] || ac.based && s.kind !== 'ga') return false; if (s.kind === 'ga') return !freight && T.span <= rampW(s) * 19 && (ac.kind === 'visitor' ? !kept(g, s) : ac.kind === 'own' && (bizJet(ac.type) || privType(ac.type) && coRamp(g, s))); if (T.mil && (T.stand !== 'S' || s.size !== 'S')) return false; // the military keeps to the ramps and the small stands
-  if (ac.kind === 'visitor' && T.stand !== 'S' && s.gate) return false; // private jets want a ramp, not a jet bridge
+  if (ac.kind === 'visitor' && s.gate && !(ac.emerg && T.stand === 'S')) return false; // private aircraft, big or small, never take a gate from the airlines
   if (s.gate && ac.kind === 'own' && bizJet(ac.type) && rampFor(g, T)) return false; // the player's own: a gate only on a field without a ramp
   return (s.kind === 'cargo') === freight;
 }

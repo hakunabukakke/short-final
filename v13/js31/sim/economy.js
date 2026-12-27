@@ -9,7 +9,7 @@ import { refresh, turnRound, wayOut } from './build.js';
 
 export const LOAN_LIMIT = [0, 1000000, 3000000, 8000000, 20000000, 50000000];
 const INTEREST = .0025; // a day
-export const freshDay = () => ({ pax: 0, flights: 0, cargo: 0, onTime: 1, onT: 0, movements: 0, cancelled: 0, fuelT: 0, construction: 0, income: {}, expense: {}, incomeTotal: 0, expenseTotal: 0, flow: {}, pen: [] });
+export const freshDay = () => ({ pax: 0, flights: 0, cargo: 0, onTime: 1, onT: 0, sch: 0, movements: 0, cancelled: 0, fuelT: 0, construction: 0, income: {}, expense: {}, incomeTotal: 0, expenseTotal: 0, flow: {}, pen: [] });
 // Money that is neither earned nor used up today: building, sales, land, aircraft, loans, fuel going into the tanks. v is what it does to the cash.
 export function flow$(g, key, v) { v = Math.round(v); if (!v) return; const D = g.state.stats.today, F = D.flow || (D.flow = {}); g.state.cash += v; F[key] = (F[key] || 0) + v; }
 const book = (g, key, v) => { const st = g.state, D = st.stats.today; D.expense[key] = (D.expense[key] || 0) + v; D.expenseTotal += v; st.stats.expense[key] = (st.stats.expense[key] || 0) + v; };

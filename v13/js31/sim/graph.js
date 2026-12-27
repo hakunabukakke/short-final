@@ -134,13 +134,14 @@ const STEP = [1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2], TURN 
 /* starts: [{tile, dir, mode, cost}], goals: Map(tile -> fn(dir) => extra cost or -1). Returns {cost, tile, steps:[{t,dir,mode}]} or null.
    size: S|M|L of the mover (long aircraft need more straight pavement when pushed back). avoid: runway id that may not be crossed. */
 // The way there; or another way (or another gate or runway as good), when that is not much longer, crosses no more runways, pushes back the same and meets fewer coming the other way.
-let HEAD = 1.3;
-const manner = r => { let len = 0, over = 0, back = 0; for (let i = 0; i < r.steps.length; i++) { const s = r.steps[i], p = r.steps[i - 1]; if (s.mode) back++; if (!p) continue; const dx = Math.abs(s.t % N - p.t % N), dy = Math.abs(((s.t / N) | 0) - ((p.t / N) | 0)); if (Math.max(dx, dy) > 1) over++; len += Math.hypot(dx, dy); } return { len, over, back }; };
+let HEAD = 1.3; const LONGER = 8; // tiles, and an eighth of a turn counts as one: further round than this nobody goes to keep out of somebody's way, who has mostly gone by the time one gets there
+
+const manner = r => { let len = 0, over = 0, back = 0; for (let i = 0; i < r.steps.length; i++) { const s = r.steps[i], p = r.steps[i - 1]; if (s.mode) back++; if (!p) continue; const dx = Math.abs(s.t % N - p.t % N), dy = Math.abs(((s.t / N) | 0) - ((p.t / N) | 0)); if (Math.max(dx, dy) > 1) over++; len += Math.hypot(dx, dy) + (s.mode || p.mode ? 0 : turn8(p.dir, s.dir)); } return { len, over, back }; };
 export function route(g, starts, goals, size, avoid, own = 0) { // own: the aircraft asking, which may cross the pavement it is waiting on itself
   let a = search(g, starts, goals, size, avoid, own); if (!a || a.steps.length < 8) return a; let A = manner(a);
-  if (A.len > 30) { HEAD = 0; const z = search(g, starts, goals, size, avoid, own); HEAD = 1.3; const Z = z && manner(z); if (z && Z.len + 26 < A.len) { a = { cost: z.cost + 12, tile: z.tile, steps: z.steps }; A = Z; } } // never on a grand tour of the field to keep out of the way: wait a moment instead
+  if (A.len > 10) { HEAD = 0; const z = search(g, starts, goals, size, avoid, own); HEAD = 1.3; const Z = z && manner(z); if (z && Z.len + LONGER < A.len) { a = { cost: z.cost + 12, tile: z.tile, steps: z.steps }; A = Z; } } // never on a grand tour of the field to keep out of the way: wait a moment instead
   HEAD = 3.5; const b = search(g, starts, goals, size, avoid, own); HEAD = 1.3; if (!b) return a;
-  const B = manner(b); return B.over > A.over || B.back !== A.back || B.len > A.len + 26 ? a : { cost: a.cost, tile: b.tile, steps: b.steps };
+  const B = manner(b); return B.over > A.over || B.back !== A.back || B.len > A.len + LONGER ? a : { cost: a.cost, tile: b.tile, steps: b.steps };
 }
 function search(g, starts, goals, size, avoid, own) {
   const P = g._park, shut = t => P && P.has(t) && P.get(t) !== own;
