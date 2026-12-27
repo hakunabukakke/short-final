@@ -194,9 +194,11 @@ const TANK = [[0, 3.23, -.72, 2.55, 2.7, .82]]; for (const T of [TOWED, SELF]) f
 export { SPEC }; export const MACHINE_TYPES = Object.keys(SPEC);
 const mk = (k, f) => { const s = new Solid(); s.push(0, 0, 0, 0, k); f(s); s.pop(); return s; };
 // every solid of a machine, by the name its shading is stored under
-export function solidsOf(t) { const q = SPEC[t], o = [['m_' + t, mk(q.k, q.body)]], w = q.wing; for (const p of q.parts || []) o.push(['p_' + t + p.k, mk(q.k, p.make)]); if (q.sides) o.push(['s_' + t, mk(q.k, q.sides)]); if (w) { o.push(['w_' + t, mk(q.k, s => w.seg(s, w.len, w.n - 1))]); if (w.n > 1 && w.mid) o.push(['v_' + t, mk(q.k, s => w.seg(s, w.len, 0))]); } return o; }
-export function machine(t) {
-  const q = SPEC[t], k = q.k, w = q.wing, G2 = {}; for (const [n, s] of solidsOf(t)) G2[n[0] === 'p' ? n : n[0]] = s.shade(n).geo();
+// the same trucks in the buyer's colours, so they are not taken for the farm's own
+const BUYER = { van: s => TRUCK.produce(s, '#5b2f5e', '#efe6cf'), semiH: s => SEMI.aero(s, '#5b2f5e', '#d9a441'), reefer: s => TRAILERS.reefer(s, '#efe6cf', '#5b2f5e') };
+export function solidsOf(t, buyer) { const q = buyer && BUYER[t] ? { ...SPEC[t], body: BUYER[t] } : SPEC[t], o = [['m_' + t, mk(q.k, q.body)]], w = q.wing; for (const p of q.parts || []) o.push(['p_' + t + p.k, mk(q.k, p.make)]); if (q.sides) o.push(['s_' + t, mk(q.k, q.sides)]); if (w) { o.push(['w_' + t, mk(q.k, s => w.seg(s, w.len, w.n - 1))]); if (w.n > 1 && w.mid) o.push(['v_' + t, mk(q.k, s => w.seg(s, w.len, 0))]); } return o; }
+export function machine(t, buyer) {
+  const q = SPEC[t], k = q.k, w = q.wing, G2 = {}; for (const [n, s] of solidsOf(t, buyer)) G2[n[0] === 'p' ? n : n[0]] = s.shade(n).geo();
   return { body: G2.m, deck: q.deck && Object.fromEntries(Object.entries(q.deck).map(([a, v]) => [a, /^(y|z|dx|dz)$/.test(a) ? v * k : v])), wide: w ? w.w : 0, sides: G2.s, tip: q.tip, parts: (q.parts || []).map(p => ({ k: p.k, at: p.at.map(v => v * k), L: (p.L || 0) * k, geo: G2['p_' + t + p.k] })), heaps: (q.heaps || []).map(h => h.map(v => v * k)), wing: w && { n: w.n, c: w.c * k, len: w.len * k, hy: w.hy * k, y: w.y, z: (w.z || 0) * k, end: G2.w, seg: G2.v || G2.w } };
 }
 // the wings as groups: right side as drawn, left side mirrored. fold(f): 0 spread out, 1 folded

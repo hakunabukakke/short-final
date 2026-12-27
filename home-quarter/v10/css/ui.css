@@ -96,6 +96,7 @@ p{margin:6px 0;font-size:15px}
 .crops button b{display:flex;gap:7px;align-items:center;font-size:15px}
 .crops button b::before{content:'';width:14px;height:14px;border-radius:4px;background:var(--c);flex:none;margin-top:-3px}
 .crops button[aria-pressed=true]{border-color:var(--ink);background:#fff}
+.crops .wide{grid-column:1/-1}
 .year{position:relative;height:40px;margin:8px 0 4px;background:var(--pale);border-radius:6px;overflow:hidden}
 .year i{position:absolute;top:0;height:20px;background:#79a944}
 .year i.r{background:#e0a92a}

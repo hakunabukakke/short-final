@@ -160,6 +160,8 @@ export const MARKETS = {
   market: { town: 0, name: 'Northgate', x: 52.4, z: 24.5, pay: 1.2, demand: 1, stops: [[56, 23], [49, 24], [42, 18]], says: '3 stops in busy streets', milk: [63, 11], dairy: 'Northgate Dairy', msays: '1 stop, but busy streets' },
   hamlet: { town: 1, name: 'Coulee Bend', x: 110.5, z: 17, pay: .95, demand: .4, stops: [[112, 18]], says: '1 stop, quiet roads', milk: [126, 11], dairy: 'Coulee Bend Cheese', msays: '1 stop, quiet roads' },
 };
+// Or the buyer sends a truck to the farm: the price in Northgate, less a fee. No truck or worker needed.
+export const PICKUP = { name: 'Buyer picks up', fee: .25, says: 'No truck or worker needed' };
 export const DEALER = { name: 'Dealer', x: 31.6, z: 24, dock: [35, 24] };
 export const LOAN_MAX = 120000, LOAN_RATE = .0016;      // per day
 export const NAMES = 'Aaron Abby Ali Amara Andre Anika Asha Ben Bev Blake Bonnie Brett Carla Carmen Cass Chloe Clint Cody Colleen Curtis Dale Dana Darcy Dev Diego Dot Duane Elena Elsie Emil Erik Farah Fern Gail Gord Grace Hank Harvey Hassan Hazel Ian Ines Iris Ivan Jade Jared Jo Joel June Kai Kara Kenji Kim Kofi Kyle Lena Leo Liam Lorne Lucia Mae Marcel Marv Mateo Maya Mei Milo Mona Murray Nadia Neil Nina Noah Omar Orest Owen Paula Pearl Pete Priya Quinn Rae Ravi Reid Rosa Ruth Sam Sana Sasha Shane Sienna Sven Tara Tess Theo Tomas Travis Uma Vera Vince Walt Wanda Wes Will Yara Zoe'.split(' ');
