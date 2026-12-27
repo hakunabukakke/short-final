@@ -131,15 +131,15 @@ precision mediump float; in vec4 vC; out vec4 o; void main(){ o=vec4(vC.rgb*vC.a
 
 // round glows, particles, light pools
 export const GLOW_VS = `#version 300 es
-precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec4 aS; layout(location=2) in vec4 aC;  // aS: rx, ry (art px), depth bias, kind (0 glow,1 solid px,2 pool,3 soft puff)
+precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec4 aS; layout(location=2) in vec4 aC;  // aS: rx, ry (art px), depth bias, kind (0 glow,1 solid px,2 pool,3 soft puff,4 glow that lies flat on the ground)
 uniform vec2 uCam,uView; uniform float uK; out vec2 vU; flat out vec4 vC; flat out float vKind; flat out vec2 vR;
 void main(){ vec2 c=vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.0-1.0; vec2 a=vec2((aP.x-aP.y)*48.0,(aP.x+aP.y)*24.0-aP.z*58.79); a=floor(a)+0.5; vec2 r=max(aS.xy, vec2(0.75/uK)); a+=c*r; vU=c; vR=r; vKind=aS.w;
-  float d=(aP.x+aP.y)*0.61237+aP.z*0.5+aS.z; float z=1.0-clamp((d+12.0)/160.0,0.0,1.0); vec2 n=(a-uCam)*uK/uView*2.0; gl_Position=vec4(n.x,-n.y,z*2.0-1.0,1.0); vC=aC; }`;
+  float d=(aP.x+aP.y)*0.61237+aP.z*0.5+aS.z; if(aS.w>3.5) d+=c.y*r.y*0.025515; float z=1.0-clamp((d+12.0)/160.0,0.0,1.0); vec2 n=(a-uCam)*uK/uView*2.0; gl_Position=vec4(n.x,-n.y,z*2.0-1.0,1.0); vC=aC; }`;
 export const GLOW_FS = `#version 300 es
 precision highp float; in vec2 vU; flat in vec4 vC; flat in float vKind; flat in vec2 vR; out vec4 o;
 void main(){ float r=length(vU); if(vKind>0.5&&vKind<1.5){ o=vec4(vC.rgb*vC.a,vC.a); return; } if(r>1.0) discard;
-  if(vKind>2.5){ float a=(1.0-smoothstep(0.1,1.0,r))*vC.a; o=vec4(vC.rgb*a,a); return; }
-  float g=1.0-r; float a= vKind>1.5 ? g*g*(3.0-2.0*g) : g*g*0.42 + smoothstep(1.5/max(vR.x,1.5),0.0,r)*1.15; o=vec4(vC.rgb*vC.a*a,0.0); }`;
+  if(vKind>2.5&&vKind<3.5){ float a=(1.0-smoothstep(0.1,1.0,r))*vC.a; o=vec4(vC.rgb*a,a); return; }
+  float g=1.0-r; float a= vKind>1.5&&vKind<3.5 ? g*g*(3.0-2.0*g) : g*g*0.42 + smoothstep(1.5/max(vR.x,1.5),0.0,r)*1.15; o=vec4(vC.rgb*vC.a*a,0.0); }`;
 
 export const FULL_VS = `#version 300 es
 void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); gl_Position=vec4(p*2.0-1.0,0.0,1.0); }`;
