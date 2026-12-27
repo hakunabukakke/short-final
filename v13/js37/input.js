@@ -46,7 +46,7 @@ export class ToolState {
   }
   path(p, ok) { const c = ok ? [1, .9, .2, .95] : [1, .5, .3, .9], out = []; for (let i = 1; i < p.length; i++) out.push([p[i - 1][0] + .5, p[i - 1][1] + .5, p[i][0] + .5, p[i][1] + .5, c]); return out; }
   arrow(r) { const c = [1, .9, .2, .95], F = frameOf(r), at = (f, k) => [F.cx + F.ux * f - F.uy * k, F.cy + F.uy * f + F.ux * k], a = at(-F.n / 2 - .9, 0), b = at(F.n * .32, 0), l = at(F.n * .32 - .35, .35), m = at(F.n * .32 - .35, -.35); return [[...a, ...b, c], [...b, ...l, c], [...b, ...m, c]]; }
-  kerb(r) { const F = frameOf(r), f = F.n / 2 + .12, w = F.w / 2; return [[F.cx + F.ux * f - F.uy * w, F.cy + F.uy * f + F.ux * w, F.cx + F.ux * f + F.uy * w, F.cy + F.uy * f - F.ux * w, [1, .9, .2, .95]]]; }
+  kerb(r) { if (this.item && this.item.pads && !(r.rot > 3)) { const a = r.x - .12, b = r.y - .12, c = r.x + r.w + .12, d = r.y + r.h + .12, k = (r.rot || 0) & 3, y = [1, .9, .2, .95]; return [k === 0 ? [a, d, c, d, y] : k === 1 ? [a, b, a, d, y] : k === 2 ? [a, b, c, b, y] : [c, b, c, d, y]]; } /* a heliport: the open side, where they fly in */ const F = frameOf(r), f = F.n / 2 + .12, w = F.w / 2; return [[F.cx + F.ux * f - F.uy * w, F.cy + F.uy * f + F.ux * w, F.cx + F.ux * f + F.uy * w, F.cy + F.uy * f - F.ux * w, [1, .9, .2, .95]]]; }
   confirm() {
     const p = this.p, app = this.app; if (!p || !this.current || !this.res) return; const id = this.current; let r;
     if (id === 'land') r = app.act('buyParcel', this.res.px, this.res.py); else if (id === 'demolish') r = app.act('demolish', p.x, p.y, p.x2, p.y2); else { const rot = this.way; r = this.mv ? app.act('move', this.mv, p.x, p.y, rot) : app.act('place', id, p.x, p.y, rot, p.x2, p.y2); }

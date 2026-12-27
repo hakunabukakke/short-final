@@ -115,8 +115,8 @@ export const ITEMS = {
   base_m:   { name: 'Airline hangar',      cat: 'services', tool: 'place', w: 3, h: 3, rots: 4, cost: 420000,  upkeep: 320,  lvl: 2, size: 'M', kind: 'base', desc: 'The home of one of your own aircraft, up to a 757. It taxies in for the night and is looked after there. The door needs a taxiway.' },
   base_l:   { name: 'Large airline hangar', cat: 'services', tool: 'place', w: 5, h: 5, rots: 4, cost: 1300000, upkeep: 850,  lvl: 4, size: 'L', kind: 'base', desc: 'Home for one of your own wide bodies, up to a 747. The door needs a taxiway.' },
   lounge:   { name: 'Company lounge',      cat: 'services', tool: 'place', w: 2, h: 2, rots: 4, cost: 260000,  upkeep: 240,  lvl: 2, desc: 'The front door of your own airline for its private flyers. Private ramps within 7 tiles are kept for your own business jets and small aircraft, and their passengers pay 15% more. Needs a road.' },
-  pad:      { name: 'Helipad',             cat: 'services', tool: 'place', w: 2, h: 2, rots: 1, cost: 90000,   upkeep: 90,   lvl: 1, pads: 1, desc: 'A landing spot for one helicopter: the air ambulance at any hour, private visitors by day, and sightseeing flights when the weather is nice. They keep off your runways.' },
-  heliport: { name: 'Heliport',            cat: 'services', tool: 'place', w: 5, h: 3, rots: 4, cost: 600000,  upkeep: 520,  lvl: 2, pads: 3, desc: 'Three spots with a hangar, a small hall and fuel. Also brings the big crew helicopters to and from the work camps, and now and then a military one. Keep one side of it open.' },
+  pad:      { name: 'Helipad',             cat: 'services', menu: 'stands', tool: 'place', w: 2, h: 2, rots: 1, cost: 90000,   upkeep: 90,   lvl: 1, pads: 1, desc: 'A landing spot for one helicopter: the air ambulance at any hour, private visitors by day, and sightseeing flights when the weather is nice. They keep off your runways.' },
+  heliport: { name: 'Heliport',            cat: 'services', menu: 'stands', tool: 'place', w: 5, h: 3, rots: 4, cost: 600000,  upkeep: 520,  lvl: 2, pads: 3, desc: 'Three spots with a hangar, a small hall and fuel. Also brings the big crew helicopters to and from the work camps, and now and then a military one. Keep one side of it open.' },
   hangar:   { name: 'Maintenance hangar',  cat: 'services', tool: 'place', w: 3, h: 3, rots: 4, cost: 850000,  upkeep: 900,  lvl: 2, desc: 'Overnight maintenance work for the airlines. Your own aircraft are looked after faster too.' },
   fire:     { name: 'Emergency services',           cat: 'services', tool: 'place', w: 2, h: 2, rots: 1, cost: 320000,  upkeep: 850,  lvl: 2, desc: 'Fire trucks, an ambulance and a recovery tug. Required for jets above regional size.' },
   snow:     { name: 'Winter operations',   cat: 'services', tool: 'place', w: 2, h: 2, rots: 1, cost: 380000,  upkeep: 420,  lvl: 2, desc: 'Ploughs for the runways, and trucks that de-ice aircraft at the stand. Without it snow slows every turnaround.' },
@@ -149,6 +149,8 @@ export const ITEMS = {
 export const LOOK = { taxi_g: 1, tarmac: 2, brick: 3, flowers: 4, lawn: 5 }, LOOK_ON = [-1, 1, 3, 3, 0, 0];
 // Tins of paint for buildings
 export const PAINTS = [['White', '#f6f4ec'], ['Cream', '#ecdfc0'], ['Sand', '#cfae7c'], ['Silver', '#bcc5ca'], ['Slate', '#6b7780'], ['Charcoal', '#3b4046'], ['Red', '#d8362b'], ['Burgundy', '#8e2c3c'], ['Orange', '#ee7a26'], ['Gold', '#eab42e'], ['Lime', '#9cc544'], ['Green', '#3f9a58'], ['Forest', '#2c6650'], ['Teal', '#2b9c9c'], ['Sky', '#74bce4'], ['Blue', '#2c68bc'], ['Navy', '#24416f'], ['Purple', '#7c55ac'], ['Pink', '#ea8db0']];
+// menu: the part of the build menu it is listed under, where that is not its cat (which also says how it is drawn)
+export const menuOf = I => I.menu || I.cat;
 export const CATS = [
   ['airfield', 'Airfield'], ['stands', 'Stands'], ['terminal', 'Terminals'],
   ['services', 'Services'], ['landside', 'Landside'], ['decor', 'Scenery'],

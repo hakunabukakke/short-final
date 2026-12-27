@@ -1,6 +1,6 @@
 // Short Final user interface. Builds everything inside #ui. See SPEC.md for the contract.
 import { everybody } from '../sim/util.js';
-import { N, RWY_UPGRADES, ITEMS, CATS, LEVELS, AIRCRAFT, AIRLINES, SPECIALS, rwyFt } from '../config.js';
+import { N, RWY_UPGRADES, ITEMS, CATS, menuOf, LEVELS, AIRCRAFT, AIRLINES, SPECIALS, rwyFt } from '../config.js';
 import { h, set, cls, show, sty, keyed, btn, moneyS, cashText, clock, p3, wind10, clear, seasonOf } from './dom.js';
 import { REGIONS } from '../regions.js';
 import { view, rect, onView, screenFill } from '../view.js';
@@ -168,11 +168,11 @@ export class UI {
   }
   putAway() { this.tool.cancel(); if (this.tool.current) this.tool.select(null); this.syncTool(); }
   // from the thing being placed back to the list it came from
-  backToList() { const I = ITEMS[this.tool.current], mv = this.tool.mv; this.putAway(); if (mv) this.inspectObject(mv); else if (I) this.openTray(I.cat, true); }
+  backToList() { const I = ITEMS[this.tool.current], mv = this.tool.mv; this.putAway(); if (mv) this.inspectObject(mv); else if (I) this.openTray(menuOf(I), true); }
   thingName(id) { const o = (this.game.state.objects || {})[id]; return !o ? 'it' : o.code ? (o.kind === 'base' ? 'Hangar ' : 'Stand ') + o.code : (ITEMS[o.type] || {}).name || o.type; }
   afterBuild(id, r, mv) {
     if (!r) return; if (r.ok === false) return this.toast(r.reason || 'Not possible here', r.same ? 'info' : 'bad'); if (mv) { this.toast(`${this.thingName(mv)} moved`, 'good'); return; } this.builtAt = this.real; this.paintUndo();
-    if (!this.desk && !this.tool.current && ITEMS[id]) this.openTray(ITEMS[id].cat, true); // placed one: the list is where the next one starts
+    if (!this.desk && !this.tool.current && ITEMS[id]) this.openTray(menuOf(ITEMS[id]), true); // placed one: the list is where the next one starts
   }
   paintUndo() { const on = this.real - (this.builtAt == null ? -99 : this.builtAt) < 50, i = this.game && this.game.undoInfo ? this.game.undoInfo() : null; show(this.trayU, on && i); show(this.pU, on && i && !this.placement); const t = i ? i.text + (i.cash ? ', ' + (i.cash > 0 ? moneyS(i.cash) + ' back' : 'costs ' + moneyS(-i.cash)) : '') : 'Nothing to undo'; if (this.undoT !== t) { this.undoT = t; for (const b of [this.trayU, this.pU, this.bUndo]) { b.title = t; b.setAttribute('aria-label', t); } } }
   cancel() { if (this.placement) this.tool.cancel(); else { this.tool.select(null); } this.syncTool(); }
@@ -211,11 +211,11 @@ export class UI {
     if (cat && !this.desk) this.wins && this.wins.closeAll();
     if (cat && this.tool.current) { this.tool.select(null); }
     this.trayCat = cat; show(this.tray, cat); cls(this.root, 'trayopen', cat);
-    for (const k in this.catB) cls(this.catB[k], 'on', k === cat || (!cat && this.tool.current && ITEMS[this.tool.current] && ITEMS[this.tool.current].cat === k));
+    for (const k in this.catB) cls(this.catB[k], 'on', k === cat || (!cat && this.tool.current && ITEMS[this.tool.current] && menuOf(ITEMS[this.tool.current]) === k));
     if (cat) { setIcon(this.trayIc, cat); set(this.trayT, CATS.find(c => c[0] === cat)[1]); this.fillTray(); this.paintUndo(); const at = keep && this.trayAt && this.trayAt[0] === cat ? this.trayAt : [cat, 0, 0]; this.trayList.scrollLeft = at[1]; this.trayList.scrollTop = at[2]; this.nudge(); for (const n of this.trayList.children) cls(n, 'want', n.item === item); if (item) { const n = [...this.trayList.children].find(n => n.item === item); if (n) n.scrollIntoView({ block: 'center', inline: 'center' }); } }
   }
   fillTray() {
-    const s = this.game.state, L = Object.entries(ITEMS).filter(([, i]) => i.cat === this.trayCat);
+    const s = this.game.state, L = Object.entries(ITEMS).filter(([, i]) => menuOf(i) === this.trayCat);
     keyed(this.trayList, L, e => e[0], ([id, I]) => {
       const pr = h('span', { class: 'price' }), lk = h('span', { class: 'lk' }), sz = I.tool === 'place' ? `${I.w} by ${I.h}` : 'a tile';
       const n = h('button', { type: 'button', class: 'item', onclick: () => { if (s && this.game.state.level < I.lvl) { this.toast(`${I.name} opens at class ${I.lvl}, ${LEVELS[I.lvl].name.toLowerCase()}`, 'info'); this.sound('error'); return; } this.pick(id); } },
@@ -238,7 +238,7 @@ export class UI {
   }
   syncTool() {
     const c = this.tool.current || null; cls(this.bDem, 'on', c === 'demolish'); cls(this.bLand, 'on', c === 'land');
-    for (const k in this.catB) cls(this.catB[k], 'on', k === this.trayCat || (c && ITEMS[c] && ITEMS[c].cat === k));
+    for (const k in this.catB) cls(this.catB[k], 'on', k === this.trayCat || (c && ITEMS[c] && menuOf(ITEMS[c]) === k));
     if (!c) this.placement = null; else if (this.trayCat) this.openTray(null);
     this.paintPlace();
   }
@@ -248,7 +248,7 @@ export class UI {
     const I = ITEMS[id], dem = id === 'demolish', land = id === 'land', r = p && p.res; show(this.coach, false);
     if (this.pIc.__id !== id) { this.pIc.__id = id; this.pIc.replaceChildren(I ? this.itemPic(id, 60) : icon(id, 40)); }
     const mv = (p && p.moving) || (I && this.tool.mv) || 0, way = !!(I && I.tool === 'line' && I.rots === 2), dir = (this.tool.rot || 0) % 2; show(this.seg, way); if (way) this.segB.forEach((b, i) => { cls(b, 'on', i === dir); b.setAttribute('aria-pressed', i === dir); });
-    show(this.pB, I); if (mv) { set(this.pBT, 'Back'); this.pB.setAttribute('aria-label', 'Back to ' + this.thingName(mv)); } else if (I) { const c = CATS.find(c => c[0] === I.cat)[1]; set(this.pBT, c); this.pB.setAttribute('aria-label', 'Back to ' + c.toLowerCase()); } set(this.pT, mv ? 'Moving ' + this.thingName(mv) : dem ? 'Demolish' : land ? 'Buy land' : I ? I.name : id);
+    show(this.pB, I); if (mv) { set(this.pBT, 'Back'); this.pB.setAttribute('aria-label', 'Back to ' + this.thingName(mv)); } else if (I) { const c = CATS.find(c => c[0] === menuOf(I))[1]; set(this.pBT, c); this.pB.setAttribute('aria-label', 'Back to ' + c.toLowerCase()); } set(this.pT, mv ? 'Moving ' + this.thingName(mv) : dem ? 'Demolish' : land ? 'Buy land' : I ? I.name : id);
     cls(this.placeEl, 'full', !!p || way); set(this.pX.lastChild, mv ? 'Cancel' : 'Done'); show(this.pBtns, p || way); show(this.bOk, p); cls(this.pBtns, 'way', way); cls(this.pBtns, 'pre', !p); this.paintUndo();
     if (!p) { show(this.bRot, false); show(this.bCan, false); set(this.pC, I ? moneyS(I.cost) + (I.tool === 'place' ? '' : ' a tile') : ''); const t = dem ? HINT.demolish : land ? HINT.land : HINT[I ? I.tool : 'place']; set(this.pR, (I && SHORT[id] && I.tool === 'place' ? SHORT[id] + '. ' : '') + t + (!this.desk && t.startsWith('Drag') ? '. Two fingers pan' : '')); cls(this.pR, 'no', false); return; }
     const ok = !!(r && r.ok), cost = r && r.cost, v = r && r.preview;
