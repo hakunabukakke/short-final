@@ -145,6 +145,8 @@ export class Renderer {
     if (c2) { v[c + 36] = c2[0]; v[c + 37] = c2[1]; v[c + 38] = c2[2]; } else v[c + 36] = v[c + 37] = v[c + 38] = 120; v[c + 39] = 255;
     v[c + 40] = s.page; v[c + 41] = mode; v[c + 42] = tint; v[c + 43] = s.pal || 0; return true;
   }
+  // a light set in the ground: whatever stands or rolls over it hides it
+  lamp(b, x, y, z, r, col, a) { this.glow(b, x, y, z, r, col, a, 4, 0, -.02); }
   glow(b, x, y, z, r, col, a, kind = 0, ry = 0, bias = 0.25) {
     const i = b.slot(), o = i * 8, f = b.f, v = b.u8, c = i * 32 + 28; f[o] = x; f[o + 1] = y; f[o + 2] = z; f[o + 3] = r; f[o + 4] = ry || r; f[o + 5] = bias; f[o + 6] = kind; v[c] = col[0]; v[c + 1] = col[1]; v[c + 2] = col[2]; v[c + 3] = clamp(a, 0, 1) * 255;
   }
@@ -221,9 +223,9 @@ export class Renderer {
     for (const id in st.objects) if (st.objects[id].type !== 'runway') this.addObject(st, st.objects[id]);
     for (const L of game._links || []) this.addLink(st, L, this.stat, this.gshadow);
     this.pools(st, road);
-    for (const [x, y] of pv.lights) this.glow(L, x, y, 0.03, 5, [70, 120, 255], .85);
-    for (const [x, y, q] of pv.mid) this.glow(L, x, y, .03, 5, q ? [255, 190, 50] : [50, 255, 130], .85);
-    for (const [x, y, u, v] of pv.holds) for (const k of [-.45, .45]) this.glow(L, x + u * .22 - v * k, y + v * .22 + u * k, .05, 6, [255, 190, 60], .9);
+    for (const [x, y] of pv.lights) this.lamp(L, x, y, 0.03, 5, [70, 120, 255], .85);
+    for (const [x, y, q] of pv.mid) this.lamp(L, x, y, .03, 5, q ? [255, 190, 50] : [50, 255, 130], .85);
+    for (const [x, y, u, v] of pv.holds) for (const k of [-.45, .45]) this.lamp(L, x + u * .22 - v * k, y + v * .22 + u * k, .05, 6, [255, 190, 60], .9);
     for (const q of game._signs || []) { const n = this.paver.sign(q.seg, q.d & 1 ? 2 : q.d & 2 ? 1 : 0); if (n) this.put(S, n, q.x, q.y, 0, null, null, 0, 0); }
     for (const id in st.objects) { const o = st.objects[id]; if (o.type === 'runway') this.rwyLights(o, L, st); }
     this.paver.sync(this); this.laid = (this.laid || 0) + 1; this.rev = st.mapRev; this.owned = null; this.gridRev = -1;
@@ -252,7 +254,7 @@ export class Renderer {
   }
   // the ground under something turned 45 degrees: a stand's own paint, or paving that reaches out to the road in front of a terminal
   turnedGround(o, g, under) {
-    const I = ITEMS[o.type], stand = I.cat === 'stands'; if (stand && !under) { const F = frameOf(o); this.put(g, this.open && this.open.has(o.id) ? 'g_open_' + (o.size === 'L' ? 'l' : 'm') + '_r' + o.rot : 'g_' + (o.type === 'ramp_l' ? 'ramp_m' : o.type) + '_r' + o.rot, F.cx - F.ux * F.n / 2, F.cy - F.uy * F.n / 2, 0, null, null, 1, 0); return; }
+    const I = ITEMS[o.type], stand = I.cat === 'stands'; if (stand && !under) { const F = frameOf(o); this.put(g, this.open && this.open.has(o.id) ? 'g_open_' + (o.size === 'L' ? 'l' : 'm') + '_r' + o.rot : (o.type === 'ramp_m' && o.dA === 3 ? 'g_ramp3_r' : 'g_' + (o.type === 'ramp_l' ? 'ramp_m' : o.type) + '_r') + o.rot, F.cx - F.ux * F.n / 2, F.cy - F.uy * F.n / 2, 0, null, null, 1, 0); return; }
     // the concrete behind the tails is there where a taxiway runs along them, each half by itself; a single way in stands on its own
     const k = (o.rot + (stand ? 2 : 0)) & 3, en = stand ? standEntry(o) : -1, L = en >= 0 && this.gr && this.gr.links[en] || 0, f8 = face8(o.rot), side = stand ? [2, 6].filter(d => L >> ((f8 + d) & 7) & 1).map(d => { const D = D8[(f8 + d) & 7]; return Math.sign(k & 1 ? D[0] + D[1] : D[1] - D[0]); }) : [-1, 1], m0 = k & 1 ? o.da + o.dA / 2 : o.db + o.dB / 2;
     const e = I.terminal || side.length ? 1 : 0; // one step further out: the pavement before the doors, or the concrete behind the tails
@@ -295,12 +297,12 @@ export class Renderer {
     const S = this.stat, n = o.len, at = (a, c) => rwPoint(o, a, c - 1.5), X = this.rws.filter(r => r.axis !== o.axis), clear = (x, y) => !X.some(r => Math.abs(rwLat(r, x, y)) < 1.62 && rwAlong(r, x, y) > .05 && rwAlong(r, x, y) < r.len - .05);
     if (o.ils) for (const e of [0, 1]) { if (![.6, 1.5, 2.4].every(c => open(e ? n + .9 : -.9, c, .15))) continue; const [x, y] = at(e ? n + .4 : -1.4, 0); this.put(S, 'ils_loc_' + o.axis, x, y, 0); }
     if (!o.lights) return; const W = [255, 236, 190], R = [255, 60, 40];
-    for (let k = 1; k < n; k++) for (const c of [0.6, 2.4]) { const [x, y] = at(k, c); if (clear(x, y)) this.glow(L, x, y, .03, 8, W, 1); }
+    for (let k = 1; k < n; k++) for (const c of [0.6, 2.4]) { const [x, y] = at(k, c); if (clear(x, y)) this.lamp(L, x, y, .03, 8, W, 1); }
     { const T = this.thr || (this.thr = new Map()), l = []; for (let c = .74; c < 2.3; c += .25) for (const e of [0, 1]) { const [x, y] = at(e ? n - .08 : .08, c); if (clear(x, y)) l.push([x, y, e]); } T.set(o.id, l); } // green or red: see dynamic()
-    for (const e of [0, 1]) for (let k = 0; k < 4; k++) { const a = e ? n + .9 + k * .8 : -.9 - k * .8, bar = k === 2 ? [.9, 1.2, 1.5, 1.8, 2.1] : [1.35, 1.5, 1.65]; if (!bar.every(c => open(a, c, .3))) break; for (const c of bar) { const [x, y] = at(a, c); this.glow(L, x, y, .05, 5, W, .9); } } // the approach row stops where something is in the way
+    for (const e of [0, 1]) for (let k = 0; k < 4; k++) { const a = e ? n + .9 + k * .8 : -.9 - k * .8, bar = k === 2 ? [.9, 1.2, 1.5, 1.8, 2.1] : [1.35, 1.5, 1.65]; if (!bar.every(c => open(a, c, .3))) break; for (const c of bar) { const [x, y] = at(a, c); this.lamp(L, x, y, .05, 5, W, .9); } } // the approach row stops where something is in the way
     for (const e of [0, 1]) {   // PAPI on the pilot's left: two white outboard, two red next to the runway
       const far = (e === 1) === (o.axis !== 1), k = [0, 1, -1, 2, -2, 3].find(k => [.25, .75].every(d => open(e ? n - 6.5 - k : 6.5 + k, far ? 3 + d : -d, .2))); if (k === undefined || n < 13 + k) continue; const [x, y] = at(e ? n - 7 - k : 6 + k, far ? 2.36 : -.36), nm = 'papi_' + o.axis + (far ? 'm' : ''); this.put(S, nm, x, y, 0); this.put(this.gshadow, nm + '~s', x, y, 0);
-      for (let i = 0; i < 4; i++) { const d = .144 + i * .239, [a, b] = at(e ? n - 6.5 - k : 6.5 + k, far ? 2.36 + d : .64 - d); this.glow(L, a, b, .06, 5, i < 2 ? R : W, 1); }
+      for (let i = 0; i < 4; i++) { const d = .144 + i * .239, [a, b] = at(e ? n - 6.5 - k : 6.5 + k, far ? 2.36 + d : .64 - d); this.lamp(L, a, b, .06, 5, i < 2 ? R : W, 1); }
     }
   }
 
@@ -506,7 +508,7 @@ export class Renderer {
     for (const v of st.vehicles) { if (!this.seen(v.x, v.y, 0) || this.rigged.has(v.id)) continue; const h = ((Math.round(v.hdg / TAU * 16) % 16) + 16) % 16, n = 'v_' + (LOOK[v.kind] || v.kind) + '@' + h; this.put(D, n, v.x, v.y, 0, CAR[v.kind === 'amb' ? 1 : (v.c || 0) & 7], null); if (v.inc || v.kind === 'amb') { const f = (t * 3.2 + v.id * .37) % 1, k = v.kind === 'recov' || v.kind === 'pushback' ? 0 : 1, q = f < .5 ? 1 : -1; this.glow(GL, v.x - Math.sin(v.hdg) * .07 * q, v.y + Math.cos(v.hdg) * .07 * q, .24, k ? 9 : 7, k ? (q > 0 ? [255, 40, 30] : [70, 120, 255]) : [255, 170, 40], f % .5 < .3 ? 1 : .1, 0, 0, .3); } this.put(Sh, n + '~s', v.x, v.y, 0); if (nt > .3) { const x = v.x + Math.cos(v.hdg) * .42, y = v.y + Math.sin(v.hdg) * .42; this.glow(this.poolD, x, y, .03, 20, [255, 236, 190], .7 * nt, 2, 10); } if (v.busy && !v.inc && v.kind !== 'amb' && v.kind !== 'car' && v.kind !== 'taxi' && v.kind !== 'van' && (t * 2 + v.id * .3) % 1 < .25) this.glow(GL, v.x, v.y, .22, 6, [255, 170, 40], .9, 0, 0, .3); }
     for (const id in st.objects) {
       const o = st.objects[id];
-      if (o.type === 'runway') { const T = o.lights && this.thr && this.thr.get(o.id); if (T) for (const [x, y, e] of T) if (this.seen(x, y, 0)) this.glow(GL, x, y, .03, 6, e === (o.active || 0) ? [60, 255, 130] : [255, 60, 40], 1); /* green at the end they come in over, red at the far one */ const Z = this.socks || (this.socks = {}), z = Z[o.id]; let p = z && z.v === this.laid ? z.p : 0; if (p === 0) { p = this.sockAt(st, o); Z[o.id] = { v: this.laid, p }; } if (!p) continue; const wd = st.weather.windDir, to = ((wd + 180 - 90) % 360 + 360) % 360, wob = Math.sin(t * 2.2) * 4 + Math.sin(t * 3.7) * 3; this.put(D, 'windsock@' + ((Math.round((to + wob) / 22.5) % 16) + 16) % 16, p[0], p[1], 0); continue; }
+      if (o.type === 'runway') { const T = o.lights && this.thr && this.thr.get(o.id); if (T) for (const [x, y, e] of T) if (this.seen(x, y, 0)) this.lamp(GL, x, y, .03, 6, e === (o.active || 0) ? [60, 255, 130] : [255, 60, 40], 1); /* green at the end they come in over, red at the far one */ const Z = this.socks || (this.socks = {}), z = Z[o.id]; let p = z && z.v === this.laid ? z.p : 0; if (p === 0) { p = this.sockAt(st, o); Z[o.id] = { v: this.laid, p }; } if (!p) continue; const wd = st.weather.windDir, to = ((wd + 180 - 90) % 360 + 360) % 360, wob = Math.sin(t * 2.2) * 4 + Math.sin(t * 3.7) * 3; this.put(D, 'windsock@' + ((Math.round((to + wob) / 22.5) % 16) + 16) % 16, p[0], p[1], 0); continue; }
       const it = ITEMS[o.type]; if (!it) continue;
       if (o.gate && (o.size === 'M' || o.size === 'L') && o.kind === 'pax') { const F = o.cg ? frameOf(o) : null, f = Math.max(!F && (o.rot === 4 || o.rot === 6) ? 1 : 0, Math.round(clamp(o.bridge || 0, 0, 1) * 3)), n = `bridge_${F ? 'c' : ''}${o.size.toLowerCase()}_r${o.rot}_${f}`, [bx, by] = F ? [F.cx + F.ux * F.n / 2, F.cy + F.uy * F.n / 2] : isDiag(o) ? centreOf(o) : [o.x, o.y]; this.put(D, n, bx, by, 0); this.put(Sh, n + '~s', bx, by, 0); }
       if (o.type === 'radar') this.put(D, 'radar_top@' + Math.floor(t * 3.4 + o.id * 5) % 16, o.x + .5, o.y + .644, .925);

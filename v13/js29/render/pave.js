@@ -53,9 +53,9 @@ export class Paver {
     this.atlas = atlas; this.page = 4; this.H = 2560; this.data = new Uint8Array(W * this.H * 4); this.slots = new Map(); this.free = []; this.nt = 0; this.sx = 0; this.sy = 0; this.dirty = [];
     this.tex = asphalt(); this.stale = true; this.atlas.plain = n => { const s = this.atlas.sprites[n]; if (!s || s.page !== this.page) return undefined; const c = document.createElement('canvas'); c.width = s.w; c.height = s.h; const g = c.getContext('2d'), im = g.createImageData(s.w, s.h); for (let j = 0; j < s.h; j++) for (let i = 0; i < s.w; i++) { const o = ((s.y + j) * W + s.x + i) * 4, q = (j * s.w + i) * 4; for (let k = 0; k < 3; k++) im.data[q + k] = this.data[o + k]; im.data[q + 3] = this.data[o + 3] ? 255 : 0; } g.putImageData(im, 0, 0); return c; }; this.ramps(); this.wedges();
   }
-  // the private ramp for one jet: the big one's picture, two thirds the size
+  // the private ramp for one jet: the big one's picture, two thirds the size, or three quarters where it stands at an angle
   ramps() {
-    for (let r = 0; r < 4; r++) { const src = this.atlas.toCanvas('g_ramp_m_r' + r); if (!src) return; const w = 192, h = 96, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data, b = new Uint8Array(w * h * 4); for (let i = 0; i < b.length; i += 4) if (d[i + 3] > 110) { b[i] = d[i]; b[i + 1] = d[i + 1]; b[i + 2] = d[i + 2]; b[i + 3] = 1; } const at = [r * 194, this.H - 496]; this.blit(b, w, h, at); this.atlas.sprites['g_ramp2_r' + r] = { page: this.page, x: at[0], y: at[1], w, h, ox: 96, oy: 0, d0: 0, d1: 0 }; }
+    for (let r = 0; r < 8; r++) { const src = this.atlas.toCanvas('g_ramp_m_r' + r), S = this.atlas.sprites['g_ramp_m_r' + r], dg = r > 3; if (!src) return; const w = dg ? 144 : 192, h = dg ? 72 : 96, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data, b = new Uint8Array(w * h * 4); for (let i = 0; i < b.length; i += 4) if (d[i + 3] > 110) { b[i] = d[i]; b[i + 1] = d[i + 1]; b[i + 2] = d[i + 2]; b[i + 3] = 1; } const at = dg ? [(r - 4) * 146, this.H - 398] : [r * 194, this.H - 496]; this.blit(b, w, h, at); this.atlas.sprites[(dg ? 'g_ramp3_r' : 'g_ramp2_r') + r] = { page: this.page, x: at[0], y: at[1], w, h, ox: dg ? S.ox * .75 : 96, oy: dg ? S.oy * .75 : 0, d0: 0, d1: 0 }; }
   }
   // Paving cut into eight wedges, two for each side of a tile: a road or taxiway tile gets concrete only on the sides where there is some next door.
   wedges() {
@@ -137,9 +137,9 @@ export class Paver {
   // a stand two tiles wide with taxiway behind one half: the way in swings over to its middle
   half(o, arms, { strip, bend }, one, L0) {
     const a = arms.get(o.tail); if (!a) return; const F = frameOf(o), f = face8(o.rot), [x, y] = tailPoint(o), ex = o.tail % N + .5, ey = ((o.tail / N) | 0) + .5, bx = x + F.ux * .6, by = y + F.uy * .6, back = (f + 4) & 7, lat = dir8(x - ex, y - ey), off = (lat + 4) & 7;
-    const swing = s => { const px = ex - F.ux * s, py = ey - F.uy * s; let qx = px, qy = py; for (let i = 1; i <= 8; i++) { const k = i / 8, m = k * k * (3 - 2 * k), rx = px + F.ux * (s + .5) * k + (x - ex) * m, ry = py + F.uy * (s + .5) * k + (y - ey) * m; strip(qx, qy, rx, ry); qx = rx; qy = ry; } };
-    if (a.length === 1 && a[0] === back) { one.add(o.tail); swing(.5); return; }
-    if (a.includes(off)) { if (!a.includes(lat)) { a.push(lat); L0.set(o.tail, [...(L0.get(o.tail) || []), lat]); } /* paved, but no line: nobody goes on that way */ bend(x, y, off, f); strip(ex, ey, ex + D8[off][0] / 2, ey + D8[off][1] / 2); if (a.includes(back)) swing(.5); } else swing(a.includes(back) ? .5 : 0);
+    const swing = s => { const px = ex - F.ux * s, py = ey - F.uy * s; let qx = px, qy = py; for (let i = 1; i <= 8; i++) { const k = i / 8, m = k * k * (3 - 2 * k), rx = px + F.ux * (s + F.step) * k + (x - ex) * m, ry = py + F.uy * (s + F.step) * k + (y - ey) * m; strip(qx, qy, rx, ry); qx = rx; qy = ry; } };
+    if (a.length === 1 && a[0] === back) { one.add(o.tail); swing(F.step); return; }
+    if (a.includes(off)) { if (a.includes(lat)) { if (F.step > .5) bend(x, y, lat, f); } else { a.push(lat); L0.set(o.tail, [...(L0.get(o.tail) || []), lat]); } /* paved, but no line: nobody goes on that way */ bend(x, y, off, f); if (F.step > .5) strip(x + F.ux * .45, y + F.uy * .45, x + F.ux * F.step, y + F.uy * F.step); strip(ex, ey, ex + D8[off][0] / 2, ey + D8[off][1] / 2); if (a.includes(back)) swing(F.step); } else swing(a.includes(back) ? F.step : 0);
   }
 
   // one sprite for every tile that shows any of it

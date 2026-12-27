@@ -43,7 +43,7 @@ export function tilesOf(o) {
 // (0.707 of a tile). A line runs through the middle of tiles, so an edge can cut a tile in half: each tile counts as four quarters,
 // bit (da > 0) + 2 * (db > 0). An object owns the tiles whose middle lies in [da, da + dA) x [db, db + dB).
 export const UNIT = Math.SQRT1_2;
-export const SIZED = { stand_s: [2, 2], stand_m: [4, 4], stand_l: [8, 8], cargo_m: [4, 4], ramp_m: [4, 4], ramp_l: [4, 4], cargo_l: [8, 8], term_s: [4, 4], term_m: [7, 4], term_l: [10, 7], concourse: [4, 3], concourse_s: [4, 3] };   // depth along the way it faces, width
+export const SIZED = { stand_s: [2, 2], stand_m: [4, 4], stand_l: [8, 8], cargo_m: [4, 4], ramp_m: [3, 3], ramp_l: [4, 4], cargo_l: [8, 8], term_s: [4, 4], term_m: [7, 4], term_l: [10, 7], concourse: [4, 3], concourse_s: [4, 3] };   // depth along the way it faces, width
 export const isDiag = o => o.rot > 3;
 export const face8 = rot => rot > 3 ? (rot - 4) * 2 + 1 : rot * 2;
 export const ROT_STEPS = { 4: [0, 4, 1, 5, 2, 6, 3, 7], 2: [0, 4, 1, 5] };
@@ -61,13 +61,16 @@ export const centreOf = o => isDiag(o) ? [(o.da + o.dA / 2 - o.db - o.dB / 2) / 
 // middle, unit vector it faces, depth and width in tiles
 export function frameOf(o) { const [cx, cy] = centreOf(o), f = D8[face8(o.rot || 0)], l = Math.hypot(f[0], f[1]), dg = isDiag(o), odd = (o.rot || 0) & 1; return { cx, cy, ux: f[0] / l, uy: f[1] / l, n: dg ? (odd ? o.dB : o.dA) * UNIT : odd ? o.h : o.w, w: dg ? (odd ? o.dA : o.dB) * UNIT : odd ? o.w : o.h, step: dg ? UNIT : .5 }; }
 // Two tiles wide: the middle runs between tiles. Where its line meets the taxiway behind the tail, and the tiles along the tail.
-export const isEven = o => !isDiag(o) && !!o.size && ((o.rot || 0) & 1 ? o.w : o.h) % 2 === 0;
-export const tailPoint = o => { const F = frameOf(o), k = F.n / 2 + .5; return [F.cx - F.ux * k, F.cy - F.uy * k]; };
-export const tailTiles = (o, N) => { const F = frameOf(o), [x, y] = tailPoint(o), out = []; for (const s of [-.5, .5]) { const a = Math.floor(x - F.uy * s + 1e-6), b = Math.floor(y + F.ux * s + 1e-6); if (a >= 0 && b >= 0 && a < N && b < N) out.push(b * N + a); } return out; };
+// The same goes for one at 45 degrees that is an odd number of units wide: there is only ever one tile behind it, half a unit to the side.
+export const isEven = o => !!o.size && (isDiag(o) ? ((o.rot & 1 ? o.dA : o.dB) & 1) === 1 : ((o.rot || 0) & 1 ? o.w : o.h) % 2 === 0);
+// how many tiles across a private ramp counts for
+export const rampW = o => isDiag(o) ? o.dA > 3 ? 3 : 2 : o.w;
+export const tailPoint = o => { const F = frameOf(o), k = F.n / 2 + F.step; return [F.cx - F.ux * k, F.cy - F.uy * k]; };
+export const tailTiles = (o, N) => { const F = frameOf(o), [x, y] = tailPoint(o), out = [], dg = isDiag(o); for (const s of dg ? [-UNIT / 2, UNIT / 2] : [-.5, .5]) { if (dg && Math.abs((x - F.uy * s) % 1 - .5) > .1) continue; const a = Math.floor(x - F.uy * s + 1e-6), b = Math.floor(y + F.ux * s + 1e-6); if (a >= 0 && b >= 0 && a < N && b < N) out.push(b * N + a); } return out; };
 // Taxiway behind only one half of it: that tile is the way in, and the line swings over to the middle on the way. s.tail holds it.
-export function setTail(s, ok, N) { delete s.tail; if (!isEven(s)) return; const l = tailTiles(s, N).filter(ok); if (l.length === 1) s.tail = l[0]; }
+export function setTail(s, ok, N) { delete s.tail; if (!isEven(s)) return; const l = isDiag(s) ? tailTiles(s, N) : tailTiles(s, N).filter(ok); if (l.length === 1) s.tail = l[0]; }
 export function tailIn(s, dir, N) { // where to go instead of the middle of that tile, for somebody who comes onto it heading dir
-  const [x, y] = tailPoint(s); if (s.tail === undefined) return [[x, y]]; const F = frameOf(s), f = face8(s.rot), e = [s.tail % N + .5, Math.floor(s.tail / N) + .5], b = [x + F.ux * .6, y + F.uy * .6], t = turn8(dir, f); return t === 0 ? [[e[0] - F.ux * .3, e[1] - F.uy * .3], b] : t === 1 ? [e, b] : [[x, y]];
+  const [x, y] = tailPoint(s); if (s.tail === undefined) return [[x, y]]; const F = frameOf(s), f = face8(s.rot), e = [s.tail % N + .5, Math.floor(s.tail / N) + .5], b = [x + F.ux * (F.step + .1), y + F.uy * (F.step + .1)], t = turn8(dir, f); return t === 0 ? [[e[0] - F.ux * .3, e[1] - F.uy * .3], b] : t === 1 ? [e, b] : [[x, y]];
 }
 export const cornersOf = o => isDiag(o) ? [[o.da, o.db], [o.da + o.dA, o.db], [o.da + o.dA, o.db + o.dB], [o.da, o.db + o.dB]].map(([a, b]) => [(a - b) / 2, (a + b) / 2]) : [[o.x, o.y], [o.x + o.w, o.y], [o.x + o.w, o.y + o.h], [o.x, o.y + o.h]];
 // tiles along the outside of its edges. rot: only the side it faces when it is turned that way; -1 all round

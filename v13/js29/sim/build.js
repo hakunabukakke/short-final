@@ -2,7 +2,7 @@
 import { N, BORDER, PARCEL, G, DIR, AIRCRAFT, ITEMS, LOOK, LOOK_ON, LEVELS, RWY_UPGRADES, UPGRADES, rwyFt } from '../config.js';
 import { idx, inMap, clamp, money } from './util.js';
 import { graphOf, standEntry, standLinked, parkPoint } from './graph.js';
-import { setTail, AXIS, D8, UNIT, tilesOf, diagTiles, rwLat, rwOrg, rwPoint, rwAlong, isDiag, face8, sizeD, boxD, quartersD, insideD, centreOf, frameOf, ringD, cornersOf, sharesWall, cornerGap, stubGap, linkPoints, gapStyles, gapTiles } from './geom.js';
+import { rampW, setTail, AXIS, D8, UNIT, tilesOf, diagTiles, rwLat, rwOrg, rwPoint, rwAlong, isDiag, face8, sizeD, boxD, quartersD, insideD, centreOf, frameOf, ringD, cornersOf, sharesWall, cornerGap, stubGap, linkPoints, gapStyles, gapTiles } from './geom.js';
 import { nameTaxiways } from './signs.js';
 import { flow$, build$ } from './economy.js';
 import { laneOf, laneOk } from './deice.js';
@@ -58,6 +58,13 @@ export function turnRound(g, s) {
 function roadsIn(ground, RL) { // every road tile that is joined to the highway
   const seen = new Uint8Array(N * N), q = []; for (let i = 0; i < N * N; i++) if (ground[i] === G.HIGHWAY) { seen[i] = 1; q.push(i); }
   for (let i = 0; i < q.length; i++) { const x = q[i] % N, y = (q[i] / N) | 0; for (let d = 0; d < 8; d++) { const nx = x + D8[d][0], ny = y + D8[d][1]; if (!inMap(nx, ny)) continue; const t = idx(nx, ny); if (seen[t] || ground[t] !== G.ROAD || (ground[q[i]] === G.ROAD ? !(RL[q[i]] >> d & 1) : d & 1)) continue; seen[t] = 1; q.push(t); } } return seen;
+}
+// Private ramps at an angle used to take twice the ground of straight ones. Once nobody is on it or on the way, an old one gives back what is too much, at the nose and on one side.
+export function trimRamps(g) {
+  const st = g.state; let n = 0; for (const id in st.objects) { const o = st.objects[id]; if (o.type !== 'ramp_m' || !isDiag(o) || o.dA !== 4 || o.dB !== 4 || o.aircraft) continue;
+    const k = o.rot & 3, was = tilesOf(o); Object.assign(o, boxD(o.type, o.rot, o.da + (k === 2 ? 1 : 0), o.db + (k === 3 ? 1 : 0))); const own = new Set(tilesOf(o).map(([x, y]) => idx(x, y)));
+    for (const [x, y] of was) { const t = idx(x, y); if (!own.has(t) && st.occ[t] === o.id) { st.occ[t] = 0; st.ground[t] = G.GRASS; } } n++; }
+  if (n) { st.mapRev++; refresh(g); } return n;
 }
 export function refresh(g) {
   const st = g.state, { ground, occ, objects } = st, K = {}, add = (k, o) => (K[k] || (K[k] = [])).push(o); g._rws = []; g._stands = [];
@@ -245,7 +252,7 @@ const laySpur = (st, s) => { for (const t of s.put) { if (st.ground[t] !== G.TAX
 function planTurned(g, item, I, x, y, rot, free) {
   const [A, B] = sizeD(item, rot), ac = x + y + 1, bc = y - x, k = rot & 3; let best = null, bs = 1e9;
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-    const o = boxD(item, rot, Math.round(ac - A / 2) + i, Math.round(bc - B / 2) + j); if (I.size) { const ea = k === 0 ? o.da - 1 : k === 2 ? o.da + A + 1 : o.da + A / 2, eb = k === 1 ? o.db - 1 : k === 3 ? o.db + B + 1 : o.db + B / 2; if ((ea - 1 - eb) & 1) continue; }
+    const o = boxD(item, rot, Math.round(ac - A / 2) + i, Math.round(bc - B / 2) + j); if (I.size && !((k & 1 ? A : B) & 1)) { const ea = k === 0 ? o.da - 1 : k === 2 ? o.da + A + 1 : o.da + A / 2, eb = k === 1 ? o.db - 1 : k === 3 ? o.db + B + 1 : o.db + B / 2; if ((ea - 1 - eb) & 1) continue; }
     const r = turnedAt(g, item, I, o, free), d = Math.hypot(o.da + A / 2 - ac, o.db + B / 2 - bc), s = d - (r.ok ? 3 : 0) - (r.preview.connects ? 1.2 - (r.preview.spur ? .1 * r.preview.spur.n : 0) : 0) - (r.preview.gate ? 1.2 : 0) - (r.preview.flush ? .8 : 0) - (r.preview.link ? .9 : 0) - (r.preview.line ? .5 : 0); if (s < bs - 1e-9) { bs = s; best = r; }
   } return best;
 }
@@ -274,7 +281,7 @@ function planAt(g, item, I, x, y, rot, free) {
   if (!free) { const C = graphOf(g).corner; if (C.size) for (const t of tiles) if (t.ok && C.has(idx(t.x, t.y))) { t.ok = false; t.why = 'Too close to a diagonal taxiway'; } }
   let reason = sum(tiles); const o = { type: item, x: x0, y: y0, w, h, rot, size: I.size, kind: I.kind }, preview = {};
   if (I.size) { setTail(o, t => st.ground[t] === G.TAXI, N); const e = standEntry(o); preview.gate = isGate(st, o, I.kind); preview.nogate = preview.gate ? null : noGate(st, o, I.kind); preview.connects = e >= 0 && st.ground[e] === G.TAXI && !!graphOf(g).hasRw[graphOf(g).comp[e]]; preview.entry = e >= 0 ? { x: e % N, y: Math.floor(e / N) } : null; }
-  else if (I.terminal) preview.connects = touching(o, rot).some(t => isRoad(st.ground[t])); else if (I.spaces || item === 'hotel' || item === 'fbo' || item === 'lounge') preview.connects = touching(o, -1).some(t => isRoad(st.ground[t])); if (item === 'lounge') preview.ramps = g._stands.filter(s => s.kind === 'ga' && s.w < 3 && Math.hypot(centreOf(s)[0] - o.x - o.w / 2, centreOf(s)[1] - o.y - o.h / 2) <= 7).length;
+  else if (I.terminal) preview.connects = touching(o, rot).some(t => isRoad(st.ground[t])); else if (I.spaces || item === 'hotel' || item === 'fbo' || item === 'lounge') preview.connects = touching(o, -1).some(t => isRoad(st.ground[t])); if (item === 'lounge') preview.ramps = g._stands.filter(s => s.kind === 'ga' && rampW(s) < 3 && Math.hypot(centreOf(s)[0] - o.x - o.w / 2, centreOf(s)[1] - o.y - o.h / 2) <= 7).length;
   if (I.terminal || I.concourse) for (const p of wings(g, o)) { const L = linkOf(st, o, p); if (L) { preview.link = L; break; } }
   if (I.lane) { const [p, , q] = laneOf(o), d = rot & 1 ? [0, 1] : [1, 0], T = (a, b) => inMap(a, b) && st.ground[idx(a, b)] === G.TAXI; preview.connects = T(p[0] - d[0], p[1] - d[1]) && T(q[0] + d[0], q[1] + d[1]); }
   if (I.concourse) { preview.connects = !!preview.link || touching(o, -1).some(t => { const q = st.objects[st.occ[t]], J = q && ITEMS[q.type]; return J && (J.terminal || J.concourse); }); if (!reason && !preview.connects) reason = 'A concourse must touch a terminal or another concourse'; }
