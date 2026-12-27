@@ -1,7 +1,7 @@
 // The building kit: solids made of flat pieces, each with a colour, a material number and its own patch of baked shading.
 import * as THREE from './three.module.min.js';
 import { hash } from './util.js';
-export const P = { PLAIN: 0, STEEL: 1, BOARD: 2, SHINGLE: 3, WINDOW: 4, BRICK: 5, LAMP: 6, LEAF: 7, NOSNOW: 8, HOOP: 9, PLANK: 10, CONCRETE: 11, PAINT: 12, RUBBER: 13, CHROME: 14, WOOD: 15, GRAVEL: 16, FLAT: 17, RING: 18 };
+export const P = { PLAIN: 0, STEEL: 1, BOARD: 2, SHINGLE: 3, WINDOW: 4, BRICK: 5, LAMP: 6, LEAF: 7, NOSNOW: 8, HOOP: 9, PLANK: 10, CONCRETE: 11, PAINT: 12, RUBBER: 13, CHROME: 14, WOOD: 15, GRAVEL: 16, FLAT: 17, RING: 18, CLOTH: 24, SKIN: 25 };
 const cache = {}, col = h => cache[h] || (cache[h] = new THREE.Color(h).toArray());
 const V = new THREE.Vector3(), M4 = new THREE.Matrix4();
 // Baked shading: for every model a list of patches in one picture. Made by tools/bake; without it everything is simply fully lit.

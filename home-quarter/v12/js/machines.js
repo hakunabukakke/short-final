@@ -3,7 +3,7 @@ import { P, Solid } from './solid.js';
 import { G, TYRE, IRON, DARK, CHR, ALU, LAMP, AMBER, TAIL, GLASS, skin, loft, bb, tube, bar, fender, pane, flat, lamp, roadWheel, pair, fieldWheel, arch, plate } from './kit.js';
 import { carSolid, forkliftSolid, forksSolid, loaderSolid, quadSolid } from './small.js';
 import { AG, TRACTOR, TOWED, SELF } from './ag.js';
-export const ROAD = .108;                                                                        // metres to tiles, for trucks and trailers
+export const ROAD = .15;                                                                         // metres to tiles, for trucks and trailers
 const both = f => { f(1); f(-1); }, X = (m, q) => [q[0] * m, q[1], q[2]];
 const wallPane = (s, m, a, b, c, d, o) => m > 0 ? pane(s, a, b, c, d, o) : pane(s, X(-1, b), X(-1, a), X(-1, d), X(-1, c), o);   // the same pane on the right (as given) or left side
 const wallFlat = (s, m, a, b, c, d, k, pat, h) => m > 0 ? flat(s, a, b, c, d, k, pat, h) : flat(s, X(-1, b), X(-1, a), X(-1, d), X(-1, c), k, pat, h);
@@ -177,16 +177,20 @@ export const TRAILERS = {
 const shiftBox = (z, f) => s => { s.push(0, 0, -z); f(s); s.pop(); };
 const highSides = (z0, z1, w, h) => s => { const c = (z0 + z1) / 2, L = z0 - z1, k = '#33463a'; for (const m of [-1, 1]) { bb(s, m * w, h, c, .05, .85, L, k, G.GLOSS); for (let i = 0; i <= 5; i++) bb(s, m * (w + .04), h, z1 + .1 + (L - .2) * i / 5, .05, .87, .07, '#24332a', G.GLOSS, { b: .012 }); } for (const z of [z0, z1]) bb(s, 0, h, z, w * 2, .85, .05, k, G.GLOSS); };
 const tarp = L => s => { for (const [z0, z1, w, y, k] of L) { const U = [-1, -.8, -.45, 0, .45, .8, 1], R = z => U.map(u => [u * (w + .05), y + .26 * (1 - u * u), z]); skin(s, [R(z1), R(z0)].map(r => r.slice().reverse()), k, P.RUBBER, { back: '#3b3f41', crease: 1 }); for (let i = 0; i <= 5; i++) { const z = z1 + .3 + (z0 - z1 - .6) * i / 5; skin(s, [R(z - .03), R(z + .03)].map(r => r.slice().reverse().map(p => [p[0] * 1.004, p[1] + .012, p[2]])), '#c9ccc9', P.PLAIN, { crease: 1 }); } for (const [z, f] of [[z0, 1], [z1, -1]]) { const r = R(z), c = [0, y, z]; for (let i = 0; i + 1 < r.length; i++) f > 0 ? s.tri(c, r[i + 1], r[i], k, P.RUBBER) : s.tri(c, r[i], r[i + 1], k, P.RUBBER); } bar(s, [w + .06, y - .02, z1], [w + .06, y - .02, z0], .05, '#8f9698', G.POLISH); } };
+// one scale for everything on wheels: .15 here, and drawn 1.18 times that. A tile is 5.6 metres.
+// makes a truck longer between za and zb metres: a bigger sleeper and longer tanks, with the wheels left round
+const longer = (s, za, zb, D, f) => { const i0 = s.p.length; f(s); for (let i = i0 + 2; i < s.p.length; i += 3) s.p[i] += D * ROAD * Math.max(0, Math.min(1, (s.p[i] / ROAD - za) / (zb - za))); };
+const LONG = (s, ...k) => longer(s, .95, 1.85, 1.4, q => SEMI.long(q, ...k)), AERO = (s, ...k) => longer(s, .95, 1.85, 1.1, q => SEMI.aero(q, ...k)), PK = ROAD * .9;
 const R = ROAD, SPEC = {
   truckS: { k: R, body: s => TRUCK.small(s), parts: [{ k: 'box', at: [0, 1.12, -3.75], make: shiftBox(-3.75, s => woodBox(s, .95, -3.75, 1.2, 1.25)) }], heaps: [[0, .1, 2.35, 2.28, 4.58, 1.3]], sides: shiftBox(-3.75, highSides(.9, -3.7, 1.16, 1.32)), tip: 1 },
   truckT: { k: R, body: s => TRUCK.tandem(s), parts: [{ k: 'box', at: [0, 1.15, -4.45], make: shiftBox(-4.45, s => steelBox(s, 1.3, -4.45, 1.24, 1.5, '#a8321f', '#e0dccf')) }], heaps: [[0, .12, 2.87, 2.36, 5.6, 1.6]], sides: shiftBox(-4.45, highSides(1.25, -4.4, 1.2, 1.62)), tip: 1 },
   van: { k: R, body: s => TRUCK.produce(s) },
-  semiD: { k: R, body: s => SEMI.day(s, '#1f4a7a', '#d8d4c6') }, semiH: { k: R, body: s => SEMI.aero(s, '#aeb4b8', '#1f4f86') }, semiL: { k: R, body: s => SEMI.long(s, '#5a1420', '#1c1d20') },
+  semiD: { k: R, body: s => SEMI.day(s, '#1f4a7a', '#d8d4c6') }, semiH: { k: R, body: s => AERO(s, '#aeb4b8', '#1f4f86') }, semiL: { k: R, body: s => LONG(s, '#5a1420', '#1c1d20') },
   hopper: { k: R, body: s => TRAILERS.hopper(s), parts: [{ k: 'tarp', at: [0, 0, 0], make: tarp([[.62, -9, 1.27, 3.07, '#1f3f63']]) }], heaps: [[0, 1.85, -4.19, 2.42, 9.3, 1.3]] },
   superb: { k: R, body: s => TRAILERS.superb(s), parts: [{ k: 'tarp', at: [0, 0, 0], make: tarp([[.62, -4.5, 1.27, 3.07, '#23272a'], [-5, -11.4, 1.27, 3.07, '#23272a']]) }], heaps: [[0, 1.85, -1.94, 2.42, 4.9, 1.3], [0, 1.85, -8.2, 2.42, 6.15, 1.3]] },
   silage: { k: R, body: s => TRAILERS.silage(s), heaps: [[0, 1.25, -4.49, 2.42, 10.1, 2.35]] },
-  pickupO: { k: R, body: PICK.old, deck: { y: .87, z: .3, rows: 2, cols: 1, dz: -1.0, s: .56 } }, pickupC: { k: R, body: PICK.crew, deck: { y: .87, z: .26, rows: 2, cols: 1, dz: -1.0, s: .56 } }, pickupD: { k: R, body: PICK.dually, deck: { y: .87, z: .26, rows: 2, cols: 1, dz: -1.0, s: .56 } },
-  flatS: { k: R, body: s => { s.push(0, 0, 1.6); FLATS.flatS(s); s.pop(); }, deck: { y: .73, z: -1.35, rows: 3, cols: 2, dx: .98, dz: -1.2, s: .52 } }, flatG: { k: R, body: FLATS.flatG, deck: { y: 1.0, z: -2.55, rows: 6, cols: 2, dx: 1.12, dz: -1.14, s: .56 } }, flatL: { k: R, body: FLATS.flatL, deck: { y: 1.44, z: -.25, rows: 9, cols: 2, dx: 1.16, dz: -1.16, s: .58 } },
+  pickupO: { k: PK, body: PICK.old, deck: { y: .87, z: .3, rows: 2, cols: 1, dz: -1.0, s: 0.70 } }, pickupC: { k: PK, body: PICK.crew, deck: { y: .87, z: .26, rows: 2, cols: 1, dz: -1.0, s: 0.70 } }, pickupD: { k: PK, body: PICK.dually, deck: { y: .87, z: .26, rows: 2, cols: 1, dz: -1.0, s: 0.70 } },
+  flatS: { k: R, body: s => { s.push(0, 0, 1.6); FLATS.flatS(s); s.pop(); }, deck: { y: .73, z: -1.35, rows: 3, cols: 2, dx: .98, dz: -1.2, s: 0.69 } }, flatG: { k: R, body: FLATS.flatG, deck: { y: 1.0, z: -2.55, rows: 6, cols: 2, dx: 1.12, dz: -1.14, s: 0.70 } }, flatL: { k: R, body: FLATS.flatL, deck: { y: 1.44, z: -.25, rows: 9, cols: 2, dx: 1.16, dz: -1.16, s: 0.77 } },
   milk: { k: R, body: s => TRAILERS.milk(s) }, milkB: { k: R, body: s => TRAILERS.milkB(s) }, reefer: { k: R, body: s => TRAILERS.reefer(s) },
 };
 for (const t in TRACTOR) SPEC[t] = { k: AG, body: TRACTOR[t] };
@@ -195,7 +199,7 @@ export { SPEC }; export const MACHINE_TYPES = Object.keys(SPEC);
 const mk = (k, f) => { const s = new Solid(); s.push(0, 0, 0, 0, k); f(s); s.pop(); return s; };
 // every solid of a machine, by the name its shading is stored under
 // the same trucks in the buyer's colours, so they are not taken for the farm's own
-const BUYER = { van: s => TRUCK.produce(s, '#5b2f5e', '#efe6cf'), semiH: s => SEMI.aero(s, '#5b2f5e', '#d9a441'), reefer: s => TRAILERS.reefer(s, '#efe6cf', '#5b2f5e') };
+const BUYER = { van: s => TRUCK.produce(s, '#5b2f5e', '#efe6cf'), semiH: s => AERO(s, '#5b2f5e', '#d9a441'), reefer: s => TRAILERS.reefer(s, '#efe6cf', '#5b2f5e') };
 export function solidsOf(t, buyer) { const q = buyer && BUYER[t] ? { ...SPEC[t], body: BUYER[t] } : SPEC[t], o = [['m_' + t, mk(q.k, q.body)]], w = q.wing; for (const p of q.parts || []) o.push(['p_' + t + p.k, mk(q.k, p.make)]); if (q.sides) o.push(['s_' + t, mk(q.k, q.sides)]); if (w) { o.push(['w_' + t, mk(q.k, s => w.seg(s, w.len, w.n - 1))]); if (w.n > 1 && w.mid) o.push(['v_' + t, mk(q.k, s => w.seg(s, w.len, 0))]); } return o; }
 export function machine(t, buyer) {
   const q = SPEC[t], k = q.k, w = q.wing, G2 = {}; for (const [n, s] of solidsOf(t, buyer)) G2[n[0] === 'p' ? n : n[0]] = s.shade(n).geo();
