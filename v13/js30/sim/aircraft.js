@@ -258,7 +258,7 @@ const rampFor = (g, T) => g._stands.some(s => s.kind === 'ga' && s.linked && !s.
 export function standFits(g, s, ac) {
   const T = AIRCRAFT[ac.type], freight = ac.freight && T.stand !== 'S';
   if (s.kind === 'base' || s.shut || SIZE_N[s.size] < SIZE_N[T.stand] || ac.based && s.kind !== 'ga') return false; if (s.kind === 'ga') return !freight && T.span <= rampW(s) * 19 && (ac.kind === 'visitor' ? !kept(g, s) : ac.kind === 'own' && (bizJet(ac.type) || privType(ac.type) && coRamp(g, s))); if (T.mil && (T.stand !== 'S' || s.size !== 'S')) return false; // the military keeps to the ramps and the small stands
-  if (ac.kind === 'visitor' && T.stand !== 'S' && s.gate) return false; // private jets want a ramp, not a jet bridge
+  if (ac.kind === 'visitor' && s.gate && !(ac.emerg && T.stand === 'S')) return false; // private aircraft, big or small, never take a gate from the airlines
   if (s.gate && ac.kind === 'own' && bizJet(ac.type) && rampFor(g, T)) return false; // the player's own: a gate only on a field without a ramp
   return (s.kind === 'cargo') === freight;
 }
