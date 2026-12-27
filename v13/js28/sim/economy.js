@@ -33,6 +33,7 @@ export function staffPerDay(g) { const st = g.state; let c = 0; for (const k in 
 
 export function hourTick(g) {
   const st = g.state, x = g.x; spend(g, 'upkeep', upkeepPerDay(g) / 24); spend(g, 'staff', staffPerDay(g) / 24); if (st.loan > 0) spend(g, 'interest', st.loan * INTEREST / 24);
+  if (!x.fuelTip && st.fuel.markup > .3) { x.fuelTip = 1; g.log('warn', 'Airlines have noticed your fuel price. At ' + Math.round(st.fuel.markup * 100) + '% over the market they buy less of it here, and they are less happy.'); }
   x.paxFlow *= .5; g._paxDay += (st.stats.today.pax / Math.max(.25, (st.time % 1440) / 1440) - g._paxDay) * .05; x.paxDay = g._paxDay;
   const nh = (g._byKind.hangar || []).length, hr = Math.floor(st.time / 60) % 24; if (nh && (hr >= 22 || hr < 5)) earn(g, 'maintenance', nh * 420);
   // Fuel market: a drifting price with the odd shock.

@@ -23,7 +23,7 @@ const STEP = .1, CTRL = .25;
 export class Game {
   constructor(opts = {}) {
     this.events = []; this._q = new Map(); this._ac = new Map(); this._veh = new Map(); this._paths = new Map(); this._vp = new Map(); this._depLoad = new Map(); this._arrLoad = new Map(); this._movers = 0; this._arrWait = null;
-    if (opts.__save) { const j = opts.__save; this.state = j.state; this.x = j.x; this.state.region = useRegion(j.state.region); this.x.reserve = null; this.debug = j.debug || { ghosts: 0, recovered: 0 }; { const st = this.state; st.season = st.season || seasonOf(st.time); if (st.autoPlough === undefined) st.autoPlough = true; st.unlocks = st.unlocks || {}; } this._paxDay = this.x.paxDay || 0; this._crowd = this.x.crowd || 0; B.refresh(this); rebuildQueues(this); for (const v of this.state.vehicles) this._veh.set(v.id, v); this.flags(); return; }
+    if (opts.__save) { const j = opts.__save; this.state = j.state; this.x = j.x; this.state.region = useRegion(j.state.region); this.x.reserve = null; this.debug = j.debug || { ghosts: 0, recovered: 0 }; { const st = this.state; st.season = st.season || seasonOf(st.time); if (st.autoPlough === undefined) st.autoPlough = true; st.unlocks = st.unlocks || {}; } this._paxDay = this.x.paxDay || 0; this._crowd = this.x.crowd || 0; B.refresh(this); B.trimRamps(this); rebuildQueues(this); for (const v of this.state.vehicles) this._veh.set(v.id, v); this.flags(); return; }
     const seed = (Number.isFinite(+opts.seed) ? +opts.seed : Math.floor(Math.random() * 1e9)) >>> 0, t0 = 7 * 60;
     this.debug = { ghosts: 0, recovered: 0 }; this._paxDay = 0; this._crowd = 0;
     this.x = { rng: (seed ^ 0x5bd1e995) | 0, sim: 0, play: 0, ctl: 0, min: t0, nid: 0, aid: 0, vid: 0, cid: 0, pid: 0, ord: 0, undo: [], reserve: null, nextOffer: t0 + 14, nextGA: t0 + 75, spec: {}, goals: {}, newsAt: {}, newsI: {}, bump: 0, lateAvg: .12, paxFlow: 0, paxDay: 0, crowd: 0, fuelMean: 900, fuelDay: 0, red: 0, signed: 0, block: 0, runwayBusy: 0, now: 1, plough: null, fire: null, letters: {}, flow: {}, inMin: {} };
@@ -75,7 +75,7 @@ export class Game {
     if (m % 10 === 0) { X.basedTick(this); if (m % 1440 === 1320) X.basedNight(this); const k = weatherTick(this, 10); if (k === 'snow' || k === 'fog' || k === 'storm') news(this, k); if (x.wx.cur.kind === 'chinook' && !x.chin) news(this, 'chinook'); x.chin = x.wx.cur.kind === 'chinook'; this._crowd = this._termCap ? x.paxFlow * .65 / this._termCap : x.paxFlow > 5 ? 2 : 0; if (st.autoPlough !== false && !x.reserve && !x.plough && this._byKind.snow) { const rw = this._rws.filter(r => (r.snow || 0) > .26).sort((a, b) => b.snow - a.snow)[0]; if (rw) startPlough(this, rw); } }
     for (const rw of this._rws) if (rw.queue > 3) x.runwayBusy += .15;
     x.block = Math.min(10, x.block) * .97; x.crewWait = Math.min(62, x.crewWait || 0) * .97; x.runwayBusy = Math.min(5.8, x.runwayBusy) * .97; // delays are forgotten in half an hour or so: a warning is about now
-    if (m % 60 === 0) E.hourTick(this); if (m % 30 === 0) F.offerTick(this); if (m % 5 === 0) { E.goalsTick(this); E.unlockTick(this); E.levelCheck(this); } if (m % 3 === 0) E.adviceTick(this); if (m % 1440 === 0) E.dayEnd(this);
+    if (m % 60 === 0) { E.hourTick(this); B.trimRamps(this); } if (m % 30 === 0) F.offerTick(this); if (m % 5 === 0) { E.goalsTick(this); E.unlockTick(this); E.levelCheck(this); } if (m % 3 === 0) E.adviceTick(this); if (m % 1440 === 0) E.dayEnd(this);
   }
 
   // ---- actions. All return {ok, reason?, ...} and never throw on bad input.
