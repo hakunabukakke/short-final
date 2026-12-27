@@ -174,13 +174,13 @@ function goFirst(g, b) {
 }
 // Ready to push, but the tug has not moved yet: whoever is already out on the taxiways goes first, and it falls in behind them. It stands on nothing
 // but its own stand, so going to the back of the line locks nothing up, unless somebody is going to stop on its way to wait for a gate: never behind that one.
-// Not for ever, either: every so often it keeps its turn for a moment.
+// Not for ever, either: after a while it keeps its turn for as long again, and the others fall in behind it.
 function stepBack(g, b) {
   if (b.phase === 'pushback' || b.ghost || b.wt || b.halt !== undefined || b.towed) return false; const q0 = blockedAt(g, b), q = q0 && g._q.get(q0.t); if (!q) return false; const L = [];
   for (const e of q) { if (e.id === b.id) break; const x = acById(g, e.id); if (x && x.phase === 'pushback' && x.stage === 0 && !x.ghost && x.nx && x.stand !== b.stand && (g.x.sim - (x.psT ?? g.x.sim)) % (PATIENT + TURN) < PATIENT && !overWaiter(g, x)) L.push(x); } if (!L.length) return false;
   for (const x of L.sort((a, c) => a.ord - c.ord)) { const C = x.claims.concat(x.nx.claims), D = C.map(c => { const e = (g._q.get(c.t) || []).find(e => e.id === x.id); return { t: c.t, d: e ? e.d : c.d }; }); for (const c of C) releaseTile(g, x, c.t); x.ord = ++g.x.ord; enqueue(g, x, D); } g.debug.back = (g.debug.back || 0) + 1; return true;
 }
-const PATIENT = 75, TURN = 12; // seconds
+const PATIENT = 25, TURN = 25; // seconds
 const overWaiter = (g, x) => g.state.aircraft.some(a => a.wh && a !== x && (x.claims.some(c => a.wh.includes(c.t)) || x.nx.claims.some(c => a.wh.includes(c.t))));
 function moveUp(g, b, lo, at, back) {
   const no = between(g, lo); if (!no) return false; b.ord = no; for (const [x, i] of back) x.cg = Math.min(x.cg, i); // told to expect it, and far enough off to stop: it asks for those tiles again when it gets there
