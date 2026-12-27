@@ -124,13 +124,14 @@ export class Game {
 
   // ---- a machine does one tile
   doTile(f, op, i, m) {
-    const st = this.st;
+    const st = this.st, was = st.soil[i];
     switch (op.op) {
       case 'till': st.soil[i] = S.TILLED; this.pay('Fuel and spray', TILL_COST); break;
       case 'seed': case 'plant': { const C = CROPS[f.plan]; if (!f.crop) { const L = f.last; this.clearCrop(f); f.last = L; f.crop = f.plan; } if (st.soil[i] !== S.TILLED) f.rough++; st.soil[i] = S.SOWN; st.extra[i] = 0; f.sown++; this.pay('Seed and fertilizer', C.seed); break; }
       case 'spray': st.extra[i] |= 2; f.sprayed++; this.pay('Fuel and spray', SPRAY_COST); break;
       default: { const C = CROPS[f.crop], q = C.yield * this.yieldOf(f) * (.9 + .2 * hash(i, f.id)); const into = op.op === 'chop' && st.mach[m.mate] || m; if (!into.load || into.load.c !== f.crop) into.load = { c: f.crop, q: 0 }; into.load.q += q; f.got += q; if (into !== m) { m.into = into.id; this.pour(m, 9); } if (C.perennial) st.extra[i] |= 1; else st.soil[i] = S.CUT; }
     }
+    if (st.soil[i] !== was || op.op === 'pick') { const L = this.flips ||= []; if (L.length < 600) L.push(i, m.id); } // (for the picture: it trims the square along the header)
     m.cond = Math.max(.15, m.cond - .00022); st.touch = (st.touch || 0) + 1;
   }
   fieldDone(f, op) { // was that the last of it?
@@ -413,7 +414,7 @@ export class Game {
       if (inF) { const hx = Math.sin(m.h), hz = Math.cos(m.h), q = roundOff([[m.x, m.z], [m.x + hx * .55, m.z + hz * .55], [A[0] - ux * .55, A[1] - uz * .55], A], .6); f.path = this.line(q); } else f.path = this.way(m.x, m.z, A[0], A[1]); s.stage = 0; w.busy = 0;
     }
     const r = s.run; m.v = 1; if (s.stage === 0) { const fast = f.path && this.len(f.path) > 7; if (drive(0, 0, !fast)) { s.stage = 1; f.path = this.line([[m.x, m.z], r.B]); r.d = 0; r.n = -1; } return; }
-    w.busy = 1; const v = this.speed(m, true) * dt; const done = this.along(m, f.path, v); this.tow(m); f.x = m.x; f.z = m.z; r.d += v; const k = Math.min(r.b - r.a, Math.floor(r.d - .5 - r.lag + .4)); while (r.n < k) { r.n++; const a = r.fwd ? r.a + r.n : r.b - r.n; for (let c = s.rows[0]; c <= s.rows[1]; c++) { const i = F.dir ? at(c, a) : at(a, c); if (st.fid[i] === F.id && this.wants(F, op, i)) this.doTile(F, op, i, w); } }
+    w.busy = 1; const v = this.speed(m, true) * dt; const done = this.along(m, f.path, v); this.tow(m); f.x = m.x; f.z = m.z; r.d += v; const k = Math.min(r.b - r.a, Math.floor(r.d - .1 - r.lag + .15 + .07 * st.speed)); /* a little early, so that the ground is ready when the header gets there */ while (r.n < k) { r.n++; const a = r.fwd ? r.a + r.n : r.b - r.n; for (let c = s.rows[0]; c <= s.rows[1]; c++) { const i = F.dir ? at(c, a) : at(a, c); if (st.fid[i] === F.id && this.wants(F, op, i)) this.doTile(F, op, i, w); } }
     if (done) { s.run = null; f.path = null; }
   }
   // the next strip nobody else is on: the nearest one to where he is
