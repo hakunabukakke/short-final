@@ -380,3 +380,8 @@
 .fam { flex: none; margin: 0; display: grid; place-items: center; width: 24px; border-radius: 4px; background: linear-gradient(90deg, #24507f, #143256); box-shadow: inset 0 0 0 1px var(--edge); }
 .fam span { writing-mode: vertical-rl; transform: rotate(180deg); font: 400 17px/1 var(--pix); color: #f3f0e4; letter-spacing: .03em; white-space: nowrap; }
 [data-layout=desk] .fam, [data-layout=land] .fam { width: 100%; padding: 5px 9px; place-items: center start; background: linear-gradient(#24507f, #143256); } [data-layout=desk] .fam span, [data-layout=land] .fam span { writing-mode: horizontal-tb; transform: none; }
+
+.ladder { display: flex; gap: 3px; margin: 8px 0 10px; padding: 0; list-style: none; }
+.ladder li { flex: 1 1 0; min-width: 0; padding: 6px 2px; text-align: center; font-size: 12px; line-height: 1.2; background: rgba(0, 0, 0, .1); color: inherit; opacity: .7; }
+.ladder li.on { background: #1f4f8a; color: #fff; opacity: 1; }
+.ladder li.now { background: #f0b429; color: #1c1c1c; font-weight: 700; }
