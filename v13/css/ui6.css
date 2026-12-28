@@ -375,3 +375,8 @@
 
 .bar.full { position: relative; display: flex; } .bar.full i { flex: none; } .bar.full i.add { background: #7fb2dd; } .bar.full u { position: absolute; left: 75%; top: 0; bottom: 0; width: 2px; background: #2a2824; } .bar.full.near i { background: #c98a1b; } .bar.full.near i.add { background: #edc16c; } .bar.full.low i { background: var(--red); } .bar.full.low i.add { background: #e59a8f; }
 .fullbox { background: var(--sheet); border: 1px solid #a9a598; border-radius: 6px; padding: 9px 11px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; } .fullh { display: flex; gap: 10px; align-items: center; } .fullh b { display: block; font: 400 22px/1.1 var(--pix); } .fullh span span { color: var(--mut); line-height: 1.3; } .fullm { display: flex; flex-direction: column; align-items: stretch; gap: 4px; } .fullr { display: grid; grid-template-columns: 118px 1fr 44px; gap: 8px; align-items: center; } .fitbox { display: flex; flex-direction: column; gap: 5px; } .fitbox small { line-height: 1.3; }
+
+/* a heading between families in the build list: a strip on its side in the row, a line in the column */
+.fam { flex: none; margin: 0; display: grid; place-items: center; width: 24px; border-radius: 4px; background: linear-gradient(90deg, #24507f, #143256); box-shadow: inset 0 0 0 1px var(--edge); }
+.fam span { writing-mode: vertical-rl; transform: rotate(180deg); font: 400 17px/1 var(--pix); color: #f3f0e4; letter-spacing: .03em; white-space: nowrap; }
+[data-layout=desk] .fam, [data-layout=land] .fam { width: 100%; padding: 5px 9px; place-items: center start; background: linear-gradient(#24507f, #143256); } [data-layout=desk] .fam span, [data-layout=land] .fam span { writing-mode: horizontal-tb; transform: none; }
