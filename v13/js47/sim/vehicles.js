@@ -23,16 +23,16 @@ export function driveTo(g, src, o, own) {
   PUSH = null; for (const a of g.state.aircraft) if (a.phase === 'pushback') { PUSH = PUSH || new Set(); for (const k of a.claims) PUSH.add(k.t); if (a.nx) for (const k of a.nx.claims.slice(0, 6)) PUSH.add(k.t); } // keep off the stretch a pushback needs
   const ring = o.axis > 1 || isSlant(o) ? new Set(g.touching(o, -1)) : null, { ground, occ, scen, objects } = g.state, x0 = o.x - 1, y0 = o.y - 1, x1 = o.x + o.w, y1 = o.y + o.h; sn++; hn = 0; const tail = tailTile(g, objects[own]);
   const wall = g._wall, h = (x, y) => { const p = x < x0 ? x0 - x : x > x1 ? x - x1 : 0, q = y < y0 ? y0 - y : y > y1 ? y - y1 : 0; return p > q ? p + .45 * q : q + .45 * p; };
-  gd[src] = 0; stp[src] = sn; par[src] = -1; push(h(src % N, (src / N) | 0), src); let guard = 0;
+  for (const q of Array.isArray(src) ? src : [src]) { gd[q] = 0; stp[q] = sn; par[q] = -1; push(o.goal ? 0 : h(q % N, (q / N) | 0), q); } let guard = 0;
   while (hn && guard++ < 14000) {
     const t = pop(), x = t % N, y = (t / N) | 0;
-    if (ring ? ring.has(t) : x >= x0 && x <= x1 && y >= y0 && y <= y1 && (x === x0 || x === x1 || y === y0 || y === y1) && !((x === x0 || x === x1) && (y === y0 || y === y1)) && occ[t] !== o.id) { const out = []; for (let k = t; k >= 0; k = par[k]) out.push(k); return out.reverse(); }
+    if (o.goal ? o.goal(t) : ring ? ring.has(t) : x >= x0 && x <= x1 && y >= y0 && y <= y1 && (x === x0 || x === x1 || y === y0 || y === y1) && !((x === x0 || x === x1) && (y === y0 || y === y1)) && occ[t] !== o.id) { const out = []; for (let k = t; k >= 0; k = par[k]) out.push(k); return out.reverse(); }
     for (let d = 0; d < 8; d++) {
       const nx = x + D8[d][0], ny = y + D8[d][1]; if (!inMap(nx, ny)) continue; const nt = idx(nx, ny), gr = ground[nt]; let c; if (wall.has(nt)) continue; if (d & 1 && (shut(ground[idx(nx, y)]) || shut(ground[idx(x, ny)]))) continue;
       if (gr === G.APRON) c = 1; else if (gr === G.ROAD) c = 2.2; else if (gr === G.HIGHWAY) c = 6; else if (gr === G.TAXI) c = PUSH && PUSH.has(nt) ? 9 : 3.4; else if (gr === G.GRASS || gr === G.FIELD) c = scen[nt] ? 30 : 24;
       else if (gr === G.STAND) { const s = objects[occ[nt]]; if (!s) continue; if (s.id === own) { const mid = s.size !== 'S' && onAxis(s, nx, ny); c = nt === tail ? 2 : mid ? 40 : 1; } else if (s.aircraft) { const mid = s.size === 'S' || onAxis(s, nx, ny); if (mid) continue; c = 4; } else c = 1.6; }
       else continue;
-      if (UNDER && UNDER.has(nt)) c += 30; if (d & 1) c *= 1.45; const ng = gd[t] + c; if (stp[nt] === sn && gd[nt] <= ng) continue; stp[nt] = sn; gd[nt] = ng; par[nt] = t; push(ng + h(nx, ny), nt);
+      if (UNDER && UNDER.has(nt)) c += 30; if (d & 1) c *= 1.45; const ng = gd[t] + c; if (stp[nt] === sn && gd[nt] <= ng) continue; stp[nt] = sn; gd[nt] = ng; par[nt] = t; push(o.goal ? ng : ng + h(nx, ny), nt);
     }
   }
   return null;
@@ -43,7 +43,7 @@ function edge(g, tiles) {
   const { ground } = g.state, c = tiles.map(tileC), out = []; for (let i = 0; i < tiles.length;) { let j = i; while (j < tiles.length && ground[tiles[j]] === G.TAXI) j++; if (j - i > 1) out.push(...sideways(c.slice(i, j), .37)); else if (j > i) out.push(c[i]); if (j === i) { out.push(c[i]); j++; } i = j; } return out;
 }
 const DEPOT = { fuel: ['fuel'], tug: ['term'], cater: ['term'], stairs: ['term'], bus: ['term'], pushback: ['term'], loader: ['warehouse', 'term'], deice: ['snow'], plough: ['snow'], blower: ['snow'], fire: ['fire'], amb: ['fire'], recov: ['fire'] };
-export function depots(g, kind) { for (const k of DEPOT[kind]) { const l = g._byKind[k]; if (l && l.length) return l; } if (kind === 'fuel' || kind === 'deice' || kind === 'plough' || kind === 'fire' || kind === 'recov') return []; /* no emergency services of your own: the ambulance comes from town, through a building's gate */ return g._byKind.any || []; }
+export function depots(g, kind) { for (const k of DEPOT[kind]) { const l = g._byKind[k]; if (l && l.length) return l; } if (kind === 'fuel' || kind === 'deice' || kind === 'plough' || kind === 'fire' || kind === 'recov' || kind === 'amb') return []; return g._byKind.any || []; }
 export function poolSize(g, kind) {
   const n = k => (g._byKind[k] || []).length, crew = g.state.upgrades.crew || 0;
   switch (kind) {
@@ -81,9 +81,14 @@ function spotOf(ac, kind) {
 const rel = (ac, f, r) => { const c = Math.cos(ac.hdg), s = Math.sin(ac.hdg); return [ac.x + c * f - s * r, ac.y + s * f + c * r]; };
 export const okTile = (g, x, y, own) => { const i = Math.floor(x), j = Math.floor(y); if (!inMap(i, j)) return -1; const t = idx(i, j), gr = g.state.ground[t]; return gr === G.BUILDING || g._wall.has(t) || gr === G.RUNWAY || gr === G.WATER || (gr === G.STAND && g.state.occ[t] !== own) ? -1 : t; };
 
+// The ambulance to an airplane at its stand: from town, or from the player's own emergency services when there is no road.
+function ambToStand(g, ac, job) {
+  const [f, r] = spotOf(ac, 'amb'), sd = r >= 0 ? 1 : -1, sp = rel(ac, f, r), own = ac.stand; let via = -1; for (const [ff, rr2] of AIRCRAFT[ac.type].stand === 'S' ? [[0, sd], [0, -sd], [1, 0], [-1, 0]] : [[f, sd], [f * .5, sd], [0, sd], [f, -sd]]) { const p = rel(ac, ff, rr2), t = okTile(g, p[0], p[1], own); if (t >= 0) { via = t; break; } } if (via < 0) return 'nil';
+  const w = townWay(g, via, own); if (!w) return 'nil'; job.v = fromTown(g, w, [tileC(via), sp], { ac: ac.id }); job.st = 1; return 'sent';
+}
 // Try to send a vehicle. Returns 'sent', 'none' (all busy) or 'nil' (no way to get there or no depot).
 export function dispatch(g, ac, job) {
-  const st = g.state, kind = job.k, dl = depots(g, kind); if (!dl.length) return 'nil';
+  const st = g.state, kind = job.k; if (kind === 'amb') { const w = ambToStand(g, ac, job); if (w !== 'nil' || !g._byKind.fire) return w; } const dl = depots(g, kind); if (!dl.length) return 'nil';
   let out = 0, idle = null, bd = 1e9;
   for (const v of st.vehicles) if (v.kind === kind && v.pool) { out++; if (v.state === 'back' && !v.leash) { const d = Math.abs(v.x - ac.x) + Math.abs(v.y - ac.y); if (d < bd) { bd = d; idle = v; } } }
   if (out >= poolSize(g, kind) && !idle) return 'none';
@@ -106,16 +111,26 @@ export function dispatch(g, ac, job) {
   pts.push(sp);
   v.wp = corners(pts.map(p => [p[0], p[1], .38])); v.s = 0; v.state = 'go'; v.job = { ac: ac.id }; v.busy = false; v.wait = 0; v.via = via; job.v = v.id; job.st = 1; return 'sent';
 }
-// The ambulance drives out to a helipad and waits beside it. Grass only for the last few metres. Returns its id, or 0 when there is no way.
+// The ambulance comes from town: in at the edge of the map, along the highway and the road, through the gate and over to whoever is waiting. from: the tiles it may
+// end on, own: a stand it may cross. Gives the way in, road and field apart, or null: no way, or a pad far out in the fields. Pavement is preferred by a wide margin.
+const GRASSY = 30;
+function townWay(g, from, own = -1) {
+  const rt = roadTrees(g), gr = g.state.ground, r = driveTo(g, from, { goal: t => rt.W[t] !== -2 && isRoad(gr[t]), x: 0, y: 0, w: 1, h: 1, rot: 0 }, own); if (!r) return null; let n = 0; for (const t of r) if (gr[t] === G.GRASS || gr[t] === G.FIELD) n++; if (n > GRASSY) return null;
+  const W = chainOf(rt.W, r[r.length - 1]), E = chainOf(rt.E, r[r.length - 1]), c = E.length > 1 && E.length < W.length || W.length < 2 ? E : W, end = c[c.length - 1], x = end % N ? N + .4 : -.4; return { field: r, road: c, off: [x, Math.floor(end / N) + .5], end: r[0] };
+}
+// The points of that way, there or back. On the road it keeps right, like everybody else.
+const townPts = (g, w, back) => { const R = back ? [...w.road.map(tileC), w.off] : [w.off, ...w.road.map(tileC).reverse()], road = sideways(R, .2), f = back ? w.field.slice(0, -1) : w.field.slice(0, -1).reverse(), F = f.length ? edge(g, f) : []; return back ? [...F, ...road] : [...road, ...F]; };
+function fromTown(g, w, last, job) {
+  const pts = [...townPts(g, w, false), ...last], v = newV(g, 'amb', pts[0][0], pts[0][1], Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0])); v.town = 1; v.pool = false; v.via = w.end; v.job = job; v.wp = corners(pts.map(p => [p[0], p[1], .3])); return v.id;
+}
+// Out to a helipad, to wait beside it. Grass only for the last few metres. Returns its id, or 0 when there is no way.
 export function ambToPad(g, a, o) {
   const cx = o.x + o.w / 2, cy = o.y + o.h / 2, L = []; for (let y = o.y - 1; y <= o.y + o.h; y++) for (let x = o.x - 1; x <= o.x + o.w; x++) if ((x < o.x || x >= o.x + o.w) !== (y < o.y || y >= o.y + o.h)) { const t = okTile(g, x + .5, y + .5, -1); if (t >= 0 && g.state.ground[t] !== G.TAXI) L.push(t); }
-  const near = l => l.slice().sort((p, q) => Math.abs(p.x - cx) + Math.abs(p.y - cy) - Math.abs(q.x - cx) - Math.abs(q.y - cy)).slice(0, 2), D = [...new Set([...near(g._byKind.fire || []), ...near(g._byKind.any || [])])]; let best = null, bc = 1e9;
-  for (const d of D) { const l = L.slice().sort((p, q) => Math.hypot(p % N - d.x, ((p / N) | 0) - d.y) - Math.hypot(q % N - d.x, ((q / N) | 0) - d.y)); for (let i = 0; i < l.length; i += 2) { const r = driveTo(g, l[i], d, -1); if (!r) continue; let c = r.length, gr = 0; for (const t of r) if (g.state.ground[t] === G.GRASS || g.state.ground[t] === G.FIELD) gr++; c += gr * 8; if (gr <= 6 && c < bc) { bc = c; best = { r, d, t: l[i] }; } } if (best) break; }
-  if (!best) return 0; const r = best.r.reverse(), p = tileC(r[0]), [sx, sy] = door(best.d, p), e = tileC(best.t), k = Math.hypot(cx - e[0], cy - e[1]) || 1, v = newV(g, 'amb', sx, sy, Math.atan2(p[1] - sy, p[0] - sx)); v.pool = true; v.home = best.d.id; v.via = best.t; v.job = { heli: a.id };
-  v.wp = corners([[sx, sy], ...edge(g, r), [e[0] + (cx - e[0]) / k * .22, e[1] + (cy - e[1]) / k * .22]].map(q => [q[0], q[1], .38])); return v.id;
+  const w = L.length ? townWay(g, L) : null; if (!w) return 0; const e = tileC(w.end), k = Math.hypot(cx - e[0], cy - e[1]) || 1; return fromTown(g, w, [[e[0] + (cx - e[0]) / k * .22, e[1] + (cy - e[1]) / k * .22]], { heli: a.id });
 }
 export function sendHome(g, vid, ac) { // ac: an aircraft we are standing in front of
   const v = g._veh.get(vid); if (!v) return; v.job = null; v.busy = false; v.leash = false;
+  if (v.town) { const here = v.via >= 0 && Math.hypot(v.x - v.via % N - .5, v.y - ((v.via / N) | 0) - .5) < 2.2 ? v.via : idx(clamp(Math.floor(v.x), 0, N - 1), clamp(Math.floor(v.y), 0, N - 1)), w = townWay(g, here, g.state.ground[here] === G.STAND ? g.state.occ[here] : -1); if (!w) { v.state = 'gone'; return; } v.wp = corners([[v.x, v.y], ...townPts(g, w, true)].map(p => [p[0], p[1], .3])); v.s = 0; v.state = 'back'; v.wait = 0; return; }
   const dl = depots(g, v.kind), st = g.state; let home = st.objects[v.home]; if (!home) home = dl[0]; let out = null;
   if (ac) { const L = LEN(ac.type), n = okTile(g, v.x, v.y, -1); UNDER = new Set([n]); for (let f = -L / 2; f <= L / 2 + .1; f += .3) { const p = rel(ac, f, 0); UNDER.add(idx(clamp(Math.floor(p[0]), 0, N - 1), clamp(Math.floor(p[1]), 0, N - 1))); } const wp = ac.nx && ac.nx.wp; let turn = 1; if (wp) for (const q of wp) { const lat = -(q[0] - ac.x) * Math.sin(ac.hdg) + (q[1] - ac.y) * Math.cos(ac.hdg); if (Math.abs(lat) > .6) { turn = Math.sign(lat); break; } } // step off to the side it will not turn to
     for (const k of [-turn, turn]) { const p = rel(ac, L / 2 + .2, k), t = okTile(g, p[0], p[1], -1); if (t >= 0 && !UNDER.has(t) && (!out || g.state.ground[t] !== G.TAXI)) { v.via = t; out = rel(ac, L / 2 + .3, k * (L > 3 ? .95 : .6)); } } }
@@ -144,9 +159,9 @@ export function stepVehicles(g, dt) {
   for (const v of L) {
     if (v.delay > 0) { v.delay -= dt; continue; }
     if (v.state === 'go' || v.state === 'back' || v.state === 'drive' || v.state === 'sweep') {
-      const c = vPath(g, v), rem = c.len - v.s; let vt = speedAt(c, v.s); if ((v.kind === 'plough' || v.kind === 'blower') && v.state === 'drive') vt = Math.min(vt, 3.4); else if (v.state === 'sweep') vt = Math.min(vt, 2.6);
+      const c = vPath(g, v), rem = c.len - v.s; let vt = speedAt(c, v.s); if ((v.kind === 'plough' || v.kind === 'blower') && v.state === 'drive') vt = Math.min(vt, 3.4); else if (v.state === 'sweep') vt = Math.min(vt, 2.6); else if (v.town) vt *= 1.5; // lights and siren
       vt = Math.max(vt, .15);
-      if (v.land) { if (carAhead(g, v)) vt = 0; } else { if (v.force > 0) v.force -= dt; if (v.pin) vt = 0; else if (yields(g, v, c)) vt = 0; }
+      if (v.land) { if (carAhead(g, v)) vt = 0; } else { if (v.force > 0) v.force -= dt; if (v.pin) vt = 0; else if (yields(g, v, c) || v.town && carAhead(g, v)) vt = 0; }
       if (vt === 0) { v.wait += dt; if (v.land && v.wait > 7) { vt = .8; if (v.wait > 9) v.wait = 0; } } else if (v.wait > 0) v.wait = Math.max(0, v.wait - dt);
       v.sp = v.sp < vt ? Math.min(vt, v.sp + 2.6 * dt) : Math.max(vt, v.sp - 5 * dt); v.s = Math.min(c.len, v.s + v.sp * dt); pointAt(c, v.s, Pn); v.x = Pn[0]; v.y = Pn[1]; if (!v.land && v.state !== 'drive') dodge(g, v, dt);
       pointAt(c, Math.min(v.s + .16, c.len), Qn); if (Math.hypot(Qn[0] - Pn[0], Qn[1] - Pn[1]) > .02) v.hdg = turnTo(v.hdg, Math.atan2(Qn[1] - Pn[1], Qn[0] - Pn[0]), 7 * dt);
@@ -242,7 +257,7 @@ function carLeave(g, v) {
 }
 function carAhead(g, v) {
   if (v.wait > 5) return false; const c = Math.cos(v.hdg), s = Math.sin(v.hdg);
-  for (const o of g.state.vehicles) { if (!o.land || o === v) continue; const dx = o.x - v.x, dy = o.y - v.y, f = dx * c + dy * s; if (f > .05 && f < .5 && Math.abs(-dx * s + dy * c) < .14 && Math.cos(o.hdg - v.hdg) > .5) return true; }
+  for (const o of g.state.vehicles) { if (!o.land && !o.town || o === v) continue; const dx = o.x - v.x, dy = o.y - v.y, f = dx * c + dy * s; if (f > .05 && f < .5 && Math.abs(-dx * s + dy * c) < .14 && Math.cos(o.hdg - v.hdg) > .5) return true; }
   return false;
 }
 
