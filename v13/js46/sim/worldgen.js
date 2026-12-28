@@ -93,9 +93,9 @@ export const AIRFIELD = {
 };
 // An airport that already has scheduled flights, laid with the normal build code (free, unrestricted).
 export const STARTER = {
-  runway: { x: 32, y: 45, len: 30 },
+  runway: { x: 29, y: 45, len: 34 },
   steps: put => {
-    put.runway(32, 45, 30);
+    put.runway(29, 45, 34);
     put.line('taxi', 40, 48, 40, 49); put.line('taxi', 40, 50, 49, 50);
     put.at('stand_m', 46, 51, 1); put.at('stand_s', 41, 51, 1); put.at('stand_s', 43, 51, 1);
     put.at('term_s', 46, 54, 1);

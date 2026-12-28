@@ -101,14 +101,14 @@ const TUT = [
   ['exits', 'Give the runway a second taxiway connection', g => g._rws.some(r => g.exits(r.id) >= 2), 2],
   ['shops', 'Open shops in the terminal', g => (g.state.upgrades.retail || 0) >= 1, 2],
   ['three', 'Hold three airline contracts at once', g => g.state.contracts.length >= 3, 2],
-  ['longer', 'Lengthen a runway to 30 tiles for the Dash 8', g => g._rws.some(r => r.len >= 30), 2],
+  ['longer', 'Lengthen a runway to 33 tiles for the Dash 8', g => g._rws.some(r => r.len >= 33), 2],
   ['own', 'Found your own airline', g => !!g.state.own, 2],
   ['base', 'Build a hangar for your own aircraft', g => g._stands.some(s => s.kind === 'base' && s.linked), 2, g => !!g.state.own],
   ['ware', 'Open a cargo warehouse and a cargo stand', g => !!g._byKind.warehouse && g._stands.some(s => s.kind === 'cargo'), 2],
   ['ilsfit', 'Fit an instrument landing system', g => g._rws.some(r => r.ils), 2],
-  ['long20', 'Lengthen a runway to 47 tiles for the 737', g => g._rws.some(r => r.len >= 47), 3],
+  ['long20', 'Lengthen a runway to 51 tiles for the 737', g => g._rws.some(r => r.len >= 51), 3],
   ['special', 'Unlock a specialty aircraft', g => Object.keys(g.state.unlocks).length > 0, 3],
-  ['heavy1', 'Build a heavy stand and 57 tiles of runway', g => g._stands.some(s => s.size === 'L' && s.kind === 'pax') && g._rws.some(r => r.len >= 57), 3],
+  ['heavy1', 'Build a heavy stand and 63 tiles of runway', g => g._stands.some(s => s.size === 'L' && s.kind === 'pax') && g._rws.some(r => r.len >= 63), 3],
   ['queen', 'Welcome a 747', g => !!g.state.spotted.b744, 4],
 ];
 // ---- specialty aircraft --------------------------------------------------------------------------
