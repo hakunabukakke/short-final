@@ -52,9 +52,9 @@ export function standBudget(g, size, freight) { // {have, used} in stand-minutes
   if (st.own && !freight) for (const p of st.own.planes) { const T = AIRCRAFT[p.type]; if (size === 'S' ? T.stand === 'S' : SIZE_N[T.stand] >= SIZE_N[size]) used += 480; }
   return { have, used };
 }
-// Turns a day the runways are booked for, and how many they can be: 22 each, 13 with a single exit. An aircraft of the player's own counts as four.
+// Turns a day the runways are booked for, and how many they can be without anybody queueing: 17 each, 10 with a single exit. An aircraft of the player's own counts as four.
 export function runwayBook(g) {
-  const st = g.state; let cap = 0, used = 0; for (const r of g._rws) cap += g.conns(r.id).length >= 2 ? 22 : g.conns(r.id).length ? 13 : 0; for (const c of st.contracts) used += c.perDay; if (st.own) used += st.own.planes.length * 4; return { cap, used };
+  const st = g.state; let cap = 0, used = 0; for (const r of g._rws) cap += g.conns(r.id).length >= 2 ? 17 : g.conns(r.id).length ? 10 : 0; for (const c of st.contracts) used += c.perDay; if (st.own) used += st.own.planes.length * 4; return { cap, used };
 }
 // How full the airport is, part by part: 1 is as much as runs smoothly, with a stand to spare when somebody is late. extra: with this offer as well.
 const EASY = .8, NAMES = { S: 'small stands', M: 'standard stands', L: 'heavy stands', cM: 'cargo stands', cL: 'heavy cargo stands' };
@@ -89,8 +89,8 @@ export function makeSlots(g, n, night, type) {
 }
 const destFor = (g, type) => { const T = AIRCRAFT[type], big = T.stand === 'L'; const l = DESTS.filter(d => d.km < T.range * .85 && (T.pax < 12 ? d.km < 1300 : T.pax < 90 ? d.km < 1500 : big ? d.km > 2500 : d.km > 380)); return pick(g, l.length ? l : DESTS.slice(0, 3)).id; };
 export function makeOffer(g, code, type, extra = {}) {
-  const T = AIRCRAFT[type], st = g.state, night = extra.night !== undefined ? extra.night : (T.freighter && !unlit(g, type) && chance(g, T.stand === 'M' ? .4 : .8)), perDay = extra.perDay || (T.stand === 'S' ? ri(g, 2, 5) : T.stand === 'M' ? ri(g, 2, 3 + Math.min(3, st.level)) : ri(g, 1, 2 + (st.level > 4 ? 1 : 0)));
-  const o = { id: ++g.x.cid, airline: code, type, dest: extra.dest || destFor(g, type), perDay, slots: makeSlots(g, perDay, night, type), fee: Math.round(baseFee(type) * rr(g, .92, 1.12) * (1 + (st.rating - 50) / 250) / 50) * 50, happy: 60, onTime: 1, flown: 0, cancelled: 0, size: T.stand, cargo: !!T.freighter || code === 'NOR', night, daysLeft: extra.days || ri(g, 14, 30), expires: st.time + rr(g, 600, 1500), needs: [], num: ri(g, 10, 89) * 10 };
+  const T = AIRCRAFT[type], st = g.state, night = extra.night !== undefined ? extra.night : (T.freighter && !unlit(g, type) && chance(g, T.stand === 'M' ? .4 : .8)), perDay = extra.perDay || (T.stand === 'L' ? ri(g, 1, 2) : ri(g, 1, 2 + (st.level > 2 ? 1 : 0) + (st.level > 4 && T.stand === 'M' ? 1 : 0)));
+  const o = { id: ++g.x.cid, airline: code, type, dest: extra.dest || destFor(g, type), perDay, slots: makeSlots(g, perDay, night, type), fee: Math.round(baseFee(type) * rr(g, .92, 1.12) * (1 + (st.rating - 50) / 250) / 50) * 50, happy: 60, onTime: 1, flown: 0, cancelled: 0, size: T.stand, cargo: !!T.freighter || code === 'NOR', night, daysLeft: extra.days || ri(g, 14, 30), expires: st.time + rr(g, 1300, 2700), needs: [], num: ri(g, 10, 89) * 10 };
   o.needs = needsFor(g, o); return o;
 }
 // What the fees do to who comes: how much longer it takes until the next offer, until the next private visitor, and seats left empty.
@@ -98,12 +98,17 @@ export function makeOffer(g, code, type, extra = {}) {
 const greed = F => Math.max(0, (F.markup || 0) - .2);
 export const fuelShare = F => 1 - .9 * greed(F), fuelMood = F => 3 * greed(F), fuelOffers = F => 1 + .4 * greed(F), fuelVisits = F => 1 + greed(F);
 export const offerSlow = f => clamp(1 + (f.landing - 1) * .6 + (f.pax - 1) * .3 + (f.parking - 1) * .2, .45, 3), visitSlow = f => clamp(1 + (f.landing - 1) * .4 + (f.parking - 1) * .7, .4, 3), PAXOFF = .12;
+// The pace of the game: two or three offers a day, each for a few flights, so that a timetable grows over weeks and not in an afternoon.
+const MAXOFF = [0, 2, 3, 3, 4, 4], EVERY = [330, 620];
 export function offerTick(g) { // once every game half hour
   const st = g.state, before = st.offers.length; st.offers = st.offers.filter(o => o.expires > st.time);
   for (const o of st.offers) o.needs = needsFor(g, o);
   // A warehouse and a free cargo stand, and nobody uses them yet: a freight airline hears of it before anybody else gets a word in.
   const idle = freightReady(g) && !st.contracts.some(c => AIRCRAFT[c.type].freighter) && !st.offers.some(o => AIRCRAFT[o.type].freighter && o.needs.every(n => n.ok));
-  const over = (fullness(g)[0] || { v: 0 }).v > 1, max = over ? 2 : 2 + st.level, x = g.x; // a full airport is left in peace, more or less if (!idle && (st.offers.length >= max || st.time < x.nextOffer)) return;
+  const over = (fullness(g)[0] || { v: 0 }).v > 1, max = over ? 1 : MAXOFF[st.level] || 4, x = g.x, hr = st.time % 1440 / 60;
+  // A full airport is left in peace, and nobody rings at night.
+  while (st.offers.length > max + 1) { const i = st.offers.findIndex(o => !o.needs.every(n => n.ok)); st.offers.splice(Math.max(0, i), 1); }
+  if (!idle && (hr < 7 || hr > 20)) return; if (!idle && (st.offers.length >= max || st.time < x.nextOffer)) return;
   const combos = []; for (const code in AIRLINES) { const a = AIRLINES[code]; if (a.lvl > st.level) continue; for (const t of a.types) { const T = AIRCRAFT[t]; if (T.lvl <= st.level) combos.push([code, t]); } }
   // Alternate: something you can fly today, then something to build for. Never two offers for the same airline and type.
   const have = new Set(st.offers.map(o => o.airline + o.type)); const fresh = combos.filter(([c, t]) => !have.has(c + t)); if (!fresh.length) return;
@@ -112,13 +117,13 @@ export function offerTick(g) { // once every game half hour
   // Bigger aircraft are the ones worth writing about.
   let tot = 0; const w = src.map(([, t]) => { const v = Math.sqrt(AIRCRAFT[t].pax * 1 + AIRCRAFT[t].cargo * 5 + 8); tot += v; return v; }); let r = rnd(g) * tot, k = 0; while (k < w.length - 1 && (r -= w[k]) > 0) k++;
   const o = makeOffer(g, src[k][0], src[k][1]); if ((src === can || idle) && !o.needs.every(n => n.ok)) { while (o.perDay > 1 && !o.needs.every(n => n.ok)) { o.perDay--; o.slots = makeSlots(g, o.perDay, o.night, o.type); o.needs = needsFor(g, o); } }
-  st.offers.push(o); x.nextOffer = st.time + rr(g, 150, 330) * offerSlow(st.fees) * fuelOffers(st.fuel) / (.7 + st.level * .22 + st.rating / 200);
+  st.offers.push(o); x.nextOffer = st.time + rr(g, ...EVERY) * offerSlow(st.fees) * fuelOffers(st.fuel) / (.8 + st.level * .15 + st.rating / 300);
   g.emit({ type: 'offer', id: o.id }); g.log('info', AIRLINES[o.airline].name + ' would like ' + o.perDay + (o.perDay > 1 ? ' flights' : ' flight') + ' a day with the ' + AIRCRAFT[o.type].name + '.');
 }
 export function acceptOffer(g, id) {
   const st = g.state, i = st.offers.findIndex(o => o.id === id); if (i < 0) return { ok: false, reason: 'That offer is no longer open' }; const o = st.offers[i]; o.needs = needsFor(g, o);
   const miss = o.needs.filter(n => !n.ok); if (miss.length) return { ok: false, reason: 'You still need: ' + miss.map(n => n.text[0].toLowerCase() + n.text.slice(1)).join('; ') };
-  st.offers.splice(i, 1); const c = addContract(g, o); g.log('good', AIRLINES[o.airline].name + ' signed for ' + o.perDay + ' a day to ' + destName(o.dest) + '.'); news(g, 'contract', { airline: AIRLINES[o.airline].name, dest: destName(o.dest), n: o.perDay, type: AIRCRAFT[o.type].name }); g.x.nextOffer = Math.min(g.x.nextOffer, st.time + 90); return { ok: true, id: c.id };
+  st.offers.splice(i, 1); const c = addContract(g, o); g.log('good', AIRLINES[o.airline].name + ' signed for ' + o.perDay + ' a day to ' + destName(o.dest) + '.'); news(g, 'contract', { airline: AIRLINES[o.airline].name, dest: destName(o.dest), n: o.perDay, type: AIRCRAFT[o.type].name }); return { ok: true, id: c.id };
 }
 export function addContract(g, o) {
   const c = { ...o }; delete c.expires; delete c.needs; c.due = c.slots.map(s => { const base = Math.floor(g.state.time / 1440) * 1440 + s; return base - LEAD * .6 < g.state.time ? base + 1440 : base; }); c.reg = makeReg(g, c.airline); c.ends = g.state.time + c.daysLeft * 1440; c.streak = 0; c.began = Math.floor(g.state.time); c.earned = 0; g.state.contracts.push(c); return c;
@@ -204,7 +209,7 @@ const PEOPLE = {
 const BIGJETS = ['fa50', 'f900', 'fa7x', 'glf6'], isBig = t => BIGJETS.includes(t);
 const PAINT = [['#e9e6da', '#2f5d8a'], ['#f2efe6', '#8a2f2f'], ['#dfe4e8', '#2f6b4a'], ['#ece7d8', '#3b3b46'], ['#e8ecef', '#b0772a'], ['#1f3350', '#d9c27a'], ['#c9ced3', '#a3262a'], ['#f0ead6', '#5a3f7a']];
 function visitor(g) { // private aircraft dropping in
-  const st = g.state, hr = st.time % 1440 / 60, fbo = (g._byKind.fbo || []).filter(o => o.ok !== false).length, own = g._stands.some(s => s.kind === 'ga' && s.linked && !s.aircraft && !kept(g, s)) ? 1 : 0; g.x.nextGA = st.time + rr(g, 70, 170) * visitSlow(st.fees) * fuelVisits(st.fuel) / (1 + st.level * .1 + Math.min(2, fbo) * .55 + own * .3);
+  const st = g.state, hr = st.time % 1440 / 60, fbo = (g._byKind.fbo || []).filter(o => o.ok !== false).length, own = g._stands.some(s => s.kind === 'ga' && s.linked && !s.aircraft && !kept(g, s)) ? 1 : 0; g.x.nextGA = st.time + rr(g, 105, 250) * visitSlow(st.fees) * fuelVisits(st.fuel) / (1 + st.level * .1 + Math.min(2, fbo) * .55 + own * .3);
   if (hr < 7 || hr > 19.5 || g._visBad || shutIn(g, 58, false) || st.aircraft.filter(a => a.phase === 'hold').length > (fbo ? 1 : 0) || g._rws.every(r => r.snowed)) return;
   if (st.level >= 2 && !g._stands.some(s => s.kind === 'ga' && !kept(g, s)) && g._rws.some(r => runwayFits(r, 'fa50')) && st.time > (g.x.rampTip || 0) && chance(g, .4)) { g.x.rampTip = st.time + 1440 * 5; g.emit({ type: 'incident', ok: false, text: 'A Gulfstream wanted to stop by, but you have no private ramp for it.' }); g.log('info', 'A Gulfstream wanted to stop by. Big private jets need a private ramp, not a gate.'); }
   let book = 0; for (const c of st.contracts) book += c.perDay; if (book > 16 * g._rws.length && chance(g, fbo || own ? .5 : .82) || g.x.lateAvg > .45 && chance(g, .75)) return;

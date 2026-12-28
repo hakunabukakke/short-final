@@ -1,6 +1,6 @@
 // Short Final user interface. Builds everything inside #ui. See SPEC.md for the contract.
 import { everybody } from '../sim/util.js';
-import { N, RWY_UPGRADES, ITEMS, CATS, menuOf, LEVELS, AIRCRAFT, AIRLINES, SPECIALS, rwyFt } from '../config.js';
+import { N, RWY_UPGRADES, ITEMS, CATS, FAMILIES, menuOf, LEVELS, AIRCRAFT, AIRLINES, SPECIALS, rwyFt } from '../config.js';
 import { h, set, cls, show, sty, keyed, btn, moneyS, cashText, clock, p3, wind10, clear, seasonOf } from './dom.js';
 import { REGIONS } from '../regions.js';
 import { view, rect, onView, screenFill } from '../view.js';
@@ -17,7 +17,7 @@ const SHORT = { // what it is for, in one breath; shown on the build cards. The 
   taxi: 'Lets aircraft roll between the runway and the stands', runway: 'For landing and taking off. Longer takes bigger aircraft', apron: 'Plain concrete. Trucks drive faster on it',
   stand_s: 'Parking for small turboprops and light jets', ramp_m: 'Parking for one big private jet, a Falcon or a G650', ramp_l: 'Parking for a Hercules or a C-17 on a fuel stop', stand_m: 'Parking for airliners, Dash 8 up to A321. A gate when it touches a terminal', stand_l: 'Parking for wide bodies like the 787', cargo_m: 'Parking for smaller freighters. Needs a warehouse', cargo_l: 'Parking for 767 and 747 freighters. Needs a warehouse',
   pad: 'One helicopter at a time: air ambulance, private and sightseeing flights', heliport: 'Three spots, hangar and fuel. Brings the big crew helicopters too',
-  term_s: 'Passengers: 90 an hour. Needs a road', term_m: 'Passengers: 320 an hour. Needs a road', term_l: 'Passengers: 1,100 an hour, with customs. Needs a road', concourse_s: 'Brick wing for the regional terminal, for more gates', concourse_c: 'Turns a corner in one sweep, gates on both sides', concourse_sc: 'The brick wing, curved', term_c: 'Passengers: 580 an hour. Road on the inside of the curve', term_lc: 'Passengers: 1,500 an hour, with customs. Road on the inside', concourse: 'Makes a terminal longer, for more gates',
+  term_s: 'Passengers: 90 an hour. Needs a road', term_m: 'Passengers: 320 an hour. Needs a road', term_l: 'Passengers: 1,100 an hour, with customs. Needs a road', concourse_s: 'Brick wing for the regional terminal, for more gates', concourse_c: 'Turns a corner in one sweep, gates on both sides', concourse_sc: 'The brick wing, curved', term_c: 'Passengers: 580 an hour. Road on the inside of the curve', term_lc: 'Passengers: 1,500 an hour, with customs. Road on the inside', concourse: 'More gates, for the national and international terminals',
   tower: 'Up to 11 aircraft moving at once, not 2, and closer landings', deice: 'Goes over a taxiway. Trucks spray departures here, so gates stay free', base_m: 'Home of one of your own aircraft. The door needs a taxiway', base_l: 'Home of one of your wide bodies. The door needs a taxiway', lounge: 'Keeps the private ramps beside it for your own jets, at better fares. Needs a road', tower_l: '14 more moving at once, and close landings even in fog', fuel: 'Holds the fuel you sell to aircraft. Trucks start here', warehouse: 'Handles freight. Cargo stands need one', hangar: 'Keeps two aircraft of your own airline, and earns repair work', fire: 'Fire trucks and rescue. Bigger jets need it', snow: 'Plows the runways and de-ices aircraft',
   road: 'Joins terminals and parking to the highway', parking: 'Earns parking fees. 90 cars, needs a road', fbo: 'For private flyers. Stands within 8 tiles earn far more from them', parkade: 'Earns parking fees. 600 cars, needs a road', hotel: 'Earns from passengers staying over. Needs a road', station: 'Brings passengers by train. Counts as 900 parking spaces',
   taxi_g: 'Green lights down the middle. Drag over a plain one to light it', tarmac: 'Dark asphalt instead of concrete', brick: 'Red pavers for squares and forecourts', flowers: 'Rows of tulips in every colour', lawn: 'Grass mown in stripes',
@@ -215,13 +215,14 @@ export class UI {
     if (cat) { setIcon(this.trayIc, cat); set(this.trayT, CATS.find(c => c[0] === cat)[1]); this.fillTray(); this.paintUndo(); const at = keep && this.trayAt && this.trayAt[0] === cat ? this.trayAt : [cat, 0, 0]; this.trayList.scrollLeft = at[1]; this.trayList.scrollTop = at[2]; this.nudge(); for (const n of this.trayList.children) cls(n, 'want', n.item === item); if (item) { const n = [...this.trayList.children].find(n => n.item === item); if (n) n.scrollIntoView({ block: 'center', inline: 'center' }); } }
   }
   fillTray() {
-    const s = this.game.state, L = Object.entries(ITEMS).filter(([, i]) => menuOf(i) === this.trayCat);
+    const s = this.game.state, F = FAMILIES[this.trayCat], L = F ? F.flatMap(([t, l]) => [['> ' + t], ...l.map(id => [id, ITEMS[id]])]) : Object.entries(ITEMS).filter(([, i]) => menuOf(i) === this.trayCat);
     keyed(this.trayList, L, e => e[0], ([id, I]) => {
+      if (!I) { const n = h('h3', { class: 'fam' }, h('span', { text: id.slice(2) })); n.item = null; return n; }
       const pr = h('span', { class: 'price' }), lk = h('span', { class: 'lk' }), sz = I.arc ? 'curved' : I.tool === 'place' ? `${I.w} by ${I.h}` : 'a tile';
       const n = h('button', { type: 'button', class: 'item', onclick: () => { if (s && this.game.state.level < I.lvl) { this.toast(`${I.name} opens at class ${I.lvl}, ${LEVELS[I.lvl].name.toLowerCase()}`, 'info'); this.sound('error'); return; } this.pick(id); } },
         h('span', { class: 'pic' }, this.itemPic(id, 96), lk), h('span', { class: 'itx' }, h('b', { text: I.name }), h('span', { class: 'ds', text: this.desk ? I.desc : SHORT[id] || I.desc }), h('span', { class: 'side' }, pr, h('small', { text: sz }))));
       lk.append(icon('lock', 20)); n.pr = pr; n.lk = lk; n.item = id; return n;
-    }, (n, [, I]) => { const lock = s.level < I.lvl; cls(n, 'locked', lock); show(n.lk, lock); set(n.pr, lock ? 'Class ' + I.lvl : moneyS(I.cost)); cls(n, 'poor', !lock && s.cash < I.cost); });
+    }, (n, [, I]) => { if (!I) return; const lock = s.level < I.lvl; cls(n, 'locked', lock); show(n.lk, lock); set(n.pr, lock ? 'Class ' + I.lvl : moneyS(I.cost)); cls(n, 'poor', !lock && s.cash < I.cost); });
   }
   // a build picture: the rendered card, else the game's own sprite, else the plain icon
   itemPic(id, w) {
