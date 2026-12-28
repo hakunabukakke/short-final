@@ -110,7 +110,7 @@ export const MACHINES = {
   semiH: { name: 'Highway semi', ...S3, tows: 'semi', price: 58000, road: 4.1, pace: 1.3, mid: 0.48, nose: 1.21, note: 'A semi truck. Pulls any semi trailer, faster' },
   semiL: { name: 'Long-nose semi', ...S3, tows: 'semi', price: 82000, road: 4.5, pace: 1.3, mid: 0.53, nose: 1.32, note: 'A semi truck. Pulls any semi trailer, and nothing passes it' },
   hopper: { name: 'Grain hopper trailer', ...L3, price: 20000, haul: ['grain'], load: 'hop', hold: 1900, mid: -0.75, axle: 1.389, at: 0.736, drop: 1.125, rear: 1.611, note: 'Hauls grain' },
-  superb: { name: 'Super B grain trailers', ...L3, price: 40000, haul: ['grain'], load: 'hop', hold: 3000, mid: -0.972, axle: 1.861, at: 0.375, drop: 1.458, rear: 2.056, note: 'Two in a row, for the biggest loads of grain' },
+  superb: { name: 'Super B grain trailers', ...L3, price: 40000, haul: ['grain'], load: 'hop', hold: 3000, mid: -1, axle: 0.903, hitch2: 0.938, axle2: 0.986, at: 0.375, drop: 1.52, rear: 2.118, note: 'Two in a row, for the biggest loads of grain' },
   silage: { name: 'Silage trailer', ...L3, price: 26000, haul: ['feed'], load: 'floor', hold: 2000, feed: 60, mid: -0.806, axle: 1.389, at: 0.792, drop: 1.722, rear: 1.722, note: 'Twice what the old grain truck takes' },
   flatS: { name: 'Small flatbed', ...L3, trail: 'pickup', price: 3800, haul: ['produce'], load: 'van', hold: 6000, mid: -0.514, pin: 0.255, axle: 0.514, at: 0.806, drop: 1.222, rear: 1.222, note: 'For pallets, behind any pickup' },
   flatG: { name: 'Gooseneck flatbed', ...L3, trail: 'pickup', price: 11000, haul: ['produce'], load: 'van', hold: 12000, mid: -0.903, axle: 1.195, at: 0.972, drop: 1.82, rear: 1.82, note: 'For pallets, behind any pickup' },
@@ -141,7 +141,8 @@ export const ITEMS = {
   pit:     { name: 'Silage pit', cat: 'Storage', w: 4, h: 6, cost: 9000, feed: 100, note: 'Holds 100 tonnes of silage. Cattle and sheep eat it before grain or bought feed' },
   store:   { name: 'Produce shed', cat: 'Storage', w: 3, h: 2, cost: 9000, produce: 30000, note: 'Holds 30 pallets of anything but grain' },
   cold:    { name: 'Cold store', cat: 'Storage', w: 3, h: 3, cost: 32000, produce: 75000, cool: true, note: 'Holds 75 pallets. Food keeps four times as long' },
-  lane:    { name: 'Gravel lane', cat: 'Lanes', line: true, cost: 120, note: 'Drag to draw. Machines drive much faster on it' },
+  grass:   { name: 'Grass', cat: 'Ground', area: true, cost: 0, note: 'Drag over leftover field or lane to turn it back into grass' },
+  lane:    { name: 'Gravel lane', cat: 'Ground', line: true, cost: 120, note: 'Drag to draw. Machines drive much faster on it' },
   barn:    { name: 'Red barn', cat: 'Yard', w: 3, h: 4, cost: 18000, produce: 10000, note: 'Holds 10 pallets, and looks the part' },
   tree:    { name: 'Spruce', cat: 'Yard', w: 1, h: 1, cost: 60, keep: true },
   poplar:  { name: 'Poplar', cat: 'Yard', w: 1, h: 1, cost: 60, keep: true },
@@ -150,7 +151,7 @@ export const ITEMS = {
   dugout:  { name: 'Dugout', cat: 'Yard', w: 3, h: 3, cost: 5200, note: 'Stored water. Takes the edge off dry spells' },
   flag:    { name: 'Flagpole', cat: 'Yard', w: 1, h: 1, cost: 400, keep: true },
 };
-export const CATS = ['Farm', 'Barns', 'Parking', 'Storage', 'Lanes', 'Yard'];
+export const CATS = ['Farm', 'Barns', 'Parking', 'Storage', 'Ground', 'Yard'];
 export const WAGE = 75, HIRE = 1500;                  // dollars a day, and once on hiring
 export const TILL_COST = 1.6, SPRAY_COST = 4.5;        // fuel and product, per tile
 export const ROAD_COST = .22;                          // fuel per tile driven

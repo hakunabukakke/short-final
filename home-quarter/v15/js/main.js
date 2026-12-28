@@ -28,7 +28,7 @@ const app = {
 
   // ---- building
   tool(type) {
-    app.pl = null; app.r && app.r.setGhost(null); if (!type) { app.ui && app.ui.placing(null); app.paint(); return; } if (type !== 'field' && !ITEMS[type]) return; const R = app.r, c = R.toWorld(R.w / 2, R.h * .45).map(Math.floor), I = ITEMS[type]; app.pl = { type, rot: 0, x: c[0], z: c[1], x2: c[0], z2: c[1], line: type === 'field' || !!(I && I.line), drawn: false };
+    app.pl = null; app.r && app.r.setGhost(null); if (!type) { app.ui && app.ui.placing(null); app.paint(); return; } if (type !== 'field' && !ITEMS[type]) return; const R = app.r, c = R.toWorld(R.w / 2, R.h * .45).map(Math.floor), I = ITEMS[type]; app.pl = { type, rot: 0, x: c[0], z: c[1], x2: c[0], z2: c[1], line: type === 'field' || !!(I && (I.line || I.area)), drawn: false };
     if (!app.pl.line) app.spot(); app.check();
   },
   spot() { // begin on the nearest place that works, facing something one can drive on
@@ -36,11 +36,12 @@ const app = {
   },
   check() {
     const p = app.pl, g = app.g; if (!p) return; if (p.type === 'field') { const r = p.drawn ? g.canField(p.x, p.z, p.x2, p.z2, p.turn) : null; p.res = r; app.ui.placing({ name: 'New field', ok: !!r && r.ok, hint: !r, text: !r ? (p.turn ? 'Drag to mark it on the slant.' : 'Drag to mark it out.') + ' Turn switches between straight and slanted. Two fingers move the map.' : r.ok ? Math.round(r.acres * 10) / 10 + ' acres' : r.reason, turn: true, go: 'Make field' }); }
+    else if (ITEMS[p.type].area) { const r = p.drawn ? g.canGrass(p.x, p.z, p.x2, p.z2, p.turn) : null; p.res = r; app.ui.placing({ name: 'Grass', ok: !!r && r.ok, hint: !r, text: !r ? 'Drag over the bit of field or lane you want gone. Two fingers move the map.' : r.ok ? 'The yellow squares turn into grass. Buildings and growing crops stay' : r.reason, turn: true, go: 'Make grass' }); }
     else if (p.line) { const r = p.drawn ? g.canPut(p.type, p.x, p.z, 0, p.x2, p.z2) : null; p.res = r; app.ui.placing({ name: ITEMS[p.type].name, cost: r && r.cost, ok: !!r && r.ok, hint: !r, text: !r ? 'Drag on the map to draw it. Two fingers move the map.' : r.ok ? ITEMS[p.type].note : r.reason, go: 'Build' }); }
     else { const r = p.res = g.canPut(p.type, p.x, p.z, p.rot); app.r.setGhost(p.type, p.x, p.z, p.rot, r.ok); app.ui.placing({ name: ITEMS[p.type].name, cost: ITEMS[p.type].cost, ok: r.ok, text: r.ok ? r.note || 'Tap or drag to move it' : r.reason, turn: true, go: 'Build' }); } app.paint();
   },
-  rotate() { const p = app.pl; if (!p) return; if (p.type === 'field') { p.turn = !p.turn; app.check(); return; } const [w, h] = dims(p.type, p.rot), cx = p.x + w / 2, cz = p.z + h / 2; p.rot = p.rot < 4 ? p.rot + 4 : (p.rot - 3) % 4; const [w2, h2] = dims(p.type, p.rot); p.x = Math.round(cx - w2 / 2); p.z = Math.round(cz - h2 / 2); app.check(); },
-  confirm() { const p = app.pl, g = app.g; if (!p || !p.res || !p.res.ok) return; const r = p.type === 'field' ? g.makeField(p.x, p.z, p.x2, p.z2, p.turn) : g.build(p.type, p.x, p.z, p.rot, p.x2, p.z2); if (!r.ok) { app.ui.toast(r.reason, 'bad'); app.sound.play('no'); return; } app.sound.play('build'); app.save(); if (p.type === 'field') { app.tool(null); app.ui.open('field', r.id, true); return; } if (p.line) { p.drawn = false; app.check(); } else if (ITEMS[p.type].keep) { app.spot(); app.check(); } else { app.tool(null); if (r.id && (ITEMS[p.type].herd || ITEMS[p.type].glass)) app.ui.open('obj', r.id, true); } },
+  rotate() { const p = app.pl; if (!p) return; if (p.type === 'field' || ITEMS[p.type].area) { p.turn = !p.turn; app.check(); return; } const [w, h] = dims(p.type, p.rot), cx = p.x + w / 2, cz = p.z + h / 2; p.rot = p.rot < 4 ? p.rot + 4 : (p.rot - 3) % 4; const [w2, h2] = dims(p.type, p.rot); p.x = Math.round(cx - w2 / 2); p.z = Math.round(cz - h2 / 2); app.check(); },
+  confirm() { const p = app.pl, g = app.g; if (!p || !p.res || !p.res.ok) return; const r = p.type === 'field' ? g.makeField(p.x, p.z, p.x2, p.z2, p.turn) : ITEMS[p.type].area ? g.grass(p.x, p.z, p.x2, p.z2, p.turn) : g.build(p.type, p.x, p.z, p.rot, p.x2, p.z2); if (!r.ok) { app.ui.toast(r.reason, 'bad'); app.sound.play('no'); return; } app.sound.play('build'); app.save(); if (p.type === 'field') { app.tool(null); app.ui.open('field', r.id, true); return; } if (p.line) { p.drawn = false; app.check(); } else if (ITEMS[p.type].keep) { app.spot(); app.check(); } else { app.tool(null); if (r.id && (ITEMS[p.type].herd || ITEMS[p.type].glass)) app.ui.open('obj', r.id, true); } },
 
   // ---- coloured ground: land for sale, where a building goes, the field that is open
   paint() {

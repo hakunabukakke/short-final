@@ -59,14 +59,24 @@ export function roundOff(p, r = .8) {
   const o = [p[0]]; for (let i = 1; i < p.length - 1; i++) { const a = p[i - 1], b = p[i], c = p[i + 1], l1 = Math.hypot(b[0] - a[0], b[1] - a[1]), l2 = Math.hypot(c[0] - b[0], c[1] - b[1]); if (l1 < .01 || l2 < .01) continue; const d1 = Math.min(r, l1 * .5), d2 = Math.min(r, l2 * .5), A = [b[0] + (a[0] - b[0]) / l1 * d1, b[1] + (a[1] - b[1]) / l1 * d1], C = [b[0] + (c[0] - b[0]) / l2 * d2, b[1] + (c[1] - b[1]) / l2 * d2]; for (let k = 0; k <= 4; k++) { const t = k / 4, u = 1 - t; o.push([u * u * A[0] + 2 * u * t * b[0] + t * t * C[0], u * u * A[1] + 2 * u * t * b[1] + t * t * C[1]]); } } o.push(p[p.length - 1]); return o;
 }
 // A way to drive: keeps to the right on roads and takes bends as curves.
-export function route(st, x0, z0, x1, z1, foot) {
+export function route(st, x0, z0, x1, z1, foot, rig) {
   const c = findPath(st, Math.floor(x0), Math.floor(z0), Math.floor(x1), Math.floor(z1), foot), k = []; for (let i = 1; i < c.length; i++) { const a = c[i - 1], b = c[i], n = c[i + 1]; if (n && n[0] - b[0] === b[0] - a[0] && n[1] - b[1] === b[1] - a[1] && i > 1) continue; k.push(b); }
   const mid = k.map(p => [p[0] + .5, p[1] + .5, isRoad(st, p[0], p[1])]); mid.pop(); const pts = [[x0, z0], ...mid, [x1, z1]], off = foot ? .34 : .2, out = [];
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i]; if (!p[2] || !i || i === pts.length - 1) { out.push([p[0], p[1]]); continue; } const a = pts[i - 1], b = pts[i + 1], l1 = Math.hypot(p[0] - a[0], p[1] - a[1]) || 1, l2 = Math.hypot(b[0] - p[0], b[1] - p[1]) || 1, r1 = [-(p[1] - a[1]) / l1, (p[0] - a[0]) / l1], r2 = [-(b[1] - p[1]) / l2, (b[0] - p[0]) / l2], m = Math.max(.6, 1 + r1[0] * r2[0] + r1[1] * r2[1]);
     out.push([p[0] + off * (r1[0] + r2[0]) / m, p[1] + off * (r1[1] + r2[1]) / m]);
   }
-  return roundOff(out, foot ? .4 : .75);
+  return rig ? swing(st, out, rig) : roundOff(out, foot ? .4 : .75);
+}
+// A truck with a trailer swings wide: bends get a bigger curve, and the truck runs ahead of the line that its trailer should follow, so the trailer cuts the corner less.
+// rig: { L: how far its rear axles run behind, h: the way it faces now }
+export const RIG = { r: 1.5, a: .45 };
+function swing(st, pts, rig) {
+  const q = [pts[0]]; for (let i = 1; i < pts.length; i++) if (Math.hypot(pts[i][0] - q[q.length - 1][0], pts[i][1] - q[q.length - 1][1]) > .02) q.push(pts[i]); if (q.length < 2) return pts; const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const R = roundOff(q, RIG.r), D = [], step = .12; let left = 0; for (let i = 1; i < R.length; i++) { const l = d(R[i - 1], R[i]); let t = left; while (t < l) { D.push([R[i - 1][0] + (R[i][0] - R[i - 1][0]) * t / l, R[i - 1][1] + (R[i][1] - R[i - 1][1]) * t / l]); t += step; } left = t - l; } const E = q[q.length - 1]; D.push(E);
+  const T = D.map((p, i) => { let x = 0, z = 0; for (let k = -2; k <= 2; k++) { const a = D[Math.max(0, Math.min(D.length - 2, i + k))], b = D[Math.max(0, Math.min(D.length - 2, i + k)) + 1], l = d(a, b) || 1; x += (b[0] - a[0]) / l; z += (b[1] - a[1]) / l; } const l = Math.hypot(x, z) || 1; return [x / l, z / l]; });
+  const A = rig.L * RIG.a, e = T[T.length - 1], out = [pts[0]]; for (let i = 0; i < D.length; i++) { const p = [D[i][0] + T[i][0] * A, D[i][1] + T[i][1] * A]; if ((p[0] - E[0]) * e[0] + (p[1] - E[1]) * e[1] > -.05 && d(p, E) < A + 1.2 && T[i][0] * e[0] + T[i][1] * e[1] > .9) continue; if (!goCost(st, Math.floor(p[0]), Math.floor(p[1]))) { p[0] = D[i][0]; p[1] = D[i][1]; } if ((p[0] - pts[0][0]) * T[0][0] + (p[1] - pts[0][1]) * T[0][1] < .05 && i < 20) continue; out.push(p); }
+  out.push(E); return out;
 }
 
 // ---- buildings: footprints, fronts and parking places
