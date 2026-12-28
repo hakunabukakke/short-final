@@ -94,21 +94,21 @@ const TUT = [
   ['hangar', 'Build a private hangar for an owner to rent', g => g._stands.some(s => s.kind === 'ph' && s.linked)],
   ['owner', 'Welcome the first owner', g => (g.state.based || []).some(b => b.came)],
   ['charter', 'Sign a charter contract', g => g.state.contracts.length > 0],
-  ['ramp', 'Build a private ramp for visitors', g => g._stands.some(s => s.kind === 'ga' && s.linked), 1],
+  ['ramp', 'Build a private ramp or a GA ramp for visitors', g => g._stands.some(s => s.kind === 'ga' && s.linked), 1],
   ['fuel', 'Fill the tanks past half', g => g.state.fuel.cap > 0 && g.state.fuel.tonnes >= g.state.fuel.cap * .5],
   ['stand', 'Build a standard stand beside the terminal', g => g._stands.some(s => s.size !== 'S' && s.kind === 'pax' && s.linked), 2],
   ['contract', 'Sign the first airline for scheduled flights', g => g.state.contracts.some(c => AIRCRAFT[c.type].pax >= 19), 2],
   ['exits', 'Give the runway a second taxiway connection', g => g._rws.some(r => g.exits(r.id) >= 2), 2],
   ['shops', 'Open shops in the terminal', g => (g.state.upgrades.retail || 0) >= 1, 2],
   ['three', 'Hold three airline contracts at once', g => g.state.contracts.length >= 3, 2],
-  ['longer', 'Lengthen a runway to 32 tiles for the first jets', g => g._rws.some(r => r.len >= 32), 2],
+  ['longer', 'Lengthen a runway to 33 tiles for the Dash 8', g => g._rws.some(r => r.len >= 33), 2],
   ['own', 'Found your own airline', g => !!g.state.own, 2],
   ['base', 'Build a hangar for your own aircraft', g => g._stands.some(s => s.kind === 'base' && s.linked), 2, g => !!g.state.own],
   ['ware', 'Open a cargo warehouse and a cargo stand', g => !!g._byKind.warehouse && g._stands.some(s => s.kind === 'cargo'), 2],
   ['ilsfit', 'Fit an instrument landing system', g => g._rws.some(r => r.ils), 2],
-  ['long20', 'Lengthen a runway to 38 tiles for the 737', g => g._rws.some(r => r.len >= 38), 3],
+  ['long20', 'Lengthen a runway to 51 tiles for the 737', g => g._rws.some(r => r.len >= 51), 3],
   ['special', 'Unlock a specialty aircraft', g => Object.keys(g.state.unlocks).length > 0, 3],
-  ['heavy1', 'Build a heavy stand and 50 tiles of runway', g => g._stands.some(s => s.size === 'L' && s.kind === 'pax') && g._rws.some(r => r.len >= 50), 3],
+  ['heavy1', 'Build a heavy stand and 63 tiles of runway', g => g._stands.some(s => s.size === 'L' && s.kind === 'pax') && g._rws.some(r => r.len >= 63), 3],
   ['queen', 'Welcome a 747', g => !!g.state.spotted.b744, 4],
 ];
 // ---- specialty aircraft --------------------------------------------------------------------------
@@ -135,7 +135,8 @@ export function adviceTick(g) {
   if (!g._rws.length) add('rwy', 'bad', 'There is no runway.');
   for (const r of g._rws) if (!g.conns(r.id).length) add('rc' + r.id, 'bad', 'Runway ' + r.names.join('/') + ' has no taxiway.', ...mid(r));
   let turned = false; for (const s of g._stands) if (turnRound(g, s)) turned = true; if (turned) { st.mapRev++; refresh(g); } // one that has been left empty since
-  for (const s of g._stands) if (!s.linked) {
+  for (const o of g._byKind.garamp || []) if (!g._stands.some(s => s.par === o.id && s.linked)) add('gr' + o.id, 'warn', 'The GA ramp needs taxiway at both lanes of its open end, one to come in by and one to leave by.', ...mid(o));
+  for (const s of g._stands) if (!s.linked && !s.par) {
     const e = standEntry(s), on = e >= 0 && st.ground[e] === G.TAXI, r = on ? -1 : wayOut(g, s), shut = e < 0 || !!st.occ[e], n = (isHangar(s) ? 'Hangar ' : s.size === 'S' ? 'The small stand ' : s.kind === 'ga' ? 'The private ramp ' : 'Stand ') + s.code;
     // the ring goes round the place where the taxiway is missing, but round the stand itself when something else stands there
     add('st' + s.id, 'warn', on ? n + ' has no taxi route to a runway.' : r >= 0 && s.aircraft && (s.size === 'S' || s.kind === 'ga') ? n + ' is cut off behind the tail. It turns to the taxiway once it is empty.' : r >= 0 ? n + ' faces the wrong way: its tail has to point at the taxiway. Move it and turn it.' : shut ? n + ' is blocked behind the tail, where its taxiway has to be.' : n + (s.kind === 'ga' && s.w === 2 ? ' needs taxiway along its whole tail.' : ' ' + (isHangar(s) ? 'needs taxiway in front of the middle of its door.' : 'needs taxiway behind the tail, at its middle.')), ...(shut || r >= 0 ? mid(s) : [e % N + .5, Math.floor(e / N) + .5]));

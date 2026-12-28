@@ -19,7 +19,7 @@ const SUNX = SUN[0] / SUN[2], SUNY = SUN[1] / SUN[2];
 const STEP = 0.35;                                   // terrain step height in tiles
 const hash = (x, y) => { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return (h ^ (h >>> 16)) >>> 0; };
 const ROTOR = { r44: [5.03, 2, .75, 2], as50: [5.35, 3, .93, 2], ec35: [5.1, 4, 0, 0], a139: [6.9, 5, 1.35, 4], s92: [8.58, 4, 1.68, 4] }; // radius in metres and blades: main, tail
-const PROPS = { l188: 'G', cv58: 'G', cv44: 'D', at72: 'M', b190: 'Q', sr22: 'T', p180: 'V', c208: 'S', be20: 'S', pa31: 'S', b350: 'Q', pc12: 'Q', dhc6: 'S', c172: 'T', l1049: 'C', sgt: 'G', dc3: 'D', dh8d: 'M', dh8f: 'M', dh7f: 'H', c295: 'M', c130: 'M', b377: 'L' };
+const PROPS = { l188: 'G', cv58: 'G', cv44: 'D', at72: 'M', at42: 'M', at7f: 'M', pa28: 'T', pa46: 'T', tbm9: 'Q', b190: 'Q', sr22: 'T', p180: 'V', c208: 'S', be20: 'S', pa31: 'S', b350: 'Q', pc12: 'Q', dhc6: 'S', c172: 'T', l1049: 'C', sgt: 'G', dc3: 'D', dh8d: 'M', dh8f: 'M', dh7f: 'H', c295: 'M', c130: 'M', b377: 'L' };
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, mod = (a, n) => ((a % n) + n) % n;
 const CELL = 64, RIM = 6;                              // the kept picture is painted in squares of this many pixels; blurred light needs a rim around them
 
@@ -41,7 +41,7 @@ const spot = o => (o.type === 'ramp_m' && o.w === 2 && !isDiag(o) ? 'g_ramp2_r' 
 // vehicles that share another one's looks
 const LOOK = { recov: 'pushback' };
 // where the burning engine is, in metres from the middle: forward, right, up
-const REAR = new Set(['c750', 'cl35', 'lj45', 'md83', 'c25b', 'crj9', 'glf6', 'c501', 'e50p', 'e55p', 'fa50', 'f900', 'fa7x', 'b722', 'sf50', 'hdjt', 'cf18', 'f16', 'f35a', 'ct14']);
+const REAR = new Set(['c750', 'cl60', 'g280', 'glf4', 'glf5', 'ga7c', 'cl35', 'lj45', 'md83', 'c25b', 'crj9', 'glf6', 'c501', 'e50p', 'e55p', 'fa50', 'f900', 'fa7x', 'b722', 'sf50', 'hdjt', 'cf18', 'f16', 'f35a', 'ct14']);
 function engineOf(type, A) { const L = AIRCRAFT[type].len; if (A.prop1 || A.prop0) { const p = [A.prop0, A.prop1, A.prop2, A.prop3].filter(Boolean).sort((a, b) => b[1] - a[1])[0]; return [p[0] - L * .04, p[1], p[2]]; } if (REAR.has(type)) return [-L * .3, L * .07, L * .1]; const n = A.nav_r || [0, L * .45, L * .08], r = Math.abs(n[1]) * .34; return [L * .04, r, Math.max(1.4, n[2] * .5)]; }
 const UNIT = [0, 1, 2, 3, 6, 11, 12, 13]; // where the picture pages sit; number four is the paver's
 export class Renderer {
@@ -214,7 +214,7 @@ export class Renderer {
       else if (t === G.APRON || this.nook[i]) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0);
       else if (this.curb.has(i) && t !== G.STAND && t !== G.ROAD && t !== G.TAXI) { const m = this.curb.get(i); if (m === true) this.put(g, 'g_base', x, y, 0, null, null, 1, 0); else { this.put(g, t === G.APRON ? 'g_apron_' + h % 4 : 'g_grass_' + h % 8, x, y, z, null, null, t === G.APRON ? 1 : 0, un); for (const o of m) { const n = this.paver.curb(o, x, y); if (n) this.put(g, n, x, y, z, null, null, 1, un); } } }
       else if ((t === G.BUILDING || t === G.STAND) && turned(i)) { let ap = 0; for (let k = 0; k < 4; k++) if (st.ground[(y + DIR[k][1]) * N + x + DIR[k][0]] === G.APRON) ap++; if (ap) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0); else this.put(g, 'g_grass_' + h % 8, x, y, 0, null, null, 0, 0); }
-      else if (t === G.BUILDING) { const o = st.objects[st.occ[i]], gn = o && ITEMS[o.type].green; if (o && ITEMS[o.type].still) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0); else this.put(g, gn ? 'g_grass_' + h % 8 : 'g_base', x, y, 0, null, null, gn ? 0 : 1, 0); }
+      else if (t === G.BUILDING) { const o = st.objects[st.occ[i]], gn = o && (ITEMS[o.type].green || o.type === 'garamp'); if (o && ITEMS[o.type].still) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0); else this.put(g, gn ? 'g_grass_' + h % 8 : 'g_base', x, y, 0, null, null, gn ? 0 : 1, 0); }
       else if (t !== G.STAND) {
         const m = t === G.ROAD || t === G.TAXI ? this.verge(st, x, y, t, turned) : null, k0 = m && m[0], full = k0 && m.every(k => k === k0) && k0 !== 't' && k0 !== 'k'; // concrete right up to the kerb wherever there is concrete next door
         if (full) this.put(g, k0 === 'b' ? 'g_base' : 'g_apron_' + h % 4, x, y, z, null, null, 1, un);
@@ -232,6 +232,7 @@ export class Renderer {
     for (let y = 1; y < N; y++) for (let x = 1; x < N; x++) { if (all(x, y, isR)) this.put(g, 'g_road_fill', x - .5, y - .5, 0, null, null, 1, 0); }
     for (let x = 0; x < N; x++) { this.put(g, 'edge_y_' + hash(x, 7) % 3, x, N - 1, 0, null, null, 2, 0); this.put(g, 'edge_x_' + hash(x, 9) % 3, N - 1, x, 0, null, null, 2, 0); }
     const rws = Object.values(st.objects).filter(o => o.type === 'runway').sort((a, b) => a.len - b.len || b.id - a.id); this.rws = rws; for (const o of rws) this.addRunway(o, g, this.under(o)); // where two cross, the longest one keeps its paint
+    for (let i = 0; i < rws.length; i++) for (let j = 0; j < i; j++) if (rws[i].axis !== rws[j].axis && this.under(rws[j], rws[i]).length) for (const [n, x, y] of this.paver.crossing(rws[i], rws[j])) this.put(g, n, x, y, 0, null, null, this.rwMode(rws[i]), 0);
     for (const id in st.objects) if (st.objects[id].type !== 'runway') this.addObject(st, st.objects[id]);
     for (const L of game._links || []) this.addLink(st, L, this.stat, this.gshadow);
     this.pools(st, road);
@@ -263,6 +264,7 @@ export class Renderer {
     if (ITEMS[o.type] && ITEMS[o.type].still) return this.standing(o, S, tint);
     const it = ITEMS[o.type]; if (!it) return; const r = it.rots === 1 ? 0 : it.rots === 2 ? o.rot % 2 : o.rot;
     if (o.type === 'letters') { const C = o.c && o.c[0] || '#f3f0e6'; for (const [n, x, y] of this.paver.letters(o, st.icao, C)) this.put(g || this.ghostG, n, x, y, 0, null, null, 1, 0); if (!g && this.paver.dirty.length) this.paver.sync(this); return; }
+    if (o.par) return; if (o.type === 'garamp') { for (const [n, x, y] of this.paver.ramp(o)) this.put(g || this.ghostG, n, x, y, 0, null, null, 1, 0); if (!g && this.paver.dirty.length) this.paver.sync(this); return; }
     if (it.cat === 'stands') { this.put(g, spot(o), o.x, o.y, 0, null, null, 1, 0); return; }
     if (g) for (let j = 0; j < o.h; j++) for (let i = 0; i < o.w; i++) if (!it.lane || (o.rot & 1 ? i : j) !== 1) this.put(g, it.green ? 'g_grass_' + (i + j) % 8 : 'g_base', o.x + i, o.y + j, 0, null, null, it.green ? 0 : 1, 0); const [t1, t2] = this.tins(o);
     this.put(S, facing(o, r), o.x, o.y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, facing(o, r) + '~s', o.x, o.y, 0);
@@ -282,8 +284,8 @@ export class Renderer {
   }
   rwMode(o) { const i = this.rwL ? this.rwL.indexOf(o.id) : -1; return i < 0 ? 1 : 8 + i; }
   // the stretches of a runway that lie under a longer one: [from, to] along it
-  under(o) {
-    const out = [], A = AXIS[o.axis].u, a = rwOrg(o); for (const r of this.rws) { if (r === o || r.axis === o.axis || r.len < o.len || r.len === o.len && r.id > o.id) continue; const B = AXIS[r.axis].u, b = rwOrg(r), sin = A[0] * B[1] - A[1] * B[0], cos = Math.abs(A[0] * B[0] + A[1] * B[1]), dx = b[0] - a[0], dy = b[1] - a[1], p = (dx * B[1] - dy * B[0]) / sin, q = (dx * A[1] - dy * A[0]) / sin, h = (1.5 + 1.5 * cos) / Math.abs(sin); if (p > -h && p < o.len + h && q > -h && q < r.len + h) out.push([p - h, p + h]); } return out;
+  under(o, only) {
+    const out = [], A = AXIS[o.axis].u, a = rwOrg(o); for (const r of this.rws) { if (r === o || only && r !== only || r.axis === o.axis || r.len < o.len || r.len === o.len && r.id > o.id) continue; const B = AXIS[r.axis].u, b = rwOrg(r), sin = A[0] * B[1] - A[1] * B[0], cos = Math.abs(A[0] * B[0] + A[1] * B[1]), dx = b[0] - a[0], dy = b[1] - a[1], p = (dx * B[1] - dy * B[0]) / sin, q = (dx * A[1] - dy * A[0]) / sin, h = (1.5 + 1.5 * cos) / Math.abs(sin); if (p > -h && p < o.len + h && q > -h && q < r.len + h) out.push([p - h, p + h]); } return out;
   }
   // a spot for the windsock: on grass beside the runway, near its middle
   sockAt(st, o) {
@@ -508,6 +510,7 @@ export class Renderer {
     if (O.way) { const P = O.way.p; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy) || 1, nx = -dy / n * .075, ny = dx / n * .075, c = i <= O.way.free ? [.45, 1, .55, .9] : [1, .72, .2, .85]; if (i > O.way.free && i % 2) continue; for (const [x, y] of [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] + nx, a[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]]) this.pv(o, x, y, 0, c); } }
     if (O.block && O.block.visible && !O.block.gone && O.block.z < 1) { const B = O.block, R = AIRCRAFT[B.type].len / 36 + .25, k = 30; for (let i = 0; i < k; i++) { const a = i / k * TAU, b = (i + 1) / k * TAU, p = (q, r) => [B.x + Math.cos(q) * r, B.y + Math.sin(q) * r], c = [1, .28, .2, .9]; for (const z of [p(a, R), p(b, R), p(b, R + .11), p(a, R), p(b, R + .11), p(a, R + .11)]) this.pv(o, z[0], z[1], 0, c); } }
     for (const q of O.shapes || []) { const p = q.p, c = q.c ? q.c : q.ok ? [.35, 1, .5, .42] : [1, .22, .16, .5]; if (p.length > 4) for (let i = 0, n = p.length; i < n / 2 - 1; i++) for (const k of [i, i + 1, n - 2 - i, i, n - 2 - i, n - 1 - i]) this.pv(o, p[k][0], p[k][1], 0, c); else for (const k of [0, 1, 2, 0, 2, 3]) this.pv(o, p[k][0], p[k][1], 0, c); }
+    if (O.ramps) { const b = .5 + .5 * Math.sin(this.time * 3.4), q = O.ramps.o === 'lounge' ? [.35, .78, 1] : [1, .84, .25]; for (const p of O.ramps.l) { const n = p.length, [cx, cy] = [p.reduce((a, c) => a + c[0], 0) / n, p.reduce((a, c) => a + c[1], 0) / n]; for (let i = 0; i < n; i++) { const A = p[i], B = p[(i + 1) % n], w = .17, k = c => { const d = Math.hypot(c[0] - cx, c[1] - cy) || 1; return [c[0] - (c[0] - cx) / d * w * 1.41, c[1] - (c[1] - cy) / d * w * 1.41]; }, C = k(B), D = k(A), f = [...q, .16 + .14 * b], e = [...q, .75 + .25 * b]; for (const z of [[cx, cy], A, B]) this.pv(o, z[0], z[1], 0, f); for (const z of [A, B, C, A, C, D]) this.pv(o, z[0], z[1], 0, e); } } } // the ramps that go with it
     for (const l of O.lines) { const dx = l[2] - l[0], dy = l[3] - l[1], n = Math.hypot(dx, dy) || 1, nx = -dy / n * .07, ny = dx / n * .07, cc = l[4]; this.pv(o, l[0] + nx, l[1] + ny, 0, cc); this.pv(o, l[2] + nx, l[3] + ny, 0, cc); this.pv(o, l[2] - nx, l[3] - ny, 0, cc); this.pv(o, l[0] + nx, l[1] + ny, 0, cc); this.pv(o, l[2] - nx, l[3] - ny, 0, cc); this.pv(o, l[0] - nx, l[1] - ny, 0, cc); }
     if (O.sel) { const { x, y, r } = O.sel, k = 28, w = .09, ph = this.time * .6; for (let i = 0; i < k; i += 2) { const a = i / k * TAU + ph, b = (i + 1) / k * TAU + ph, p = (q, e) => [x + Math.cos(q) * (r + e), y + Math.sin(q) * (r + e)], A = p(a, 0), B = p(b, 0), C = p(b, w), D = p(a, w), cc = [1, .95, .5, .95]; for (const z of [A, B, C, A, C, D]) this.pv(o, z[0], z[1], 0, cc); } }
     if (O.grid && this.gridRev !== st.mapRev) { const g = this.gridB; g.n = 0; g.dirty = true; this.gridRev = st.mapRev; const cc = [1, 1, 1, .13]; for (let py = 0; py < 5; py++) for (let px = 0; px < 5; px++) if (own(px, py)) { const x = BORDER + px * PARCEL, y = BORDER + py * PARCEL; for (let k = 0; k <= PARCEL; k++) { this.pv(g, x + k, y, 0, cc); this.pv(g, x + k, y + PARCEL, 0, cc); this.pv(g, x, y + k, 0, cc); this.pv(g, x + PARCEL, y + k, 0, cc); } } }
@@ -560,7 +563,7 @@ export class Renderer {
       if ((o.type === 'tower' || o.type === 'tower_l') && t % 2 < .25) this.glow(GL, o.x + o.w / 2, o.y + o.h / 2, o.type === 'tower' ? 1.95 : 3.5, 10, [255, 50, 40], .9 * (.35 + .65 * nt), 0, 0, 2);
     }
     if (this.overlay.doomed) for (const id of this.overlay.doomed) { const o = st.objects[id], it = o && ITEMS[o.type]; if (it && it.tool === 'place' && it.cat !== 'stands') this.addObject(st, o, null, this.ghostB, null, 2); }
-    const gh = this.overlay.ghost; if (gh) { const it = ITEMS[gh.type], tn = gh.ok ? 1 : 2; if (it && it.cat === 'stands' && isDiag(gh)) this.turnedGround(gh, this.ghostG); else if (it && it.cat === 'stands') this.put(this.ghostG, spot(gh), gh.x, gh.y, 0, null, null, 1, 0); else if (it && it.tool === 'place') { this.addObject(st, gh, null, this.ghostB, null, tn); if (gh.link) this.addLink(st, gh.link, this.ghostB, null, tn); } }
+    const gh = this.overlay.ghost; if (gh) { const it = ITEMS[gh.type], tn = gh.ok ? 1 : 2; if (it && it.cat === 'stands' && isDiag(gh)) this.turnedGround(gh, this.ghostG); else if (it && it.cat === 'stands' && gh.type !== 'garamp') this.put(this.ghostG, spot(gh), gh.x, gh.y, 0, null, null, 1, 0); else if (it && it.tool === 'place') { this.addObject(st, gh, null, this.ghostB, null, tn); if (gh.link) this.addLink(st, gh.link, this.ghostB, null, tn); } }
     this.particles(st, dt);
   }
 

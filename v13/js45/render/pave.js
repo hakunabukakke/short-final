@@ -3,7 +3,7 @@
 // distance field, so whatever meets joins with proper fillets. The result goes into an extra atlas page as plain colour; alpha is 1 + the night glow code, 0 where there is nothing.
 import { arcAt, insideArc } from '../sim/arc.js';
 import { N, G } from '../config.js';
-import { isEven, tailPoint, tailTiles, frameOf, D8, AXIS, turn8, dir8, rwOrg, rwLat, face8 } from '../sim/geom.js';
+import { isEven, tailPoint, tailTiles, frameOf, D8, AXIS, turn8, dir8, rwOrg, rwLat, rwAlong, face8, gaParts } from '../sim/geom.js';
 import { standEntry } from '../sim/graph.js';
 
 const M = 18, HW = 7.6, SH = 1.15, S2 = Math.SQRT1_2, W = 2048, TW = 98, TH = 50, OX = 49, OY = 1;      // metres per tile, half width, shoulder; tile slots are 98 x 50
@@ -90,6 +90,42 @@ export class Paver {
         const g = .93 + .1 * (hs2(Math.floor(u / .5), Math.floor(v / .5)) - .5); if (on(X, Y)) { const e = on(X - .07, Y) && on(X + .07, Y) && on(X, Y - .07) && on(X, Y + .07) ? 1 : .8; return [c[0] * g * e, c[1] * g * e, c[2] * g * e]; } for (const [p, q] of [[.16, 0], [-.16, 0], [0, .16], [0, -.16]]) if (on(X + p, Y + q)) return [.26 * g, .27 * g, .17 * g]; return null; }); if (n) out.push([n, o.x + i, o.y + j]);
     } return out;
   }
+  // A GA ramp, painted for all its tiles: asphalt with a lane in, six spots with tie-downs, a lane out, and grass between the mouths.
+  ramp(o) {
+    const P = gaParts(o), D = D8[P.d], V = D8[P.v], [ax, ay] = P.at(0, 0), x0 = ax + (D[0] < 0 || V[0] < 0 ? 1 : 0), y0 = ay + (D[1] < 0 || V[1] < 0 ? 1 : 0), out = [], len = 126, wid = 54;
+    const line = (u, v) => { // metres to the nearest yellow line
+      let d = 99; const sg = (a, b, c, e) => { const x = c - a, y = e - b, k = Math.max(0, Math.min(1, ((u - a) * x + (v - b) * y) / (x * x + y * y))); d = Math.min(d, Math.hypot(u - a - x * k, v - b - y * k)); }; const last = 27 + 18 * 5 - 7; sg(0, 9, last, 9); sg(0, 45, last, 45);
+      for (let k = 0; k < 6; k++) { const c = 27 + 18 * k; for (const s of [1, -1]) { const q = s > 0 ? 9 : 45, cx = c - 7, cy = q + 7 * s; if (u >= cx - .3 && (v - cy) * s <= .3) d = Math.min(d, Math.abs(Math.hypot(u - cx, v - cy) - 7)); } sg(c, 16, c, 38); } return d;
+    }, mark = (u, v) => { // white: tie-downs under wings and tail, and arrows at the mouths
+      for (let k = 0; k < 6; k++) { const c = 27 + 18 * k, a = Math.abs(u - c), b = v - 27; if (Math.abs(a - 4.6) < 1 && Math.abs(b) < .22 || Math.abs(a - 4.6) < .22 && Math.abs(b) < 1 || a < 1.1 && Math.abs(b + 5) < .22) return true; if (k && Math.abs(u - c + 9) < .16 && v > 20 && v < 34) return true; }
+      for (const [q, s] of [[9, 1], [45, -1]]) { const t = (u - 12) * s, w = Math.abs(v - q + 4 * s); if (t > -3 && t < 1 && w < .3 || t >= 1 && t < 3.4 && w < (3.4 - t) * .55) return true; } return false;
+    };
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 7; i++) {
+      const [tx, ty] = P.at(i, j), n = this.art(['R', P.d, i, j, tx & 3, ty & 3].join(), (a, b, T) => {
+        const X = tx + a / M - x0, Y_ = ty + b / M - y0, u = (X * D[0] + Y_ * D[1]) * M, v = (X * V[0] + Y_ * V[1]) * M, tex = T.at(tx + a / M, ty + b / M), e = Math.min(v, wid - v, len - u), r = 8, cu = len - r, cv = v < wid / 2 ? r : wid - r; let E = e; if (u > cu && (v < r || v > wid - r)) E = r - Math.hypot(u - cu, v - cv);
+        const I = u > 9 ? Math.hypot(Math.max(0, u - 9), v - 27) - 6.5 : Math.abs(v - 27) - 6.5; E = Math.min(E, I); if (E < -SH) return null; if (E < 0) return [SHO[0] * tex, SHO[1] * tex, SHO[2] * tex];
+        let c = [RAMP[0] * tex * 1.12, RAMP[1] * tex * 1.12, RAMP[2] * tex * 1.12]; const mix = (q, k) => { c = c.map((w, n) => w + (q[n] - w) * k); }; if (Math.abs(((u + 4.5) % 9) - 4.5) < .09 || Math.abs(((v + 4.5) % 9) - 4.5) < .09) mix(DARK, .22);
+        const k = (E - .75) / .2; if (k * k < 6) mix(EDGE, .78 * Math.exp(-k * k)); if (mark(u, v)) mix(PAINT, .9); const l = line(u, v); if (l < .34) { mix(DARK, .45); if (l < .2) mix(YEL, 1); } return c; });
+      if (n) out.push([n, tx, ty]);
+    } return out;
+  }
+  // Another runway runs through the last stretch of this one: room enough to turn round, no bay.
+  meets(st, rw, e) {
+    const o = rwOrg(rw), A = AXIS[rw.axis], s = e ? -1 : 1, q = e ? rw.len : 0; for (const id in st.objects) { const r = st.objects[id]; if (r.type !== 'runway' || r.axis === rw.axis) continue;
+      for (let u = -1; u <= 4; u++) for (const v of [-1.1, 0, 1.1]) { const x = o[0] + A.u[0] * (q + u * s) + A.v[0] * v, y = o[1] + A.u[1] * (q + u * s) + A.v[1] * v, p = rwAlong(r, x, y); if (p > -.2 && p < r.len + .2 && Math.abs(rwLat(r, x, y)) < 1.2) return true; } } return false;
+  }
+  // Where two runways cross there is one sheet of asphalt: a, painted last, would run its shoulder and edge line across b. Gives [sprite, x, y] to lay on top.
+  crossing(a, b) {
+    const out = [], q = this.rwTone || (this.rwTone = (() => { const c = this.atlas.toCanvas('g_rwy_0_c0'); if (!c) return [.25, .25, .27]; const w = c.width, h = c.height, d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data, S = this.atlas.sprites.g_rwy_0_c0, t = [0, 0, 0]; let n = 0; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const X = (i - S.ox) / 48, Y = (j - S.oy) / 24, v = Math.abs((Y - X) / 2 - 1.5) * M; if (v < 9 || v > 13 || d[(j * w + i) * 4 + 3] < 200) continue; n++; for (let k = 0; k < 3; k++) t[k] += d[(j * w + i) * 4 + k] / 255; } return n ? t.map(v => v / n) : [.25, .25, .27]; })());
+    const oa = rwOrg(a), ob = rwOrg(b), A = AXIS[a.axis], B = AXIS[b.axis], sin = A.u[0] * B.u[1] - A.u[1] * B.u[0], p = ((ob[0] - oa[0]) * B.u[1] - (ob[1] - oa[1]) * B.u[0]) / sin, cx = oa[0] + A.u[0] * p, cy = oa[1] + A.u[1] * p, R = 1.8 / Math.abs(sin) + 1.2, f = v => (v * M).toFixed(1);
+    for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
+      if (x < 0 || y < 0 || x >= N || y >= N || Math.abs(rwLat(a, x + .5, y + .5)) > 1.7 || Math.abs(rwLat(b, x + .5, y + .5)) > 1.7) continue; const fr = (r, o) => [f(o[0] - x), f(o[1] - y), r.axis, f(r.len)];
+      const n = this.art(['X', ...fr(a, oa), ...fr(b, ob), x & 3, y & 3].join(), (i, j, T) => {
+        const X = x + i / M, Y = y + j / M, va = Math.abs(rwLat(a, X, Y)) * M, vb = Math.abs(rwLat(b, X, Y)) * M, ua = rwAlong(a, X, Y) * M, ub = rwAlong(b, X, Y) * M; if (va < 13.8 || va > 16.5 || vb > 14.83 || ua < 0 || ua > a.len * M || ub < 0 || ub > b.len * M) return null;
+        const t = T.at(X, Y), k = 1.0 + (t - 1) * .7; if (vb > 14.17) return va > 14.17 ? [.87 * .94, .86 * .94, .80 * .92] : null; return [q[0] * k, q[1] * k, q[2] * k]; });
+      if (n) out.push([n, x, y]);
+    } return out;
+  }
   // A piece of a two-digit runway number, for the tile whose corner lies cx, cy before the middle of it. U the way it is read, R to the right of that.
   digit(txt, cx, cy, U, R) {
     if (!this.dig) this.dig = new Map(); let D = this.dig.get(txt); if (!D) { // drawn once, big, then looked up
@@ -106,9 +142,9 @@ export class Paver {
 
   // Everything paved with taxiway: returns what to draw, [[sprite, x, y, on a runway's strip]], plus lights and holding points.
   build(st, gr, open) {
-    const P = new Map(), L = new Map(), out = [], T = (x, y) => x >= 0 && y >= 0 && x < N && y < N && st.ground[y * N + x] === G.TAXI, arms = new Map(), holds = [];
+    const P = new Map(), L = new Map(), out = [], T = (x, y) => x >= 0 && y >= 0 && x < N && y < N && st.ground[y * N + x] === G.TAXI && !gr.lanes.has(y * N + x), arms = new Map(), holds = [];
     const { add, strip, bend } = shapes(P, L, HW);
-    for (const t of gr.taxis) { const a = []; for (let d = 0; d < 8; d++) if (gr.links[t] >> d & 1) a.push(d); arms.set(t, a); }
+    for (const t of gr.taxis) { if (gr.lanes.has(t)) continue; const a = []; for (let d = 0; d < 8; d++) if (gr.links[t] >> d & 1) a.push(d); arms.set(t, a); }
     const one = new Set(), L0 = new Map(); for (const id in st.objects) { const o = st.objects[id]; if (!o.size) continue; if (o.tail !== undefined) { this.half(o, arms, { strip, bend }, one, L0); continue; } if (isEven(o)) { if (tailTiles(o, N).every(t => arms.has(t))) { const [x, y] = tailPoint(o), F = frameOf(o); strip(x, y, x + F.ux * .5, y + F.uy * .5); } continue; } const a = arms.get(standEntry(o)), d = face8(o.rot); if (a && !a.includes(d)) a.push(d); }
     for (const id in gr.conns) {
       const rw = st.objects[id]; if (!rw) continue; const o = rwOrg(rw), A = AXIS[rw.axis], R = [o[0] * M, o[1] * M, A.u[0], A.u[1], rw.len * M]; let lo = false, hi = false;
@@ -119,7 +155,7 @@ export class Paver {
         if (!c.end && gr.conns[id].some(q => q.t === c.t && q !== c && !q.end)) { const l0 = rwLat(rw, x, y), px = x - A.v[0] * l0, py = y - A.v[1] * l0; add(P, [3, x * M, y * M, px * M, py * M, ...R, 9], Math.min(x, px) - 1.3, Math.min(y, py) - 1.3, Math.max(x, px) + 1.3, Math.max(y, py) + 1.3); } // two ways in from one tile: pave between them
         holds.push([5, x * M, y * M, ux, uy]); add(L, holds[holds.length - 1], x - .75, y - .75, x + .75, y + .75);
       }
-      for (const e of [0, 1]) if (!(e ? hi : lo)) { const q = e ? rw.len : 0, x = o[0] + A.u[0] * q, y = o[1] + A.u[1] * q, s = e ? -1 : 1, ux = A.u[0] * s, uy = A.u[1] * s, p = [4, x * M, y * M, ux, uy]; p.rw = rw; add(P, p, Math.min(x, x + ux * 3.7) - 1.2, Math.min(y, y + uy * 3.7) - 1.2, Math.max(x, x + ux * 3.7) + 1.2, Math.max(y, y + uy * 3.7) + 1.2); }
+      for (const e of [0, 1]) if (!(e ? hi : lo) && !this.meets(st, rw, e)) { const q = e ? rw.len : 0, x = o[0] + A.u[0] * q, y = o[1] + A.u[1] * q, s = e ? -1 : 1, ux = A.u[0] * s, uy = A.u[1] * s, p = [4, x * M, y * M, ux, uy]; p.rw = rw; add(P, p, Math.min(x, x + ux * 3.7) - 1.2, Math.min(y, y + uy * 3.7) - 1.2, Math.max(x, x + ux * 3.7) + 1.2, Math.max(y, y + uy * 3.7) + 1.2); }
     }
     // one tile between a taxiway and an angled stand on a shared ramp: that is ramp, with the line running over it
     const bare = new Set(), P0 = new Map(), arcs = new Map(), at = (a, b) => dir8(b % N - a % N, Math.floor(b / N) - Math.floor(a / N)), no = (t, d) => P0.set(t, [...(P0.get(t) || []), d]);

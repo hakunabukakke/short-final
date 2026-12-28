@@ -1,7 +1,7 @@
 // Taxi network: connectivity, runway connections, route search, smooth paths.
 import { N, G, AIRCRAFT, isHangar } from '../config.js';
 import { idx, inMap, clamp, LEN } from './util.js';
-import { D8, AXIS, dir8, turn8, rwOrg, rwAlong, rwLat, tilesOf, frameOf, face8, ang8 } from './geom.js';
+import { D8, AXIS, dir8, turn8, rwOrg, rwAlong, rwLat, tilesOf, frameOf, face8, ang8, gaParts } from './geom.js';
 
 const NN = N * N;
 export const STRIP = 3;         // taxiway tiles this close to a runway end, in line with it, count as runway
@@ -40,8 +40,8 @@ export function tileLinks(ground, KIND, taken, corner = new Map()) {
 }
 
 // Where taxiways meet a runway: {t, p, lat, dir (heading leaving the runway), end, main (the taxiway leads straight in)}
-function connsOf(rw, ground, links) {
-  const list = [], T = (x, y) => inMap(x, y) && ground[idx(x, y)] === G.TAXI, A = AXIS[rw.axis], own = new Set(tilesOf(rw).map(([x, y]) => idx(x, y))), seen = new Set(), L = rw.len;
+function connsOf(rw, ground, links, lanes) {
+  const list = [], T = (x, y) => inMap(x, y) && ground[idx(x, y)] === G.TAXI && !lanes.has(idx(x, y)), A = AXIS[rw.axis], own = new Set(tilesOf(rw).map(([x, y]) => idx(x, y))), seen = new Set(), L = rw.len;
   for (const [x, y] of tilesOf(rw)) for (let k = 0; k < 8; k++) {
     const tx = x + D8[k][0], ty = y + D8[k][1]; if (!T(tx, ty)) continue; const t = idx(tx, ty); if (seen.has(t)) continue; seen.add(t);
     const cx = tx + .5, cy = ty + .5, p = rwAlong(rw, cx, cy), l = rwLat(rw, cx, cy);
@@ -64,14 +64,17 @@ export function graphOf(g) {
   const st = g.state;
   if (g._graph && g._graph.rev === st.mapRev) return g._graph;
   const { ground, objects } = st, { links, corner, list: taxis } = tileLinks(ground, G.TAXI, g._q4), roads = tileLinks(ground, G.ROAD, g._q4, corner);
+  const lanes = new Set(); for (const id in objects) if (objects[id].type === 'garamp') { // the two lanes of a GA ramp lead along it and out at the open end, nowhere else
+    const P = gaParts(objects[id]); for (const L of [P.in, P.out]) L.forEach(([x, y], i) => { if (!inMap(x, y)) return; const t = idx(x, y); lanes.add(t); const cut = links[t] & ~((i < 6 ? 1 << P.d : 0) | 1 << ((P.d + 4) & 7)); links[t] &= ~cut; for (let m = 0; m < 8; m++) if (cut >> m & 1) links[idx(x + D8[m][0], y + D8[m][1])] &= ~(1 << ((m + 4) & 7)); });
+  }
   // A tile that touches the taxiways on both its sides, for a stand at 45 degrees: straight off the corner into the stand, instead of round the square.
   const nips = new Map(), plain = links.slice(); for (const id in objects) { const o = objects[id]; if (!o.size || !(o.rot > 3)) continue; const t = standEntry(o); if (t < 0 || ground[t] !== G.TAXI) continue; const f = face8(o.rot), b = (f + 4) & 7, x = t % N + D8[b][0], y = Math.floor(t / N) + D8[b][1]; if (!inMap(x, y) || ground[idx(x, y)] !== G.TAXI || plain[t] !== (1 << ((b + 1) & 7) | 1 << ((b + 7) & 7))) continue; nips.set(t, { n: idx(x, y), b, f, s: [idx(t % N, y), idx(x, Math.floor(t / N))] }); }
   for (const [t, q] of nips) { links[t] |= 1 << q.b; links[q.n] |= 1 << q.f; }
-  const gr = g._graph = { nips, plain, both: new Map(), rev: st.mapRev, comp: new Int32Array(NN), conns: {}, cross: new Map(), strip: new Map(), links, corner, taxis, roads: roads.links, roadList: roads.list };
+  const gr = g._graph = { lanes, nips, plain, both: new Map(), rev: st.mapRev, comp: new Int32Array(NN), conns: {}, cross: new Map(), strip: new Map(), links, corner, taxis, roads: roads.links, roadList: roads.list };
   const rws = []; for (const id in objects) if (objects[id].type === 'runway') rws.push(objects[id]);
   if (rws.length > 1) { const seen = new Map(); for (const rw of rws) for (const [x, y] of tilesOf(rw)) { const t = idx(x, y), l = seen.get(t); if (!l) seen.set(t, [rw.id]); else { l.push(rw.id); gr.both.set(t, l); } } } // where runways cross
   for (const rw of rws) {
-    const list = gr.conns[rw.id] = connsOf(rw, ground, links), own = new Set(tilesOf(rw).map(([x, y]) => idx(x, y))), at = new Set(list.map(c => c.t * 8 + c.dir));
+    const list = gr.conns[rw.id] = connsOf(rw, ground, links, lanes), own = new Set(tilesOf(rw).map(([x, y]) => idx(x, y))), at = new Set(list.map(c => c.t * 8 + c.dir));
     for (const c of list) { // straight over to the other side
       if (c.end) continue; const d = (c.dir + 4) & 7; let x = c.t % N + D8[d][0], y = ((c.t / N) | 0) + D8[d][1]; while (inMap(x, y) && own.has(idx(x, y))) { x += D8[d][0]; y += D8[d][1]; }
       if (inMap(x, y) && at.has(idx(x, y) * 8 + d)) gr.cross.set(c.t * 8 + d, { to: idx(x, y), rw: rw.id });
@@ -103,13 +106,17 @@ export function standEntry(s) {
   const f = frameOf(s), k = f.n / 2 + f.step, x = Math.floor(f.cx - f.ux * k + 1e-6), y = Math.floor(f.cy - f.uy * k + 1e-6);
   return inMap(x, y) ? idx(x, y) : -1;
 }
+// The tile before the nose: where whoever parked itself on a GA ramp rolls on to.
+export const ahead = s => { const [dx, dy] = D8[face8(s.rot)], x = s.x + dx, y = s.y + dy; return inMap(x, y) ? idx(x, y) : -1; };
 export function standLinked(g, s) {
   const gr = graphOf(g), e = standEntry(s);
+  if (s.par) { const q = ahead(s); if (q < 0 || !gr.lanes.has(q) || !gr.lanes.has(e) || !gr.hasRw[gr.comp[q]]) return false; } // a way in and a way out
   return e >= 0 && g.state.ground[e] === G.TAXI && !!gr.hasRw[gr.comp[e]];
 }
 // Where the aircraft's centre comes to rest.
 export function parkPoint(s, type) {
   const L = LEN(type), F = frameOf(s), n = F.n; let gap = s.size === 'S' ? .12 : s.size === 'M' ? .35 : .55;
+  if (s.par) gap = (n - L) / 2;
   if (isHangar(s)) gap = s.kind === 'ph' ? Math.max(.1, n - L - .1) : Math.max(.15, n - L - .34); // just inside the door, where one can see that it is home
   if (gap + L > n - .05) gap = (n - L) / 2;
   const front = n / 2 - gap - L / 2;

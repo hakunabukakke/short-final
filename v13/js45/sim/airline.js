@@ -1,5 +1,5 @@
 // The player's own airline.
-import { AIRCRAFT, DESTS, SPECIALS } from '../config.js';
+import { AIRCRAFT, DESTS, SPECIALS, rwyFt } from '../config.js';
 import { clamp, rnd, rr, ri, SIZE_N, money, clock } from './util.js';
 import { earn, spend, build$ } from './economy.js';
 import { hurry, newAircraft, makeReg, destName, flyIn, darkAt, unlit, nextLight } from './flights.js';
@@ -12,7 +12,7 @@ export const FOUND_COST = 400000;
 export const awayMin = km => Math.round(40 + km * .095);        // out, turn at the other end and back, compressed
 const premium = type => SPECIALS[type] ? SPECIALS[type].fare : 1;               // people pay extra for a proper aeroplane
 export const priceOf = type => SPECIALS[type] ? SPECIALS[type].price : AIRCRAFT[type].price;
-const small = type => { const T = AIRCRAFT[type]; return !T.freighter && T.pax < 12 || !!CHARTER[type]; }, CHARTER = { fa50: 3.4, f900: 4.2, fa7x: 5.2, glf6: 6.2 }; // the big business jets are hired whole, by the hour: a seat costs what the aircraft does
+const small = type => { const T = AIRCRAFT[type]; return !T.freighter && T.pax < 12 || !!CHARTER[type]; }, CHARTER = { fa50: 3.4, f900: 4.2, fa7x: 5.2, glf6: 6.2, cl60: 4.4, g280: 4.2, glf4: 4.8, glf5: 5.8, ga7c: 6.8 }; // the big business jets are hired whole, by the hour: a seat costs what the aircraft does
 export const ticket = (km, type) => premium(type) * (95 + km * .155) * (CHARTER[type] || (small(type) ? 2.4 : 1));
 const freightRate = km => 1350 + km * .62;                        // dollars a tonne
 const freightLoad = fare => clamp(1.12 - .42 * fare, .12, .9);     // shippers count every dollar: how full it flies
@@ -56,7 +56,7 @@ export function ownShifted(g, ac, stand) { // it has come to rest in the hangar,
 export function homes(g, type) { const T = AIRCRAFT[type], frt = !!T.freighter; return g._stands.filter(s => s.linked && standFits(g, s, { type, freight: frt, kind: 'own' })).length + hangars(g).filter(s => fitsIn(s, type)).length; }
 export function buyPlane(g, type) {
   const st = g.state, T = AIRCRAFT[type]; if (!st.own) return { ok: false, reason: 'Found an airline first' }; if (!T || !priceOf(type)) return { ok: false, reason: 'That type is not for sale' }; const cost = priceOf(type); if (SPECIALS[type] && !st.unlocks[type]) return { ok: false, reason: 'Unlock the ' + T.name + ' first' }; if (!SPECIALS[type] && T.lvl > st.level) return { ok: false, reason: 'Needs level ' + T.lvl };
-  if (st.cash < cost) return { ok: false, reason: 'Costs ' + money(cost), cost }; if (!g._rws.some(r => runwayFits(r, type))) return { ok: false, reason: 'Your runway is too short: it needs ' + T.rwy + ' tiles' };
+  if (st.cash < cost) return { ok: false, reason: 'Costs ' + money(cost), cost }; if (!g._rws.some(r => runwayFits(r, type))) return { ok: false, reason: 'Your runway is too short: it needs ' + rwyFt(T.rwy) + ', ' + T.rwy + ' tiles' };
   const same = st.own.planes.filter(p => p.status !== 'sold' && SIZE_N[AIRCRAFT[p.type].stand] === SIZE_N[T.stand]).length; if (same >= homes(g, type)) return { ok: false, reason: 'Nowhere to keep it: build another stand or a hangar' };
   build$(g, cost, 'fleet'); const p = { id: ++g.x.pid, type, reg: makeReg(g, 'OWN'), dest: null, fare: 1, acId: 0, status: 'delivery', cond: 100, flown: 0, profit: 0, back: st.time + 50, num: 100 + g.x.pid * 10, loads: null }; st.own.planes.push(p); g.log('good', 'Bought ' + p.reg + ', a ' + T.name + '. It is on its way.'); if (privType(type) && !g._byKind.lounge && !g.x.lngTip) { g.x.lngTip = 1; g.log('info', 'Private flyers like a place of their own: a company lounge, under Services, keeps the private ramps beside it for your own aircraft.'); } return { ok: true, cost, id: p.id };
 }

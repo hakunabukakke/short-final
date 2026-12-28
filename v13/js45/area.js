@@ -9,7 +9,7 @@ import { rwPoint, centreOf, isDiag } from './sim/geom.js'; import { isArc, arcOu
 import { view, pt } from './view.js';
 import { Land } from './render/land.js';
 const SPAN = 300, HALF = SPAN / 2, TD = 5.2, clamp = (v, a, b) => v < a ? a : v > b ? b : v, TAU = Math.PI * 2;
-export const ICAO = { cv88: 'CV88', cv99: 'CV99', cv44: 'CVLP', cv58: 'CVLT', c750: 'C750', cl35: 'CL35', lj45: 'LJ45', p180: 'P180', sr22: 'SR22', b190: 'B190', at72: 'AT76', b732: 'B732', md83: 'MD83', l188: 'L188', ec35: 'EC35', a139: 'A139', as50: 'AS50', dh7f: 'DHC7', pa31: 'PA31', dh8f: 'DH8D', b73f: 'B738', b75f: 'B752', cf18: 'F18', f35a: 'F35', ct14: 'CL41', c130: 'C30J', dc3: 'DC3', a321: 'A21N', conc: 'CONC', l1049: 'CONI', sgt: 'SGUP', comet: 'COMT', glf6: 'GLF6', bcs3: 'BCS3', e175: 'E75L' };
+export const ICAO = { cv88: 'CV88', cv99: 'CV99', cv44: 'CVLP', cv58: 'CVLT', c750: 'C750', cl35: 'CL35', lj45: 'LJ45', p180: 'P180', sr22: 'SR22', b190: 'B190', at72: 'AT76', at7f: 'AT76', at42: 'AT46', pa28: 'P28A', pa46: 'PA46', tbm9: 'TBM9', cl60: 'CL60', g280: 'G280', glf4: 'GLF4', glf5: 'GLF5', ga7c: 'GA7C', b732: 'B732', md83: 'MD83', l188: 'L188', ec35: 'EC35', a139: 'A139', as50: 'AS50', dh7f: 'DHC7', pa31: 'PA31', dh8f: 'DH8D', b73f: 'B738', b75f: 'B752', cf18: 'F18', f35a: 'F35', ct14: 'CL41', c130: 'C30J', dc3: 'DC3', a321: 'A21N', conc: 'CONC', l1049: 'CONI', sgt: 'SGUP', comet: 'COMT', glf6: 'GLF6', bcs3: 'BCS3', e175: 'E75L' };
 
 // ---- the land -----------------------------------------------------------------------------------
 const hs = (x, y, s) => { let h = (x * 374761393 + y * 668265263 + s * 1274126177) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };

@@ -4,23 +4,23 @@ import { graphOf } from './graph.js';
 import { D8 } from './geom.js';
 import { rr, ri, pick, chance, money } from './util.js';
 import { byLounge, unclear, runwayFits } from './aircraft.js';
-import { touches, refresh } from './build.js';
+import { touches, refresh, wholeOf } from './build.js';
 import { earn } from './economy.js';
 import { newAircraft, makeReg, darkAt, unlit } from './flights.js';
 
 // ---- a notice to pilots ------------------------------------------------------------------------
 // runway.closed: nobody new lands or leaves there, whoever is cleared to it already still does. stand.shut: nobody new is sent there.
 // state.shutT: taxiway tiles nobody is routed over, unless there is no other way at all, so that nobody can be locked in.
-const nameOf = o => o.type === 'runway' ? 'Runway ' + o.names.join('/') : (o.kind === 'ga' ? 'Private ramp ' : isHangar(o) ? 'Hangar ' : 'Stand ') + o.code;
+const nameOf = o => o.type === 'runway' ? 'Runway ' + o.names.join('/') : (o.type === 'garamp' ? 'The GA ramp' : o.kind === 'ga' ? 'Private ramp ' : isHangar(o) ? 'Hangar ' : 'Stand ') + (o.code || '');
 export function setRamp(g, id, open) { // a ramp beside the company lounge: only for the airline's own, or for visitors too
   const o = g.state.objects[id]; if (!o || !byLounge(g, o)) return { ok: false, reason: 'No company lounge near this ramp' }; if (open) o.pub = 1; else delete o.pub; return { ok: true };
 }
 export function setShut(g, id, on) {
-  const st = g.state, o = st.objects[id]; if (!o || o.type !== 'runway' && !o.size) return { ok: false, reason: 'That cannot be closed' }; const rw = o.type === 'runway', was = !!(rw ? o.closed : o.shut); if (was === !!on) return { ok: true, on: was };
+  const st = g.state, o = wholeOf(st, st.objects[id]); if (!o || o.type !== 'runway' && !o.size && o.type !== 'garamp') return { ok: false, reason: 'That cannot be closed' }; const rw = o.type === 'runway', was = !!(rw ? o.closed : o.shut); if (was === !!on) return { ok: true, on: was };
   if (rw && on && !g._rws.some(r => r !== o && !r.closed)) return { ok: false, reason: 'This is the only open runway. To close everything: Offices, Construction, Close airport' };
   if (rw) { if (on) o.closed = 1; else delete o.closed; } else if (on) o.shut = 1; else delete o.shut;
   if (on) { const R = { rws: rw ? [o.id] : [], stands: [], tiles: [] }; if (rw) for (const a of st.aircraft) if (a.phase === 'pushback' && a.stage === 0 && touches(R, a)) unclear(g, a); }
-  g._bays = new Map(); g.log('info', nameOf(o) + (on ? ' is closed. ' + (rw ? 'Whoever is cleared to it already still uses it.' : 'Whoever is on it leaves as usual.') : ' is open again.')); return { ok: true, on: !!on, name: nameOf(o) };
+  if (o.type === 'garamp') refresh(g); g._bays = new Map(); g.log('info', nameOf(o) + (on ? ' is closed. ' + (rw ? 'Whoever is cleared to it already still uses it.' : 'Whoever is on it leaves as usual.') : ' is open again.')); return { ok: true, on: !!on, name: nameOf(o) };
 }
 // From one junction to the next, with the tile that was tapped in it.
 export function stretch(g, t) {
@@ -32,16 +32,16 @@ export function shutTaxi(g, t, on) {
   st.shutT = S.size ? [...S] : undefined; refresh(g); g.log('info', on ? 'A stretch of taxiway is closed. Everybody goes round it who can.' : 'A stretch of taxiway is open again.'); return { ok: true, on: !!on, n: l.length };
 }
 export function closedList(g) {
-  const st = g.state, out = []; for (const r of g._rws) if (r.closed) out.push({ id: r.id, name: nameOf(r), x: r.x + r.w / 2, y: r.y + r.h / 2 }); for (const s of g._stands) if (s.shut) out.push({ id: s.id, name: nameOf(s), x: s.x + s.w / 2, y: s.y + s.h / 2 });
+  const st = g.state, out = []; for (const r of g._rws) if (r.closed) out.push({ id: r.id, name: nameOf(r), x: r.x + r.w / 2, y: r.y + r.h / 2 }); for (const s of [...g._stands.filter(s => !s.par), ...(g._byKind.garamp || [])]) if (s.shut) out.push({ id: s.id, name: nameOf(s), x: s.x + s.w / 2, y: s.y + s.h / 2 });
   if (st.shutT) { const left = new Set(st.shutT); while (left.size) { const t = left.values().next().value, l = stretch(g, t).filter(i => left.has(i)); if (!l.includes(t)) l.push(t); for (const i of l) left.delete(i); const m = l[l.length >> 1]; out.push({ t, name: 'Taxiway, ' + l.length + (l.length === 1 ? ' tile' : ' tiles'), x: m % N + .5, y: Math.floor(m / N) + .5 }); } } return out;
 }
-export function openAll(g) { const st = g.state; for (const r of g._rws) delete r.closed; for (const s of g._stands) delete s.shut; st.shutT = undefined; g._bays = new Map(); refresh(g); return { ok: true }; }
+export function openAll(g) { const st = g.state; for (const r of g._rws) delete r.closed; for (const s of [...g._stands, ...(g._byKind.garamp || [])]) delete s.shut; st.shutT = undefined; g._bays = new Map(); refresh(g); return { ok: true }; }
 
 // ---- owners who live here ----------------------------------------------------------------------
 // They rent a private hangar by the night. The airplane lives in there: every few days it goes out in the morning and comes home later that day, or a day after.
-const OWN = [['c172', 'a retired schoolteacher'], ['c172', 'the flying club'], ['c172', 'two brothers and a dog'], ['sr22', 'a dentist'], ['sr22', 'a photographer'], ['sr22', 'a young couple'], ['pa31', 'a fishing guide'], ['pa31', 'a crop surveyor'], ['sf50', 'a software couple'], ['sf50', 'a surgeon'], ['hdjt', 'a car dealer'], ['hdjt', 'an architect'], ['e50p', 'an owner-pilot'], ['e50p', 'a hockey agent'], ['c501', 'a cattle buyer'], ['c501', 'an airline captain with a hobby'],
-  ['pc12', 'a rancher'], ['pc12', 'a vet with far-off patients'], ['p180', 'a coffee importer'], ['be20', 'an oil company'], ['b350', 'a construction family'], ['b350', 'a mining office'], ['c25b', 'a law firm'], ['c25b', 'a potato baron'], ['e55p', 'an orthodontist'], ['lj45', 'a band manager'], ['lj45', 'a medical charter'], ['dhc6', 'a lodge up north'], ['fa50', 'a hotel owner'], ['f900', 'a wine family'], ['cl35', 'a grain company'], ['c750', 'a racing driver'], ['c750', 'a man who is always late'], ['fa7x', 'a fashion house'], ['glf6', 'a software founder'], ['glf6', 'a mining company']];
-const RENT = { S: 1500, M: 6000, c172: 700, sr22: 900, pa31: 1000 }, PAINT = [['#e9e6da', '#2f5d8a'], ['#f2efe6', '#8a2f2f'], ['#dfe4e8', '#2f6b4a'], ['#ece7d8', '#3b3b46'], ['#1f3350', '#d9c27a'], ['#c8322b', '#f2efe6'], ['#f0c23a', '#2b2f38']];
+const OWN = [['c172', 'a retired schoolteacher'], ['c172', 'the flying club'], ['c172', 'two brothers and a dog'], ['pa28', 'a retired mail carrier'], ['pa28', 'a father and daughter who share the logbook'], ['pa28', 'the other flying club'], ['pa46', 'a vineyard owner'], ['pa46', 'a judge who flies on weekends'], ['tbm9', 'a real estate family'], ['tbm9', 'an oil trader in a hurry'], ['sr22', 'a dentist'], ['sr22', 'a photographer'], ['sr22', 'a young couple'], ['pa31', 'a fishing guide'], ['pa31', 'a crop surveyor'], ['sf50', 'a software couple'], ['sf50', 'a surgeon'], ['hdjt', 'a car dealer'], ['hdjt', 'an architect'], ['e50p', 'an owner-pilot'], ['e50p', 'a hockey agent'], ['c501', 'a cattle buyer'], ['c501', 'an airline captain with a hobby'],
+  ['pc12', 'a rancher'], ['pc12', 'a vet with far-off patients'], ['p180', 'a coffee importer'], ['be20', 'an oil company'], ['b350', 'a construction family'], ['b350', 'a mining office'], ['c25b', 'a law firm'], ['c25b', 'a potato baron'], ['e55p', 'an orthodontist'], ['lj45', 'a band manager'], ['lj45', 'a medical charter'], ['dhc6', 'a lodge up north'], ['fa50', 'a hotel owner'], ['f900', 'a wine family'], ['cl35', 'a grain company'], ['cl60', 'a hockey club'], ['g280', 'a pipeline company'], ['glf4', 'a rock band past its prime'], ['glf5', 'a shipping family'], ['ga7c', 'somebody who asked us not to say'], ['c750', 'a racing driver'], ['c750', 'a man who is always late'], ['fa7x', 'a fashion house'], ['glf6', 'a software founder'], ['glf6', 'a mining company']];
+const RENT = { S: 1500, M: 6000, c172: 700, pa28: 650, pa46: 1000, sr22: 900, pa31: 1000 }, PAINT = [['#e9e6da', '#2f5d8a'], ['#f2efe6', '#8a2f2f'], ['#dfe4e8', '#2f6b4a'], ['#ece7d8', '#3b3b46'], ['#1f3350', '#d9c27a'], ['#c8322b', '#f2efe6'], ['#f0c23a', '#2b2f38']];
 const Cap = s => s[0].toUpperCase() + s.slice(1), roomy = (s, t) => { const T = AIRCRAFT[t]; return s.size === 'S' ? T.span < 15 && T.len < 14 : T.stand !== 'L' && T.span < 31 && T.len < 31; };
 export const rentOf = t => RENT[t] || RENT[AIRCRAFT[t].stand] || RENT.S, ownerOf = (g, o) => (g.state.based || []).find(b => b.home === o.id);
 const open = s => !!s && s.kind === 'ph' && s.linked && !s.shut, privHangars = g => g._stands.filter(open);
@@ -59,7 +59,7 @@ export function basedTick(g) { // every ten minutes
     const at = b.ac && !b.came && g._ac.get(b.ac), h = b.home && st.objects[b.home]; if (at && at.phase === 'turnaround') { b.came = 1; g.emit({ type: 'incident', ok: true, text: Cap(b.who) + ' moved into hangar ' + (h ? h.code : '') + ' with a ' + AIRCRAFT[b.type].name + '.' }); }
     if (b.ac && !st.aircraft.some(a => a.id === b.ac && !a.gone)) { b.ac = 0; if (b.back < t) b.back = t + 120; } if (b.ac || t < b.back || !open(h)) continue;
     const land = t + 52; if (darkAt(land) && unlit(g, b.type) || hr > 21 || hr < 6 || g._visBad || h.aircraft || g._rws.every(r => r.snowed)) { b.back = t + (hr > 20 || hr < 6 ? 60 : 20); continue; }
-    const day = Math.floor((land - 300) / 1440) * 1440, d = pick(g, DESTS.filter(d => d.km < Math.min(b.type === 'c172' ? 700 : 1500, AIRCRAFT[b.type].range * .7))), out = day + 1440 * ri(g, 1, 4) + ri(g, 430, 800), T = AIRCRAFT[b.type], p = ri(g, 1, Math.min(4, T.pax));
+    const day = Math.floor((land - 300) / 1440) * 1440, d = pick(g, DESTS.filter(d => d.km < Math.min(b.type === 'c172' || b.type === 'pa28' ? 700 : 1500, AIRCRAFT[b.type].range * .7))), out = day + 1440 * ri(g, 1, 4) + ri(g, 430, 800), T = AIRCRAFT[b.type], p = ri(g, 1, Math.min(4, T.pax));
     const ac = newAircraft(g, { type: b.type, airline: 'SPC', kind: 'visitor', c1: b.c1, c2: b.c2, reg: b.reg, flight: b.reg, callsign: b.reg, from: b.last || d.id, to: d.id, sta: land, std: out, pax: p, outPax: p, cargo: 0, outCargo: 0 }); ac.based = b.id; ac.ns = 1; ac.who = Cap(b.who) + ', at home here'; b.ac = ac.id; b.last = d.id; b.back = out + (chance(g, .6) ? ri(g, 200, 420) : ri(g, 1300, 1900)); }
 }
 export function basedNight(g) { for (const b of g.state.based || []) { if (!b.came) continue; const v = Math.round(rentOf(b.type) * g.state.fees.parking); b.paid += v; earn(g, 'based', v); } } // rent is due whether it is home or not

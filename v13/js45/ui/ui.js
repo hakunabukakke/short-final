@@ -1,4 +1,5 @@
 // Short Final user interface. Builds everything inside #ui. See SPEC.md for the contract.
+import { cornersOf } from '../sim/geom.js';
 import { everybody } from '../sim/util.js';
 import { N, RWY_UPGRADES, ITEMS, CATS, FAMILIES, menuOf, LEVELS, AIRCRAFT, AIRLINES, SPECIALS, rwyFt, isHangar, showColours } from '../config.js';
 import { h, set, cls, show, sty, keyed, btn, moneyS, cashText, clock, p3, wind10, clear, seasonOf } from './dom.js';
@@ -16,7 +17,7 @@ import { paper, welcome, TIPS } from './news.js';
 
 const SHORT = { // what it is for, in one breath; shown on the build cards. The full description is in config
   taxi: 'Lets aircraft roll between the runway and the stands', runway: 'For landing and taking off. Longer takes bigger aircraft', apron: 'Plain concrete. Trucks drive faster on it',
-  stand_s: 'Parking for small turboprops and light jets', ramp_m: 'Parking for one big private jet, a Falcon or a G650', ramp_l: 'Parking for a Hercules or a C-17 on a fuel stop', stand_m: 'Parking for airliners, Dash 8 up to A321. A gate when it touches a terminal', stand_l: 'Parking for wide bodies like the 787', cargo_m: 'Parking for smaller freighters. Needs a warehouse', cargo_l: 'Parking for 767 and 747 freighters. Needs a warehouse',
+  stand_s: 'Parking for small turboprops and light jets', ramp_m: 'Parking for one big private jet, a Falcon or a G650', garamp: 'Six light airplanes or three light jets park themselves here', ramp_l: 'Parking for a Hercules or a C-17 on a fuel stop', stand_m: 'Parking for airliners, Dash 8 up to A321. A gate when it touches a terminal', stand_l: 'Parking for wide bodies like the 787', cargo_m: 'Parking for smaller freighters. Needs a warehouse', cargo_l: 'Parking for 767 and 747 freighters. Needs a warehouse',
   pad: 'One helicopter at a time: air ambulance, private and sightseeing flights', heliport: 'Three spots, hangar and fuel. Brings the big crew helicopters too',
   ph_s: 'An owner keeps a small airplane here and pays by the night', ph_l: 'For an owner with a King Air or a big private jet',
   term_s: 'Passengers: 90 an hour. Needs a road', term_m: 'Passengers: 320 an hour. Needs a road', term_l: 'Passengers: 1,100 an hour, with customs. Needs a road', concourse_s: 'Brick wing for the regional terminal, for more gates', concourse_c: 'Turns a corner in one sweep, gates on both sides', concourse_sc: 'The brick wing, curved', term_c: 'Passengers: 580 an hour. Road on the inside of the curve', term_lc: 'Passengers: 1,500 an hour, with customs. Road on the inside', concourse: 'More gates, for the national and international terminals',
@@ -258,7 +259,7 @@ export class UI {
     set(this.pC, dem ? (cost < 0 ? moneyS(-cost) + ' back' : cost > 0 ? moneyS(cost) : '') : cost != null ? moneyS(cost) : '');
     let t = '';
     if (!ok) t = (r && r.reason) || 'Not here';
-    else if (v) t = [v.names && 'Runway ' + (Array.isArray(v.names) ? v.names.join('/') : v.names), r.w && I && I.tool === 'runway' && Math.round(r.len || Math.max(r.w, r.h)) + ' tiles, ' + rwyFt(r.len || Math.max(r.w, r.h)), v.gate && 'Gate with a jet bridge', v.ramps !== undefined && (v.ramps ? (v.ramps === 1 ? '1 private ramp becomes yours' : v.ramps + ' private ramps become yours') : 'No private ramp within 7 tiles yet'), v.nogate, v.connects === true && (v.spur ? 'Connected, with ' + (v.spur.n === 1 ? 'a bit' : v.spur.n + ' tiles') + ' of taxiway' : 'Connected'), v.connects === false && (isHangar(I) ? 'No taxiway at the door yet' : I && I.size ? 'No taxiway behind the tail yet' : 'Not connected yet')].filter(Boolean).join('. ');
+    else if (v) t = [v.names && 'Runway ' + (Array.isArray(v.names) ? v.names.join('/') : v.names), r.w && I && I.tool === 'runway' && Math.round(r.len || Math.max(r.w, r.h)) + ' tiles, ' + rwyFt(r.len || Math.max(r.w, r.h)), v.gate && 'Gate with a jet bridge', v.ramps !== undefined && (v.ramps ? (v.ramps === 1 ? '1 private ramp becomes yours' : v.ramps + ' private ramps become yours') : 'No private ramp within 7 tiles yet'), v.nogate, v.connects === true && (v.spur ? 'Connected, with ' + (v.spur.n === 1 ? 'a bit' : v.spur.n + ' tiles') + ' of taxiway' : 'Connected'), v.connects === false && (v.why ? v.why : isHangar(I) ? 'No taxiway at the door yet' : I && I.size ? 'No taxiway behind the tail yet' : 'Not connected yet')].filter(Boolean).join('. ');
     if (ok && dem && r.names && r.names.length) t = 'Comes down: ' + (r.names.length > 3 ? r.names.slice(0, 2).join(', ') + ' and ' + (r.names.length - 2) + ' more' : r.names.join(', '));
     if (!t) t = dem ? 'This comes down' : land ? 'More room to be ambitious in' : 'Drag to adjust';
     if (dem && r && r.jobs && !(r.count > 0)) t = r.jobs === 1 ? 'Takes one planned job off the list' : 'Takes ' + r.jobs + ' planned jobs off the list';
@@ -353,10 +354,10 @@ export class UI {
     if (!info) { this.wins.close('inspect'); return; }
     if (info.kind === 'ground' && !(info.actions || []).length && !(info.lines || []).length) return;
     const ic = info.kind === 'aircraft' ? 'arrival' : info.kind === 'parcel' ? 'land' : this.objIcon(info.id);
-    this.card = info; this.front(info); this.wins.show('inspect', { title: info.title || 'Inspect', icon: ic, width: 340, fresh: true, folds: info.kind === 'aircraft', build: inspect(this, info) });
+    this.card = info; this.front(info); const w$ = this.wins.show('inspect', { title: info.title || 'Inspect', icon: ic, width: 340, fresh: true, folds: info.kind === 'aircraft', build: inspect(this, info) }); this.route(); return w$;
   }
   // the way of the airplane whose card is open, and who is standing in it
-  route() { const R = this.ctx.overlay && this.ctx.overlay(); if (!R) return; const w = this.wins.get('inspect'), id = w && this.card && this.card.kind === 'aircraft' ? this.card.id : 0; R.way = id ? this.game.wayOf(id) : null; R.block = id ? this.game.blocker(id) : null; }
+  route() { const R = this.ctx.overlay && this.ctx.overlay(); if (!R) return; const w = this.wins.get('inspect'), id = w && this.card && this.card.kind === 'aircraft' ? this.card.id : 0; R.way = id ? this.game.wayOf(id) : null; if (!this.tool.current) { const o = w && this.card && this.card.kind === 'object' && this.game.state.objects[this.card.id], l = o && (o.type === 'fbo' || o.type === 'lounge') ? this.game.rampsFor(o) : null; R.ramps = l ? { o: o.type, l: l.concat(o).map(cornersOf) } : null; } R.block = id ? this.game.blocker(id) : null; }
   // a terminal without a road: its front is marked on the ground while the card is open
   front(info) { const o = info.kind === 'object' && this.game.state.objects[info.id]; if (this.tool.current || !this.tool.kerb) return; const R = this.ctx.overlay && this.ctx.overlay(); this.fronted = !!(o && o.ok === false); if (R) R.lines = o && o.ok === false && ITEMS[o.type].terminal ? this.tool.kerb(o) : []; }
   // a tile that really belongs to an object: a slanting runway does not fill its own corner

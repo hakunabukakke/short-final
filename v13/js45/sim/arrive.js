@@ -1,6 +1,7 @@
 // Where an aircraft is while it is too far away to see from the field: the way in over a corner post, along the downwind and round to final,
 // the hold, and the climb out. Both maps use this, so an aircraft is in one place only. Kilometres from the middle of the field, x east, y south.
 // The last 46 tiles before the runway and the climb over the field are the real aircraft of aircraft.js; everything here joins on to that.
+import { fitsLen } from './util.js';
 import { D8, AXIS } from './geom.js';
 import { rwPoint, rwDir } from './graph.js';
 import { AIRCRAFT, vTd } from '../config.js';
@@ -133,4 +134,4 @@ export const FT = 200;                                                      // f
 // Into the hold, from wherever it is.
 export function toHold(g, a, rw) { const s = stateOf(g, a, rw, rw ? rw.active : 0); a.hfrom = s ? s.map(v => +v.toFixed(3)) : null; delete a.nv; a.phase = 'hold'; a.hsT = g.x.sim; }
 // The runway somebody still on the way in is making for.
-export function expects(g, a) { const l = g._rws.filter(r => r.len >= AIRCRAFT[a.type].rwy && !r.closed && (r.use !== 'dep' || g.x.both === 'a')), sp = g.x.split; if (a.slotR) { const r = l.find(r => r.id === a.slotR); if (r) return r; } return l.find(r => sp && r.id === sp.arr) || l.sort((p, q) => p.id - q.id)[0]; }
+export function expects(g, a) { const l = g._rws.filter(r => fitsLen(r, a.type) && !r.closed && (r.use !== 'dep' || g.x.both === 'a')), sp = g.x.split; if (a.slotR) { const r = l.find(r => r.id === a.slotR); if (r) return r; } return l.find(r => sp && r.id === sp.arr) || l.sort((p, q) => p.id - q.id)[0]; }

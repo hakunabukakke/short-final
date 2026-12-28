@@ -17,7 +17,7 @@ export function findCrossings(g) {
   }
 }
 export const crossesOf = (g, rw) => (g._xOf && g._xOf.get(rw.id)) || [];
-export const mayCross = (g, x, y, axis) => g._rws.every(r => r.axis !== axis || Math.abs(rwLat(r, x + .5, y + .5)) > 2.2 || rwAlong(r, x + .5, y + .5) < -1 || rwAlong(r, x + .5, y + .5) > r.len + 1);
+export const mayCross = (g, x, y, axis, ext) => g._rws.every(r => r === ext || r.axis !== axis || Math.abs(rwLat(r, x + .5, y + .5)) > 2.2 || rwAlong(r, x + .5, y + .5) < -1 || rwAlong(r, x + .5, y + .5) > r.len + 1);
 
 // ---- when -----------------------------------------------------------------------------------------
 const Q = [0, 0];

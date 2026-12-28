@@ -68,6 +68,10 @@ export function frameOf(o) { if (o.ax !== undefined) { const [cx, cy] = arcMiddl
 export const isEven = o => !!o.size && (isDiag(o) ? ((o.rot & 1 ? o.dA : o.dB) & 1) === 1 : ((o.rot || 0) & 1 ? o.w : o.h) % 2 === 0);
 // how many tiles across a private ramp counts for
 export const rampW = o => isDiag(o) ? o.dA > 3 ? 3 : 2 : o.w;
+// A GA ramp: seven tiles long, three wide. d: the way in from its open end. One lane in, a row of six spots, one lane out, and a patch of grass between the two mouths.
+export function gaParts(o) {
+  const d = (o.rot & 3) * 2, v = (d + 2) & 7, [ux, uy] = D8[d], [vx, vy] = D8[v], ox = ux < 0 || vx < 0 ? o.x + o.w - 1 : o.x, oy = uy < 0 || vy < 0 ? o.y + o.h - 1 : o.y, at = (i, j) => [ox + ux * i + vx * j, oy + uy * i + vy * j], row = (j, a) => [0, 1, 2, 3, 4, 5, 6].slice(a).map(i => at(i, j)); return { d, v, in: row(0, 0), out: row(2, 0), spots: row(1, 1), isle: at(0, 1), at };
+}
 export const tailPoint = o => { const F = frameOf(o), k = F.n / 2 + F.step; return [F.cx - F.ux * k, F.cy - F.uy * k]; };
 export const tailTiles = (o, N) => { const F = frameOf(o), [x, y] = tailPoint(o), out = [], dg = isDiag(o); for (const s of dg ? [-UNIT / 2, UNIT / 2] : [-.5, .5]) { if (dg && Math.abs((x - F.uy * s) % 1 - .5) > .1) continue; const a = Math.floor(x - F.uy * s + 1e-6), b = Math.floor(y + F.ux * s + 1e-6); if (a >= 0 && b >= 0 && a < N && b < N) out.push(b * N + a); } return out; };
 // Taxiway behind only one half of it: that tile is the way in, and the line swings over to the middle on the way. s.tail holds it.
