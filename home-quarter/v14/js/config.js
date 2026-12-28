@@ -65,16 +65,17 @@ export const FEED = ['barley', 'oats', 'winter', 'wheat'], FEED_PRICE = 7.5, HEA
 
 // ---- machines. job: what it can do. need: it has to be pulled by a tractor of at least this pull.
 // wide: tiles per pass. pace: tiles a second in the field. hold: what it carries. haul: the kinds of load it takes to town or home.
+// cart: takes grain from a combine on the move. For it, in tiles: at = where the grain should fall, reach and spout = how far out and forward its own auger lets go.
 // tows: the kind of trailer it pulls. trail: a trailer of that kind. For these, in tiles: mid = from the hitch to the middle of the body, pin = how far behind the truck's own point it hooks on, axle, at = where it is loaded, drop = where it lets go, rear = the back end.
 const T3 = { group: 'Tractors' }, F3 = { group: 'Field work' }, H3 = { group: 'Harvest' }, S3 = { group: 'Trucks', self: true }, L3 = { group: 'Trailers', trail: 'semi' }, P3 = { ...S3, tows: 'pickup', haul: ['produce'], load: 'van', hold: 2000, rear: .25, back: .25, pace: 1.5 };
 export const MACHINES = {
-  tractorU: { name: 'Old chore tractor', ...T3, price: 9500, pull: 1, pace: 1.2, road: 2.5, back: .47, note: 'Pulls light equipment, slowly' },
-  tractorS: { name: 'Utility tractor', ...T3, price: 18000, pull: 1, pace: 1.45, road: 3, back: .47, note: 'Pulls light equipment' },
-  tractorM: { name: 'Row tractor', ...T3, price: 58000, pull: 2, pace: 1.7, road: 3.2, back: .5, note: 'Pulls light and medium equipment' },
-  tractorD: { name: 'Big row tractor', ...T3, price: 104000, pull: 3, pace: 1.75, road: 3.3, back: .5, note: 'Pulls all but the very widest equipment' },
-  tractorL: { name: 'Four-wheel-drive tractor', ...T3, price: 132000, pull: 3, pace: 1.95, road: 3.2, back: .62, note: 'The same pull as the big row tractor, and faster in the field' },
-  tractorB: { name: 'Two-track tractor', ...T3, price: 189000, pull: 4, pace: 1.75, road: 2.9, back: .5, note: 'Pulls anything' },
-  tractorQ: { name: 'Four-track tractor', ...T3, price: 268000, pull: 4, pace: 2.15, road: 3, back: .64, note: 'Pulls anything, and pulls it fast' },
+  tractorU: { name: 'Old chore tractor', ...T3, price: 9500, pull: 1, pace: 1.2, road: 2.5, back: .47, nose: 0.31, note: 'Pulls light equipment, slowly' },
+  tractorS: { name: 'Utility tractor', ...T3, price: 18000, pull: 1, pace: 1.45, road: 3, back: .47, nose: 0.44, note: 'Pulls light equipment' },
+  tractorM: { name: 'Row tractor', ...T3, price: 58000, pull: 2, pace: 1.7, road: 3.2, back: .5, nose: 0.51, note: 'Pulls light and medium equipment' },
+  tractorD: { name: 'Big row tractor', ...T3, price: 104000, pull: 3, pace: 1.75, road: 3.3, back: .5, nose: 0.56, note: 'Pulls all but the very widest equipment' },
+  tractorL: { name: 'Four-wheel-drive tractor', ...T3, price: 132000, pull: 3, pace: 1.95, road: 3.2, back: .62, nose: 0.61, note: 'The same pull as the big row tractor, and faster in the field' },
+  tractorB: { name: 'Two-track tractor', ...T3, price: 189000, pull: 4, pace: 1.75, road: 2.9, back: .5, nose: 0.59, note: 'Pulls anything' },
+  tractorQ: { name: 'Four-track tractor', ...T3, price: 268000, pull: 4, pace: 2.15, road: 3, back: .64, nose: 0.7, note: 'Pulls anything, and pulls it fast' },
   cultS:  { name: 'Cultivator', ...F3, price: 7500, need: 1, job: 'till', wide: 2, note: 'Works the soil before planting' },
   cultM:  { name: 'Folding cultivator', ...F3, price: 19000, need: 2, job: 'till', wide: 3, note: 'Works the soil before planting' },
   cultL:  { name: 'Wide cultivator', ...F3, price: 34000, need: 3, job: 'till', wide: 4, note: 'Works the soil before planting' },
@@ -87,10 +88,12 @@ export const MACHINES = {
   planterL: { name: 'Wide planter', ...F3, price: 48000, need: 2, job: 'plant', wide: 4, note: 'Plants vegetables, berries and trees' },
   sprayerS: { name: 'Sprayer', ...F3, price: 9000, need: 1, job: 'spray', wide: 3, note: 'Keeps weeds down in June, for a bigger crop' },
   sprayerL: { name: 'High-clearance sprayer', ...F3, price: 126000, self: true, job: 'spray', wide: 6, pace: 2.3, road: 3.4, note: 'Keeps weeds down in June. Drives itself, no tractor needed' },
-  combineS: { name: 'Used combine', ...H3, price: 36000, self: true, job: 'reap', wide: 2, pace: 1.5, road: 2.6, hold: 500, side: 0.69, tip: 0.57, note: 'Harvests grain' },
-  combineM: { name: 'Mid-size combine', ...H3, price: 88000, self: true, job: 'reap', wide: 2, pace: 1.95, road: 2.7, hold: 700, side: 0.7, tip: 0.58, note: 'Harvests grain, a third faster than the used one' },
-  combineL: { name: 'Big combine', ...H3, price: 178000, self: true, job: 'reap', wide: 3, pace: 1.85, road: 2.7, hold: 900, side: 0.77, tip: 0.67, note: 'Harvests grain' },
-  combineX: { name: 'Tracked combine', ...H3, price: 345000, self: true, job: 'reap', wide: 5, pace: 1.9, road: 2.7, hold: 1400, side: 0.78, tip: 0.68, note: 'Harvests grain, a very wide strip at a time' },
+  combineS: { name: 'Used combine', ...H3, price: 36000, self: true, job: 'reap', wide: 2, pace: 1.5, road: 2.6, hold: 500, side: 0.78, tip: 1.1, note: 'Harvests grain' },
+  combineM: { name: 'Mid-size combine', ...H3, price: 88000, self: true, job: 'reap', wide: 2, pace: 1.95, road: 2.7, hold: 700, side: 0.78, tip: 1.1, note: 'Harvests grain, a third faster than the used one' },
+  combineL: { name: 'Big combine', ...H3, price: 178000, self: true, job: 'reap', wide: 3, pace: 1.85, road: 2.7, hold: 900, side: 0.92, tip: 1.1, note: 'Harvests grain' },
+  combineX: { name: 'Tracked combine', ...H3, price: 345000, self: true, job: 'reap', wide: 5, pace: 1.9, road: 2.7, hold: 1400, side: 0.82, tip: 1.1, note: 'Harvests grain, a very wide strip at a time' },
+  cartS: { name: 'Grain cart', ...H3, price: 27000, need: 2, cart: 1, hold: 1000, at: -.02, reach: .97, spout: .6, note: 'Takes grain from the combine while it keeps cutting, then fills a truck at the edge of the field or drives home' },
+  cartL: { name: 'Big grain cart', ...H3, price: 74000, need: 3, cart: 1, hold: 2000, at: -.06, reach: 1.03, spout: .66, note: 'The same, twice the load' },
   chopper: { name: 'Forage harvester', ...H3, price: 34000, self: true, job: 'chop', blow: 1, wide: 3, pace: 1.5, road: 2.6, note: 'Cuts and chops barley silage straight into a truck driving beside it. Takes two workers' },
   chopperL: { name: 'Big forage harvester', ...H3, price: 118000, self: true, job: 'chop', blow: 1, wide: 4, pace: 1.8, road: 2.8, note: 'The same, wider and faster. Keep a big truck beside it' },
   digger: { name: 'Vegetable harvester', ...H3, price: 26000, need: 1, job: 'dig', wide: 2, hold: 6000, note: 'Potatoes, corn, carrots and pumpkins' },

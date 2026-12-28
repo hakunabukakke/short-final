@@ -40,13 +40,14 @@ export const isRoad = (st, x, z) => { if (!inside(x, z)) return true; const g = 
 // ---- A* over the tiles
 const gs = new Float32Array(N * N), from = new Int32Array(N * N), seen = new Int32Array(N * N); let stamp = 0;
 class Heap { constructor() { this.k = []; this.v = []; } push(k, v) { const K = this.k, V = this.v; let i = K.length; K.push(k); V.push(v); while (i) { const p = (i - 1) >> 1; if (K[p] <= k) break; K[i] = K[p]; V[i] = V[p]; i = p; } K[i] = k; V[i] = v; } pop() { const K = this.k, V = this.v, r = V[0], k = K.pop(), v = V.pop(), n = K.length; if (n) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && K[c + 1] < K[c]) c++; if (K[c] >= k) break; K[i] = K[c]; V[i] = V[c]; i = c; } K[i] = k; V[i] = v; } return r; } get n() { return this.k.length; } }
+export const AVOID = new Set(); // squares with a machine on them, for one search: gladly round them
 export function findPath(st, x0, z0, x1, z1, foot, back) {
   x0 = Math.max(0, Math.min(N - 1, x0)); z0 = Math.max(0, Math.min(N - 1, z0)); const goal = at(x1, z1), s = at(x0, z0); if (goal === s) return [[x0, z0]]; if (!back && !goCost(st, x1, z1) && goCost(st, x0, z0) && ![-1, 0, 1].some(a => [-1, 0, 1].some(b => inside(x1 + a, z1 + b) && goCost(st, x1 + a, z1 + b)))) return findPath(st, x1, z1, x0, z0, foot, 1).reverse(); // into a closed lot: the way out of it, turned round
   stamp++; const H = new Heap(); gs[s] = 0; seen[s] = stamp; from[s] = -1; H.push(0, s); const done = new Set(); let near = s, nd = 1e9;
   while (H.n) {
     const c = H.pop(); if (done.has(c)) continue; done.add(c); const cx = c % N, cz = (c / N) | 0, hd = Math.abs(cx - x1) + Math.abs(cz - z1); if (hd < nd) { nd = hd; near = c; } if (c === goal) break; const shut = !goCost(st, cx, cz); // it stands on the dealer's lot or beside a wall: let it out, by the shortest way
     for (let dz = -1; dz < 2; dz++) for (let dx = -1; dx < 2; dx++) {
-      if (!dx && !dz) continue; const x = cx + dx, z = cz + dz; if (!inside(x, z)) continue; const i = at(x, z); let k = i === goal ? 1.5 : goCost(st, x, z); if (!k && shut && c !== goal) k = 30; if (!k) continue; if (foot) k = 1 + (k - 1) * .25;
+      if (!dx && !dz) continue; const x = cx + dx, z = cz + dz; if (!inside(x, z)) continue; const i = at(x, z); let k = i === goal ? 1.5 : goCost(st, x, z); if (!k && shut && c !== goal) k = 30; if (!k) continue; if (foot) k = 1 + (k - 1) * .25; else if (AVOID.size && AVOID.has(i)) k += 14;
       if (dx && dz && !shut && (!goCost(st, cx + dx, cz) || !goCost(st, cx, cz + dz))) continue;
       const w = gs[c] + k * (dx && dz ? 1.42 : 1); if (seen[i] !== stamp || w < gs[i]) { seen[i] = stamp; gs[i] = w; from[i] = c; const ax = Math.abs(x - x1), az = Math.abs(z - z1); H.push(w + Math.max(ax, az) + .41 * Math.min(ax, az), i); }
     }
