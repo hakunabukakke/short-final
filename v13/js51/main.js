@@ -73,7 +73,7 @@ async function boot() {
   // Back from the background. If the pictures cannot be brought back the page starts over from the save made on the way out, at most once a minute.
   const R = app.renderer, again = () => { const t = +store.get(KEY + '.re') || 0; if (document.hidden || Date.now() - t < 60000) return; store.set(KEY + '.re', String(Date.now())); app.save(); location.reload(); };
   const watch = () => { setTimeout(() => { if (R.gl.isContextLost()) again(); }, 5000); setTimeout(() => { if (!R.ok) again(); }, 20000); }, wake = () => { touched = performance.now(); R.check(); if (!R.ok || R.gl.isContextLost()) watch(); }; R.onBlank = again; cv.addEventListener('webglcontextlost', watch);
-  addEventListener('pagehide', () => app.save()); cloud(); offline.onReady = () => app.ui.toast('Saved to your phone. The game now opens without internet.', 'good'); if (offline.on) app.ui.savingNote(offline); startOffline();
+  addEventListener('pagehide', () => app.save()); cloud(); offline.onReady = () => app.ui.toast('Saved to your phone. The game now opens without internet.', 'good'); offline.onNext = () => app.ui.newVersion(); if (offline.on) app.ui.savingNote(offline); startOffline();
 }
 
 // The whole airport as one line of text, to carry it to another browser or a fresh Home Screen icon.

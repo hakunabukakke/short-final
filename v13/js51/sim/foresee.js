@@ -4,6 +4,7 @@
 import { AIRCRAFT, vTd } from '../config.js';
 import { LEN } from './util.js';
 import { pathOf, TD } from './aircraft.js';
+import { noseAt } from './graph.js';
 
 const PUSH = .66, SWING = 3.6, AGAIN = .7;                                   // tiles a second behind the tug, seconds to line up and let go of it, and what a stop costs
 const IDLE = .8;                                                              // standing on a taxiway is worse than standing at the ramp: it is in the way there, with its engines running
@@ -29,10 +30,10 @@ export function foresee(g, alt = null, without = 0) {
     } else if (x.phase === 'approach' || x.phase === 'flare' || x.phase === 'rollout') { land = 1; t = x.phase === 'rollout' ? 0 : down(x); out = zs.length ? zs[0].b : 0; vl = Math.max(v, out / Math.max(1.5, (x.occ || 5))); if (x.phase === 'rollout') vl = Math.max(v, x.speed * .7); }
     const N$ = [s], A$ = [t], n = cl.length; let j = i; const go = (to, free) => { if (to > s) { t += (Math.min(to, Math.max(s, out)) - s) / vl + Math.max(0, to - Math.max(s, out)) / v; s = to; } if (free > t + .05) { if (land && s < out + 2 * h) cost += (free - t) * 40; else cost += (free - t) * IDLE; t = free + AGAIN; } N$.push(s); A$.push(t); };
     for (let k = i; k < n; k++) { const c = cl[k];
-      while (zg < zs.length && zs[zg].a - h - .38 <= c.a - h - .3) { const z = zs[zg]; let r = 0; if (ds !== undefined && ds < z.a) { go(ds, 0); t += 6; ds = undefined; } if (dep && zg === zs.length - 1) { go(z.a - h - .38, 0); go(s, book(S, z.r, t, 7)); zg++; continue; } for (let m = Math.max(k, cg); m < n && cl[m].a < z.b + 2 * h + .8; m++) r = Math.max(r, rel.get(cl[m].t) || 0); go(z.a - h - .38, r); const w = book(S, z.r, t, (z.b - z.a + 2 * h) / 1.4 + .5); if (w > t + .05) go(s, w); zg++; }
+      while (zg < zs.length && noseAt(zs[zg]) - h <= c.a - h - .3) { const z = zs[zg]; let r = 0; if (ds !== undefined && ds < z.a) { go(ds, 0); t += 6; ds = undefined; } if (dep && zg === zs.length - 1) { go(noseAt(z) - h, 0); go(s, book(S, z.r, t, 7)); zg++; continue; } for (let m = Math.max(k, cg); m < n && cl[m].a < z.b + 2 * h + .8; m++) r = Math.max(r, rel.get(cl[m].t) || 0); go(noseAt(z) - h, r); const w = book(S, z.r, t, (z.b - z.a + 2 * h) / 1.4 + .5); if (w > t + .05) go(s, w); zg++; }
       if (k >= cg) { const r = rel.get(c.t) || 0; if (r > t || c.a - h - .3 > s) go(Math.max(s, c.a - h - .3), r); }
     }
-    while (zg < zs.length) { const z = zs[zg]; go(z.a - h - .38, 0); if (dep && zg === zs.length - 1) go(s, book(S, z.r, t, 7)); zg++; }
+    while (zg < zs.length) { const z = zs[zg]; go(noseAt(z) - h, 0); if (dep && zg === zs.length - 1) go(s, book(S, z.r, t, 7)); zg++; }
     const end = n ? Math.max(s, cl[n - 1].b) : s; go(end, 0); let q = 0; // and when its tail has left each of them
     for (; j < n; j++) { const e = cl[j].b + h + .1; while (q + 1 < N$.length && N$[q + 1] <= e) q++; till(cl[j].t, Math.min(t + (dep || cl[j].b < end - .1 ? .8 : .3), A$[q] + Math.max(0, e - N$[q]) / (e <= out ? vl : v))); }
     fin.set(x.id, t); cost += t * weight(x, g.x.sim);

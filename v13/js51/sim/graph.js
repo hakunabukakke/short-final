@@ -70,12 +70,13 @@ export function graphOf(g) {
   // A tile that touches the taxiways on both its sides, for a stand at 45 degrees: straight off the corner into the stand, instead of round the square.
   const nips = new Map(), plain = links.slice(); for (const id in objects) { const o = objects[id]; if (!o.size || !(o.rot > 3)) continue; const t = standEntry(o); if (t < 0 || ground[t] !== G.TAXI) continue; const f = face8(o.rot), b = (f + 4) & 7, x = t % N + D8[b][0], y = Math.floor(t / N) + D8[b][1]; if (!inMap(x, y) || ground[idx(x, y)] !== G.TAXI || plain[t] !== (1 << ((b + 1) & 7) | 1 << ((b + 7) & 7))) continue; nips.set(t, { n: idx(x, y), b, f, s: [idx(t % N, y), idx(x, Math.floor(t / N))] }); }
   for (const [t, q] of nips) { links[t] |= 1 << q.b; links[q.n] |= 1 << q.f; }
-  const gr = g._graph = { lanes, nips, plain, both: new Map(), rev: st.mapRev, comp: new Int32Array(NN), conns: {}, cross: new Map(), strip: new Map(), links, corner, taxis, roads: roads.links, roadList: roads.list };
+  const gr = g._graph = { lanes, nips, plain, both: new Map(), rev: st.mapRev, comp: new Int32Array(NN), conns: {}, cross: new Map(), door: new Map(), strip: new Map(), links, corner, taxis, roads: roads.links, roadList: roads.list };
   const rws = []; for (const id in objects) if (objects[id].type === 'runway') rws.push(objects[id]);
   if (rws.length > 1) { const seen = new Map(); for (const rw of rws) for (const [x, y] of tilesOf(rw)) { const t = idx(x, y), l = seen.get(t); if (!l) seen.set(t, [rw.id]); else { l.push(rw.id); gr.both.set(t, l); } } } // where runways cross
   for (const rw of rws) {
     const list = gr.conns[rw.id] = connsOf(rw, ground, links, lanes), own = new Set(tilesOf(rw).map(([x, y]) => idx(x, y))), at = new Set(list.map(c => c.t * 8 + c.dir));
     for (const c of list) { // straight over to the other side
+      gr.door.set(c.t, (gr.door.get(c.t) || 0) | 1 << ((c.dir + 4) & 7)); // the tile with the holding line, and which way the runway is
       if (c.end) continue; const d = (c.dir + 4) & 7; let x = c.t % N + D8[d][0], y = ((c.t / N) | 0) + D8[d][1]; while (inMap(x, y) && own.has(idx(x, y))) { x += D8[d][0]; y += D8[d][1]; }
       if (inMap(x, y) && at.has(idx(x, y) * 8 + d)) gr.cross.set(c.t * 8 + d, { to: idx(x, y), rw: rw.id });
     }
@@ -175,6 +176,7 @@ function search(g, starts, goals, size, avoid, own) {
       for (let m = 0; m < 8; m++) {
         const tn = turn8(tail, m); if (tn > 2 || !(lk >> m & 1)) continue; const nx = x + D8[m][0], ny = y + D8[m][1], nt = idx(nx, ny); if (gr.strip.has(nt) || shut(nt)) continue;
         let over = 0; for (let k = 1; k <= (size === 'L' ? 3 : size === 'M' ? 2 : 1); k++) { const tx = nx + D8[m][0] * k, ty = ny + D8[m][1] * k; if (inMap(tx, ty) && (ground[idx(tx, ty)] === G.RUNWAY || gr.strip.has(idx(tx, ty)))) over = Math.max(over, LOOK ? 24 : 9); else if (inMap(tx, ty) && ground[idx(tx, ty)] === G.STAND) { const o = g.state.objects[g.state.occ[idx(tx, ty)]]; if (o && o.aircraft) over = LOOK ? 90 : 26; } } // keep the tail off the runway, and out of whoever is parked straight behind
+        if (gr.door.has(nt)) { const q = gr.door.get(nt), f = (m + 4) & 7; if (q >> f & 1 || q >> ((f + 1) & 7) & 1 || q >> ((f + 7) & 7) & 1) over = Math.max(over, 14); } // nor let it end up standing on the holding line
         relax(nt * 16 + 8 + ((m + 4) & 7), kk + 2.6 * STEP[m] + over + [0, .7, 1.2][tn] + busy(Q, nt, m, kk + 2.6));
       }
       // Start rolling forward from here. Straight ahead is what a crew wants; turning on the spot is a last resort.
@@ -284,7 +286,15 @@ export function endsOf(g, c) {
     const rw = g.state.objects[r]; if (!rw) continue; const p = rwAlong(rw, tmp[0], tmp[1]); if (e && e.r === r) { e.b = +s.toFixed(3); e.q = Math.max(e.q, p < 0 ? -p : p - rw.len); } else out.push(e = { r, a: +s.toFixed(3), b: +s.toFixed(3), q: p < 0 ? -p : p - rw.len, far: p > rw.len / 2 ? 1 : 0 }); }
   return out;
 }
-export function annotate(g, c, from, to, d = 0) {
+// Where the nose stops for a runway, along the path: just short of the edge of its last tile. Where the way in is slanted or still turning the painted line comes sooner: then z.n says.
+// at(s): where the nose of this one really is when it has come s along, half: half its length.
+export const noseAt = z => z.n !== undefined ? z.n : z.a - .38;
+function short(gr, c, from, z, at, half) {
+  let n = z.a - .38; if (n - half < from) return; const L = (gr.conns[z.r] || []).map(q => { const [dx, dy] = D8[(q.dir + 4) & 7], l = Math.hypot(dx, dy); return [q.t % N + .5, ((q.t / N) | 0) + .5, dx / l, dy / l]; }), p = at(n - half);
+  const K = L.filter(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 2.4), over = p => K.some(([x, y, u, v]) => { const f = (p[0] - x) * u + (p[1] - y) * v; return f > .07 && f < 1.1 && Math.abs((p[1] - y) * u - (p[0] - x) * v) < .45; });
+  for (let k = 0; k < 90 && over(at(n - half)); k++) { n -= .02; if (n - half < Math.max(0, from)) break; } if (n < z.a - .385) z.n = +n.toFixed(3);
+}
+export function annotate(g, c, from, to, d = 0, at = null, half = 0) {
   const cut = new Map();
   const gr = graphOf(g), { ground, occ } = g.state, claims = [], zones = []; let lx = NaN, ly = NaN, lt = -1;
   const n = Math.max(1, Math.ceil((to - from) / .08));
@@ -308,5 +318,5 @@ export function annotate(g, c, from, to, d = 0) {
     lt = t; lx = tmp[0]; ly = tmp[1];
   }
   for (const e of cut.values()) if (!claims.some(q => q.t === e.t)) { let k = claims.length; while (k > 0 && claims[k - 1].a > e.a) k--; claims.splice(k, 0, e); }
-  const real = zones.filter(z => z.h); for (const z of real) { delete z.x; delete z.h; } return { claims, zones: real }; // passing behind the end of a runway is not going onto it: see endsOf
+  const real = zones.filter(z => z.h); for (const z of real) { delete z.x; delete z.h; if (at) short(gr, c, from, z, at, half); } return { claims, zones: real }; // passing behind the end of a runway is not going onto it: see endsOf
 }

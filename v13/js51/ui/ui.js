@@ -177,6 +177,11 @@ export class UI {
   }
   paintUndo() { const on = this.real - (this.builtAt == null ? -99 : this.builtAt) < 50, i = this.game && this.game.undoInfo ? this.game.undoInfo() : null; show(this.trayU, on && i); show(this.pU, on && i && !this.placement); const t = i ? i.text + (i.cash ? ', ' + (i.cash > 0 ? moneyS(i.cash) + ' back' : 'costs ' + moneyS(-i.cash)) : '') : 'Nothing to undo'; if (this.undoT !== t) { this.undoT = t; for (const b of [this.trayU, this.pU, this.bUndo]) { b.title = t; b.setAttribute('aria-label', t); } } }
   cancel() { if (this.placement) this.tool.cancel(); else { this.tool.select(null); } this.syncTool(); }
+  // A newer version of the game is on the phone already: one tap saves and starts it.
+  newVersion() {
+    if (this.fresher) return; const go = btn('Update', async () => { go.disabled = true; let r = false; try { r = await this.ctx.saveNow(); } catch (_) { /* said below */ } if (r === false) { go.disabled = false; this.toast('Could not save, so nothing was changed', 'bad'); return; } location.reload(); }, { cls: 'primary' });
+    this.fresher = h('div', { class: 'callout', role: 'status' }, h('span', { text: 'A new version is ready' }), go, btn('Later', () => this.fresher.remove())); this.notices.prepend(this.fresher);
+  }
   undo() { const r = this.tool.undo(); if (r && r.ok === false) this.toast(r.reason || 'Nothing to undo', 'bad'); else if (r && r.cancelled) this.toast(r.name + ': called off', 'good'); else if (r && r.ok) this.toast(r.name ? r.name[0].toUpperCase() + r.name.slice(1) + ' is back' + (r.refund < 0 ? ', ' + moneyS(-r.refund) + ' paid back' : '') : r.item === 'land' ? 'Land given back, ' + moneyS(r.refund) + ' returned' : 'Undone' + (r.refund ? ', ' + moneyS(r.refund) + ' back' : ''), 'good'); }
 
   // ---- commands
