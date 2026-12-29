@@ -595,6 +595,8 @@ export function tryDeparture(g, ac) {
     if (!plan) { ac.truck = 1; return wait(ac, 'Waiting for a de-ice truck', 'route'); }
   } else plan = planOut(g, ac.type, stand, ac.x, ac.y, rws, Rv && !rws.some(r => r.id === Rv.rws[0]) ? Rv.rws[0] || 0 : 0, null, null, 1); if (!plan) return wait(ac, 'No taxi route to a runway', 'route'); const { wp1, wp2, a1, a2, ent } = plan;
   if (Rv && !Rv.orders && (touches(Rv, a1) || touches(Rv, a2))) return wait(ac, 'The way out is closing for construction', 'build');
+  const z1 = a2.zones[0], onLine = z1 && noseAt(z1) < LEN(ac.type) / 2 && st.objects[z1.r]; // a stand right beside the way in: it would stand on the holding line, so it goes once the runway is free
+  if (onLine && (onLine.user || onLine.next || onLine.lu) && g.x.sim - ac.readyT < 200) return wait(ac, 'Waiting at its stand for runway ' + rwName(onLine), 'runway');
   const opp = headOnAhead(g, ac, a2.claims, 7);
   if (opp && g.x.sim - ac.readyT < 7) return wait(ac, 'Waiting for ' + opp.flight + ' to come past', 'taxi');
   if (g._arrWait && !ac.emerg && g.x.sim - ac.readyT < 14) { // an arrival has been waiting for the taxiway: do not push out in front of it

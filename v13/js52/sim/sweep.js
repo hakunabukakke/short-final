@@ -3,7 +3,7 @@
 // (vehicles.js has the manners), and cross a runway only when nobody is using it.
 import { N, G, vTd } from '../config.js';
 import { idx, clamp, LEN } from './util.js';
-import { D8, sideways } from './geom.js';
+import { D8, beside } from './geom.js';
 import { graphOf, corners } from './graph.js';
 import { depots, driveTo, newV, door, tileC, okTile, sendHome } from './vehicles.js';
 import { quietAcross } from './cross.js';
@@ -36,7 +36,7 @@ function way(g, t, ok, over) {
     const P = []; for (const c of Q) { if (c !== t && ok(c)) { const o = []; for (let k = c; k >= 0; k = par[k]) { o.push(k); if (X.has(k)) o.push({ rw: X.get(k) }); } return o.reverse(); }
       const x = c % N, y = (c / N) | 0; for (let d = 0; d < 8; d++) { if (gr.links[c] >> d & 1) { const n = idx(x + D8[d][0], y + D8[d][1]); if (seen[n] !== sn) { seen[n] = sn; par[n] = c; P.push(n); } } else { const q = gr.cross.get(c * 8 + d); if (q && seen[q.to] !== sn) later.push([c, q.to, q.rw]); } } } Q = P; } return null;
 }
-const side = tiles => { const c = tiles.map(tileC); return c.length > 1 ? sideways(c, .3) : c; };
+const side = tiles => { const c = tiles.map(tileC); return c.length > 1 ? beside(c, .3) : c; };
 export function sweepTick(g, dt) {
   const x = g.x, st = g.state, W = x.tw, S = st.tsnow; W.t += dt; const vs = W.ids.map(id => g._veh.get(id)).filter(v => v && v.state !== 'gone' && v.state !== 'back');
   for (const v of vs) { const t = okTile(g, v.x, v.y, -1); if (t >= 0 && st.ground[t] === G.TAXI && S[t] > LOW) S[t] = LOW; }
@@ -49,7 +49,7 @@ export function sweepTick(g, dt) {
     if (!r) { if (!done && graphOf(g).taxis.some(c => S[c] >= TODO) && (v.rest = (v.rest || 0) + 1) < 24) { v.hold$ = 2; if (v.skip & 1 && v.rest % 4 === 0) v.skip++; out++; continue; } if (at === W.t0) { v.via = at; sendHome(g, v.id); continue; } r = way(g, at, c => c === W.t0, true); last = true; if (!r) { v.via = at; sendHome(g, v.id); continue; } } else v.rest = 0;
     const cut = r.findIndex(q => typeof q === 'object'); if (cut >= 0) { v.xw = [r[cut].rw, r[cut + 1]]; r = r.slice(0, cut); } else if (!last) { // and on from there, straight ahead where it can, as long as there is snow
       const gr = graphOf(g); for (let n = 0, a = r[r.length - 2] ?? -1, b = r[r.length - 1]; n < 16; n++) { const dx = a >= 0 ? b % N - a % N : 0, dy = a >= 0 ? (b / N | 0) - (a / N | 0) : 0; let best = -1, bc = -9; for (let d = 0; d < 8; d++) if (gr.links[b] >> d & 1) { const c = idx(b % N + D8[d][0], (b / N | 0) + D8[d][1]); if (r.includes(c) || !want(c)) continue; const k = D8[d][0] * dx + D8[d][1] * dy; if (k > bc) { bc = k; best = c; } } if (best < 0 || a >= 0 && bc < 0) break; r.push(best); a = b; b = best; } }
-    v.go = r[r.length - 1]; if (r.length < 2) { if (!v.xw) v.hold$ = 1; out++; continue; } v.wp = corners([[v.x, v.y], ...side(r).slice(1)].map(p => [p[0], p[1], .3])); v.s = 0; v.state = 'sweep'; v.busy = true; v.wait = 0; out++;
+    v.go = r[r.length - 1]; if (r.length < 2) { if (!v.xw) v.hold$ = 1; out++; continue; } v.wp = corners([[v.x, v.y], ...side(r).slice(1)].map(p => [p[0], p[1], p[2] || .3])); v.s = 0; v.state = 'sweep'; v.busy = true; v.wait = 0; out++;
   }
   if (!out || W.t > LIMIT + 240) { for (const v of vs) { if (v.xr) letGo(g, v.xr); if (v.state !== 'gone' && v.state !== 'back') { v.via = okTile(g, v.x, v.y, -1); sendHome(g, v.id); } } x.tw = null; st.taxiSwept = st.time; g.emit({ type: 'ploughed', id: 0 }); g.log('good', 'The taxiways are plowed.'); }
 }

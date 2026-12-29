@@ -1,6 +1,6 @@
 // Settings, how to play, the panel menu and the inspect window.
 import { everybody } from '../sim/util.js';
-import { offline, keepCopy } from '../offline.js';
+import { offline, keepCopy, version } from '../offline.js';
 import { REGIONS, REGION_KEYS, CITY } from '../regions.js';
 import { moneyS } from './dom.js';
 import { h, canvas, set, cls, show, keyed, btn, askBtn, slider, toggle, bar, chips } from './dom.js';
@@ -81,12 +81,12 @@ export function settings(body, ui) {
   let off = null; if (offline.on) {
     const t = h('small', { class: 'mut', 'aria-live': 'polite' }), go = btn('Save now for offline', () => keepCopy()); off = h('div', { class: 'gfx' }, h('b', { text: 'Offline play' }), t, go);
     const paint = () => { if (!off.isConnected && off.seen) { offline.watch.delete(paint); return; } if (off.isConnected) off.seen = 1; const o = offline; go.hidden = o.busy || o.ready;
-      set(t, o.busy && !o.ready ? `Saving the game to your phone: ${o.pct}%. Keep it open.` : o.busy && o.pct ? `Ready. Saving the newest version too: ${o.pct}%.` : o.ready ? 'Ready. The game opens without internet, and your airport is on this phone.' : o.why === 'late' ? 'A new version just came out. Close the game and open it again.' : o.why ? 'Not saved yet: the connection dropped. It carries on where it stopped.' : 'Not saved yet. It starts by itself when the game opens.'); };
+      set(t, o.next ? 'A new version is on your phone. Close the game completely and open it again to play it.' : o.busy && !o.ready ? `Saving the game to your phone: ${o.pct}%. Keep it open.` : o.busy && o.pct ? `Ready. Saving the newest version too: ${o.pct}%.` : o.ready ? 'Ready. The game opens without internet, and your airport is on this phone.' : o.why === 'late' ? 'A new version just came out. Close the game and open it again.' : o.why ? 'Not saved yet: the connection dropped. It carries on where it stopped.' : 'Not saved yet. It starts by itself when the game opens.'); };
     offline.watch.add(paint); paint();
   }
   body.append(vol, music, h('div', { class: 'gfx' }, h('b', { text: 'Graphics' }), gc, gn), off || '', tg('pauseAlerts', 'Pause when something goes wrong'), tg('labels', 'Names on the map', 'Stand codes and flight numbers.'), tg('news', 'The Windsock, every midnight', 'Off keeps the news to one line.'), tg('tips', 'Coaching tips'), tg('sideways', 'Always landscape', 'Off: the game turns with your phone. On: it stays on its side, even with rotation locked.'),
     h('div', { class: 'row' }, btn('Save now', async () => { try { const r = await ui.ctx.saveNow(); set(saved, r === false ? 'Could not save. Storage may be full or blocked.' : 'Saved.'); } catch (_) { set(saved, 'Could not save. Storage may be full or blocked.'); } }), btn('How to play', () => ui.open('help')), h('claude-share')), saved,
-    h('h3', { class: 'sec', text: 'Airport' }), h('div', { class: 'pair' }, f.el), h('div', { class: 'row' }, ren), ...moveAirport(ui), h('h3', { class: 'sec', text: 'Start again' }), ng, box);
+    h('h3', { class: 'sec', text: 'Airport' }), h('div', { class: 'pair' }, f.el), h('div', { class: 'row' }, ren), ...moveAirport(ui), h('h3', { class: 'sec', text: 'Start again' }), ng, box, version ? h('small', { class: 'mut', text: 'Short Final, version ' + version }) : '');
 }
 
 // Carry the whole airport to another phone or browser as a piece of text.

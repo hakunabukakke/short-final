@@ -122,6 +122,10 @@ export function gapStyles(p, q, L) {
 export function gapTiles(L) {
   const out = new Map(), a0 = L.k * Math.PI / 4; for (let r = .15; r < L.r - .1; r += .2) for (let t = .06; t < 1; t += .11) { const a = a0 + t * Math.PI / 4, x = Math.floor(L.x + Math.cos(a) * r), y = Math.floor(L.y + Math.sin(a) * r); out.set(x + ',' + y, [x, y]); } if (L.s) for (let a = L.s.da + .08; a < L.s.da + L.s.dA; a += .14) for (let b = L.s.db + .08; b < L.s.db + L.s.dB; b += .14) { const x = Math.floor((a - b) / 2), y = Math.floor((a + b) / 2); out.set(x + ',' + y, [x, y]); } return [...out.values()];
 }
+// The same line o to the right of the middle, each corner with the radius that keeps it there: road and taxiway bends start half a tile before the corner, so the outside is wider and the inside tighter.
+export function beside(pts, o) {
+  return sideways(pts, o).map((p, i) => { const a = pts[i - 1], b = pts[i], c = pts[i + 1]; if (!a || !c) return [p[0], p[1], .3]; const ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1], q = ux * vy - uy * vx, th = Math.abs(Math.atan2(q, ux * vx + uy * vy)); return [p[0], p[1], th < .02 ? .3 : Math.max(.12, .5 / Math.tan(th / 2) - Math.sign(q) * o)]; });
+}
 // offset corner points of a line of tiles to one side: o tiles to the right of the way it runs
 export function sideways(pts, o, first = true) {
   const n = pts.length; return pts.map((b, i) => { const d = (p, q) => { const x = q[0] - p[0], y = q[1] - p[1], l = Math.hypot(x, y) || 1; return [-y / l, x / l]; }, m = i > 0 ? d(pts[i - 1], b) : null, k = i < n - 1 ? d(b, pts[i + 1]) : null; if (!m && !k) return [b[0], b[1]]; if (!m || !k) { const v = m || k; return [b[0] + v[0] * o, b[1] + v[1] * o]; } const c = 1 + m[0] * k[0] + m[1] * k[1]; if (c < .35) return [b[0] + (m[0] + k[0]) * o, b[1] + (m[1] + k[1]) * o]; return [b[0] + (m[0] + k[0]) / c * o, b[1] + (m[1] + k[1]) / c * o]; });

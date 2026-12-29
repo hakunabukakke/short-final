@@ -4,7 +4,7 @@ import { N, G, AIRCRAFT } from '../config.js';
 import { idx, inMap, clamp, turnTo, LEN, rnd, rr, chance, pick } from './util.js';
 import { compilePath, pointAt, speedAt, corners, rwPoint, rwAlong, graphOf } from './graph.js';
 import { HWY_Y } from './worldgen.js';
-import { D8, frameOf, insideD, isSlant, sideways, centreOf } from './geom.js';
+import { D8, frameOf, insideD, isSlant, beside, centreOf } from './geom.js';
 
 const NN = N * N, gd = new Float64Array(NN), par = new Int32Array(NN), stp = new Int32Array(NN); let sn = 0;
 let hk = new Float64Array(NN * 4), hv = new Int32Array(NN * 4), hn = 0;
@@ -40,7 +40,7 @@ export function driveTo(g, src, o, own) {
 
 // Trucks keep to the right-hand edge of a taxiway, clear of anything rolling down the middle.
 function edge(g, tiles) {
-  const { ground } = g.state, c = tiles.map(tileC), out = []; for (let i = 0; i < tiles.length;) { let j = i; while (j < tiles.length && ground[tiles[j]] === G.TAXI) j++; if (j - i > 1) out.push(...sideways(c.slice(i, j), .37)); else if (j > i) out.push(c[i]); if (j === i) { out.push(c[i]); j++; } i = j; } return out;
+  const { ground } = g.state, c = tiles.map(tileC), out = []; for (let i = 0; i < tiles.length;) { let j = i; while (j < tiles.length && ground[tiles[j]] === G.TAXI) j++; if (j - i > 1) out.push(...beside(c.slice(i, j), .37)); else if (j > i) out.push(c[i]); if (j === i) { out.push(c[i]); j++; } i = j; } return out;
 }
 const DEPOT = { fuel: ['fuel'], tug: ['term'], cater: ['term'], stairs: ['term'], bus: ['term'], pushback: ['term'], loader: ['warehouse', 'term'], deice: ['snow'], plough: ['snow'], blower: ['snow'], fire: ['fire'], amb: ['fire'], recov: ['fire'] };
 export function depots(g, kind) { for (const k of DEPOT[kind]) { const l = g._byKind[k]; if (l && l.length) return l; } if (kind === 'fuel' || kind === 'deice' || kind === 'plough' || kind === 'fire' || kind === 'recov' || kind === 'amb') return []; return g._byKind.any || []; }
@@ -109,7 +109,7 @@ export function dispatch(g, ac, job) {
     if (kind === 'tug') { const n = AIRCRAFT[ac.type].stand === 'L' ? 2 : 1; for (let i = 1; i <= n; i++) { const c = newV(g, 'cart', sx, sy, v.hdg); c.tow = v.id; c.k = i; c.state = 'tow'; } }
   }
   pts.push(sp);
-  v.wp = corners(pts.map(p => [p[0], p[1], .38])); v.s = 0; v.state = 'go'; v.job = { ac: ac.id }; v.busy = false; v.wait = 0; v.via = via; job.v = v.id; job.st = 1; return 'sent';
+  v.wp = corners(pts.map(p => [p[0], p[1], p[2] || .38])); v.s = 0; v.state = 'go'; v.job = { ac: ac.id }; v.busy = false; v.wait = 0; v.via = via; job.v = v.id; job.st = 1; return 'sent';
 }
 // The ambulance comes from town: in at the edge of the map, along the highway and the road, through the gate and over to whoever is waiting. from: the tiles it may
 // end on, own: a stand it may cross. Gives the way in, road and field apart, or null: no way, or a pad far out in the fields. Pavement is preferred by a wide margin.
@@ -119,9 +119,9 @@ function townWay(g, from, own = -1) {
   const W = chainOf(rt.W, r[r.length - 1]), E = chainOf(rt.E, r[r.length - 1]), c = E.length > 1 && E.length < W.length || W.length < 2 ? E : W, end = c[c.length - 1], x = end % N ? N + .4 : -.4; return { field: r, road: c, off: [x, Math.floor(end / N) + .5], end: r[0] };
 }
 // The points of that way, there or back. On the road it keeps right, like everybody else.
-const townPts = (g, w, back) => { const R = back ? [...w.road.map(tileC), w.off] : [w.off, ...w.road.map(tileC).reverse()], road = sideways(R, .2), f = back ? w.field.slice(0, -1) : w.field.slice(0, -1).reverse(), F = f.length ? edge(g, f) : []; return back ? [...F, ...road] : [...road, ...F]; };
+const townPts = (g, w, back) => { const R = back ? [...w.road.map(tileC), w.off] : [w.off, ...w.road.map(tileC).reverse()], road = beside(R, .2), f = back ? w.field.slice(0, -1) : w.field.slice(0, -1).reverse(), F = f.length ? edge(g, f) : []; return back ? [...F, ...road] : [...road, ...F]; };
 function fromTown(g, w, last, job) {
-  const pts = [...townPts(g, w, false), ...last], v = newV(g, 'amb', pts[0][0], pts[0][1], Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0])); v.town = 1; v.pool = false; v.via = w.end; v.job = job; v.wp = corners(pts.map(p => [p[0], p[1], .3])); return v.id;
+  const pts = [...townPts(g, w, false), ...last], v = newV(g, 'amb', pts[0][0], pts[0][1], Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0])); v.town = 1; v.pool = false; v.via = w.end; v.job = job; v.wp = corners(pts.map(p => [p[0], p[1], p[2] || .3])); return v.id;
 }
 // Out to a helipad, to wait beside it. Grass only for the last few metres. Returns its id, or 0 when there is no way.
 export function ambToPad(g, a, o) {
@@ -130,7 +130,7 @@ export function ambToPad(g, a, o) {
 }
 export function sendHome(g, vid, ac) { // ac: an aircraft we are standing in front of
   const v = g._veh.get(vid); if (!v) return; v.job = null; v.busy = false; v.leash = false;
-  if (v.town) { const here = v.via >= 0 && Math.hypot(v.x - v.via % N - .5, v.y - ((v.via / N) | 0) - .5) < 2.2 ? v.via : idx(clamp(Math.floor(v.x), 0, N - 1), clamp(Math.floor(v.y), 0, N - 1)), w = townWay(g, here, g.state.ground[here] === G.STAND ? g.state.occ[here] : -1); if (!w) { v.state = 'gone'; return; } v.wp = corners([[v.x, v.y], ...townPts(g, w, true)].map(p => [p[0], p[1], .3])); v.s = 0; v.state = 'back'; v.wait = 0; return; }
+  if (v.town) { const here = v.via >= 0 && Math.hypot(v.x - v.via % N - .5, v.y - ((v.via / N) | 0) - .5) < 2.2 ? v.via : idx(clamp(Math.floor(v.x), 0, N - 1), clamp(Math.floor(v.y), 0, N - 1)), w = townWay(g, here, g.state.ground[here] === G.STAND ? g.state.occ[here] : -1); if (!w) { v.state = 'gone'; return; } v.wp = corners([[v.x, v.y], ...townPts(g, w, true)].map(p => [p[0], p[1], p[2] || .3])); v.s = 0; v.state = 'back'; v.wait = 0; return; }
   const dl = depots(g, v.kind), st = g.state; let home = st.objects[v.home]; if (!home) home = dl[0]; let out = null;
   if (ac) { const L = LEN(ac.type), n = okTile(g, v.x, v.y, -1); UNDER = new Set([n]); for (let f = -L / 2; f <= L / 2 + .1; f += .3) { const p = rel(ac, f, 0); UNDER.add(idx(clamp(Math.floor(p[0]), 0, N - 1), clamp(Math.floor(p[1]), 0, N - 1))); } const wp = ac.nx && ac.nx.wp; let turn = 1; if (wp) for (const q of wp) { const lat = -(q[0] - ac.x) * Math.sin(ac.hdg) + (q[1] - ac.y) * Math.cos(ac.hdg); if (Math.abs(lat) > .6) { turn = Math.sign(lat); break; } } // step off to the side it will not turn to
     for (const k of [-turn, turn]) { const p = rel(ac, L / 2 + .2, k), t = okTile(g, p[0], p[1], -1); if (t >= 0 && !UNDER.has(t) && (!out || g.state.ground[t] !== G.TAXI)) { v.via = t; out = rel(ac, L / 2 + .3, k * (L > 3 ? .95 : .6)); } } }
@@ -139,7 +139,7 @@ export function sendHome(g, vid, ac) { // ac: an aircraft we are standing in fro
   const own = t0 >= 0 && st.ground[t0] === G.STAND ? st.occ[t0] : -1, r = home && t0 >= 0 ? driveTo(g, t0, home, own) : null;
   UNDER = null; if (!r) { v.state = 'gone'; return; }
   const e = tileC(r[r.length - 1]), [ex, ey] = door(home, e);
-  v.wp = corners([[v.x, v.y], ...(out ? [out] : []), ...edge(g, r), [ex, ey]].map(p => [p[0], p[1], .38])); v.s = 0; v.state = 'back'; v.wait = 0;
+  v.wp = corners([[v.x, v.y], ...(out ? [out] : []), ...edge(g, r), [ex, ey]].map(p => [p[0], p[1], p[2] || .38])); v.s = 0; v.state = 'back'; v.wait = 0;
 }
 
 // ---- pushback tugs -----------------------------------------------------------------------------
@@ -230,7 +230,7 @@ export function roadTrees(g) { // shortest-path trees from both ends of the high
   for (const id in g.state.objects) { const o = g.state.objects[id], k = g.kindOf(o); if (k !== 'term' && k !== 'lot' && k !== 'hotel' && k !== 'fbo' && k !== 'lounge') continue; if (!o.ok) continue; for (const t of g.touching(o, k === 'term' ? o.rot : -1)) if (r.W[t] !== -2) r.spots.push({ t, o: o.id, kerb: k === 'term' }); }
   return r;
 }
-const lane = pts => sideways(pts, .2).map(p => [p[0], p[1], .3]); // keep right
+const lane = pts => beside(pts, .2); // keep right
 const chainOf = (tree, t) => { const o = []; for (let k = t; k >= 0; k = tree[k]) o.push(k); return o; }; // t -> highway end
 function newCar(g, kind, tiles, target) {
   const pts = lane(corners(tiles.map(tileC))); const v = newV(g, kind, pts[0][0], pts[0][1], Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0]), Math.floor(rnd(g) * 8)); v.land = true; v.wp = corners(pts); v.target = target; return v;
@@ -266,7 +266,7 @@ export function toRunway(g, kind, rw, n, hire) {
   let dl = depots(g, kind); if (!dl.length && hire) dl = g._byKind.any || g._byKind.tower || []; if (!dl.length) return false; const d = dl[0], out = []; let t0 = -1;
   for (const t of g.touching(d, -1)) if (okTile(g, t % N, (t / N) | 0, -1) >= 0) { t0 = t; break; } if (t0 < 0) return false;
   const r = driveTo(g, t0, rw, -1); if (!r) return false;
-  for (let i = 0; i < n; i++) { const a = tileC(r[0]), [sx, sy] = door(d, a), pts = [[sx, sy], ...r.map(tileC)]; const v = newV(g, kind, sx, sy, Math.atan2(a[1] - sy, a[0] - sx)); v.home = d.id; v.crew = rw.id; v.no = i; v.wp = corners(pts.map(p => [p[0], p[1], .38])); v.state = 'drive'; v.via = -1; v.delay = i * .5; out.push(v.id); }
+  for (let i = 0; i < n; i++) { const a = tileC(r[0]), [sx, sy] = door(d, a), pts = [[sx, sy], ...r.map(tileC)]; const v = newV(g, kind, sx, sy, Math.atan2(a[1] - sy, a[0] - sx)); v.home = d.id; v.crew = rw.id; v.no = i; v.wp = corners(pts.map(p => [p[0], p[1], p[2] || .38])); v.state = 'drive'; v.via = -1; v.delay = i * .5; out.push(v.id); }
   return out;
 }
 export function startPlough(g, rw, hire) {
@@ -281,7 +281,7 @@ export function crewTick(g, dt) {
     if (!rw || !vs.length || P.t > 90) { if (rw) { rw.plough = 'none'; rw.clr = null; delete rw.sn0; } if (rw && P.st === 1) { rw.snow = Math.min(rw.snow || 0, .06); rw.snowed = false; } if (rw && rw.user === -1) { rw.user = rw.next || 0; rw.next = 0; } for (const v of vs) sendHome(g, v.id); g.x.plough = null; }
     else if (P.st === 0 && vs.every(v => v.state === 'ready') && !rw.user && !rw.next && !rw.lu && quietAcross(g, rw)) {
       rw.user = -1; P.st = 1; P.t = 0; P.s0 = rw.snow || 0; rw.plough = 'working'; rw.sn0 = P.s0;
-      for (const v of vs) { const p0 = clamp(rwAlong(rw, v.x, v.y), 1, rw.len - 1), l = [-.52, .52, 0][v.no % 3], lag = v.no * .9, a = rwPoint(rw, 1 + lag, l), b = rwPoint(rw, rw.len - 1 - lag, l), b2 = rwPoint(rw, rw.len - 1 - lag, l * .2), m = rwPoint(rw, p0, l * .2); v.wp = corners([[v.x, v.y], rwPoint(rw, p0, l), a, b, b2, m, [v.x, v.y]].map(p => [p[0], p[1], .4])); v.s = 0; v.state = 'drive'; v.busy = true; }
+      for (const v of vs) { const p0 = clamp(rwAlong(rw, v.x, v.y), 1, rw.len - 1), l = [-.52, .52, 0][v.no % 3], lag = v.no * .9, a = rwPoint(rw, 1 + lag, l), b = rwPoint(rw, rw.len - 1 - lag, l), b2 = rwPoint(rw, rw.len - 1 - lag, l * .2), m = rwPoint(rw, p0, l * .2); v.wp = corners([[v.x, v.y], rwPoint(rw, p0, l), a, b, b2, m, [v.x, v.y]].map(p => [p[0], p[1], p[2] || .4])); v.s = 0; v.state = 'drive'; v.busy = true; }
     } else if (P.st === 1 && !vs.every(v => v.state === 'ready')) { const lead = vs[0], u = rwAlong(rw, lead.x, lead.y); if (!P.c) P.c = [u, u, 0]; if (u < P.c[0]) { P.c[0] = u; P.c[2] = -1; } else if (u > P.c[1]) { P.c[1] = u; P.c[2] = 1; } rw.clr = P.c; /* the stretch the first of them has been over, and which end of it is moving: the others follow a little behind */ rw.snow = +Math.max(.04, P.s0 * (1 - (P.c[1] - P.c[0]) / (rw.len - 2))).toFixed(4);
     } else if (P.st === 1 && vs.every(v => v.state === 'ready')) { if (rw.user === -1) { rw.user = rw.next || 0; rw.next = 0; } rw.swept = st.time; rw.plough = 'none'; rw.clr = null; delete rw.sn0; rw.snow = .04; rw.snowed = false; rw.crfi = .5; g.emit({ type: 'ploughed', id: rw.id }); g.log('good', 'Runway ' + rw.names.join('/') + ' is plowed and open.'); for (const v of vs) { v.via = okTile(g, v.x, v.y, -1); sendHome(g, v.id); } g.x.plough = null; }
   }
