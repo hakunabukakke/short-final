@@ -122,7 +122,7 @@ export function unlockTick(g) {
 }
 export function goalsTick(g) {
   const st = g.state, out = [], L = LEVELS[st.level + 1], done = g.x.goals; let open = 0;
-  for (const [id, text, fn, lvl, when] of TUT) { if (done[id] || (when && !when(g) && !fn(g))) continue; if ((lvl || 1) > st.level) continue; if (fn(g)) { done[id] = Math.floor(st.time); g.log('good', 'Done: ' + text.toLowerCase() + '.'); continue; } if (open < 3) { out.push({ id, text, done: false, value: 0, target: 1 }); open++; } }
+  for (const [id, text, fn, lvl, when] of TUT) { if (done[id] || (when && !when(g) && !fn(g))) continue; if ((lvl || 1) > st.level) continue; if (fn(g)) { done[id] = Math.floor(st.time); g.log('good', 'Done: ' + text.toLowerCase() + '.'); continue; } if (open < 3) { out.push({ id, text: id === 'charter' && !st.offers.length ? 'A charter offer is on its way' : text, done: false, value: 0, target: 1 }); open++; } }
   if (L) { const l = classNeeds(g); if (g.x.inspect) out.unshift({ id: 'inspect', text: 'The inspector comes at 10:00 tomorrow', done: false, value: 0, target: 1, need: true }); for (const n of l) out.push({ id: n.id, text: n.target === 1 ? n.text : n.text + ' for ' + L.name.toLowerCase(), value: n.value, target: n.target, done: n.ok, need: true }); }
   st.goals = out;
 }
