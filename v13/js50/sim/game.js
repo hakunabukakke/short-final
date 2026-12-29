@@ -39,7 +39,7 @@ export class Game {
       stats: { today: E.freshDay(), yesterday: null, total: { pax: 0, flights: 0, cargo: 0, onTime: 1, onT: 0, sch: 0 }, history: [], income: {}, expense: {}, construction: 0, best: 0 }, log: [], spotted: {}, goals: [], advice: [],
     };
     generateWorld(this.state); this.x.town = this.state.town; delete this.state.town; B.refresh(this); initWeather(this);
-    this.state.cal = 0; useCalendar(0); this.x.stages = 1; this.x.rw2 = 2; if (opts.start === 'field') { this.state.cash = 420000; this.state.rating = 42; } else this.state.level = 2; if (opts.starter !== false) this.starter(opts.start === 'field'); this.flags(); E.goalsTick(this); E.adviceTick(this); seedCars(this, 9); this.events.length = 0;
+    this.state.cal = 0; useCalendar(0); this.x.stages = 1; this.x.rw2 = 2; this.x.ga2 = 1; if (opts.start === 'field') { this.state.cash = 420000; this.state.rating = 42; } else this.state.level = 2; if (opts.starter !== false) this.starter(opts.start === 'field'); this.flags(); E.goalsTick(this); E.adviceTick(this); seedCars(this, 9); this.events.length = 0;
   }
   classNeeds() { return E.classNeeds(this); }
   starter(field) {

@@ -135,7 +135,7 @@ export function adviceTick(g) {
   if (!g._rws.length) add('rwy', 'bad', 'There is no runway.');
   for (const r of g._rws) if (!g.conns(r.id).length) add('rc' + r.id, 'bad', 'Runway ' + r.names.join('/') + ' has no taxiway.', ...mid(r));
   let turned = false; for (const s of g._stands) if (turnRound(g, s)) turned = true; if (turned) { st.mapRev++; refresh(g); } // one that has been left empty since
-  for (const o of g._byKind.garamp || []) if (!g._stands.some(s => s.par === o.id && s.linked)) add('gr' + o.id, 'warn', 'The GA ramp needs taxiway at both lanes of its open end, one to come in by and one to leave by.', ...mid(o));
+  for (const o of g._byKind.garamp || []) if (!g._stands.some(s => s.par === o.id && s.linked)) add('gr' + o.id, 'warn', 'The GA ramp needs a taxiway where its lanes come out, one to come in by and one to leave by.', ...mid(o));
   for (const s of g._stands) if (!s.linked && !s.par) {
     const e = standEntry(s), on = e >= 0 && st.ground[e] === G.TAXI, r = on ? -1 : wayOut(g, s), shut = e < 0 || !!st.occ[e], n = (isHangar(s) ? 'Hangar ' : s.size === 'S' ? 'The small stand ' : s.kind === 'ga' ? 'The private ramp ' : 'Stand ') + s.code;
     // the ring goes round the place where the taxiway is missing, but round the stand itself when something else stands there

@@ -90,20 +90,24 @@ export class Paver {
         const g = .93 + .1 * (hs2(Math.floor(u / .5), Math.floor(v / .5)) - .5); if (on(X, Y)) { const e = on(X - .07, Y) && on(X + .07, Y) && on(X, Y - .07) && on(X, Y + .07) ? 1 : .8; return [c[0] * g * e, c[1] * g * e, c[2] * g * e]; } for (const [p, q] of [[.16, 0], [-.16, 0], [0, .16], [0, -.16]]) if (on(X + p, Y + q)) return [.26 * g, .27 * g, .17 * g]; return null; }); if (n) out.push([n, o.x + i, o.y + j]);
     } return out;
   }
-  // A GA ramp, painted for all its tiles: asphalt with a lane in, six spots with tie-downs, a lane out, and grass between the mouths.
+  // A GA ramp, painted for all its tiles: asphalt with a lane in, six spots with tie-downs, a lane out, and grass between the mouths. u: metres along the lanes, v: across.
   ramp(o) {
-    const P = gaParts(o), D = D8[P.d], V = D8[P.v], [ax, ay] = P.at(0, 0), x0 = ax + (D[0] < 0 || V[0] < 0 ? 1 : 0), y0 = ay + (D[1] < 0 || V[1] < 0 ? 1 : 0), out = [], len = 126, wid = 54;
+    const P = gaParts(o), old = P.old, D = D8[old ? P.d : P.v], V = D8[old ? P.v : P.d], [ax, ay] = P.at(0, 0), x0 = ax + (D[0] < 0 || V[0] < 0 ? 1 : 0), y0 = ay + (D[1] < 0 || V[1] < 0 ? 1 : 0), out = [], len = 126, wid = 54;
     const line = (u, v) => { // metres to the nearest yellow line
-      let d = 99; const sg = (a, b, c, e) => { const x = c - a, y = e - b, k = Math.max(0, Math.min(1, ((u - a) * x + (v - b) * y) / (x * x + y * y))); d = Math.min(d, Math.hypot(u - a - x * k, v - b - y * k)); }; const last = 27 + 18 * 5 - 7; sg(0, 9, last, 9); sg(0, 45, last, 45);
+      let d = 99; const sg = (a, b, c, e) => { const x = c - a, y = e - b, k = Math.max(0, Math.min(1, ((u - a) * x + (v - b) * y) / (x * x + y * y))); d = Math.min(d, Math.hypot(u - a - x * k, v - b - y * k)); }; const arc = (cx, cy, su, sv) => { if ((u - cx) * su >= -.3 && (v - cy) * sv >= -.3) d = Math.min(d, Math.abs(Math.hypot(u - cx, v - cy) - 7)); };
+      if (!old) { // in, along the back, forward through the spots, along the front and out
+        sg(9, 0, 9, 38); arc(16, 38, -1, 1); sg(16, 45, 110, 45); sg(34, 9, 110, 9); arc(110, 2, 1, 1); sg(117, 0, 117, 2); for (let k = 0; k < 6; k++) { const c = 27 + 18 * k; arc(c - 7, 38, 1, 1); sg(c, 38, c, 16); if (k < 5) arc(c + 7, 16, -1, -1); else sg(c, 16, c, 0); } return d; }
+      const last = 27 + 18 * 5 - 7; sg(0, 9, last, 9); sg(0, 45, last, 45);
       for (let k = 0; k < 6; k++) { const c = 27 + 18 * k; for (const s of [1, -1]) { const q = s > 0 ? 9 : 45, cx = c - 7, cy = q + 7 * s; if (u >= cx - .3 && (v - cy) * s <= .3) d = Math.min(d, Math.abs(Math.hypot(u - cx, v - cy) - 7)); } sg(c, 16, c, 38); } return d;
     }, mark = (u, v) => { // white: tie-downs under wings and tail, and arrows at the mouths
-      for (let k = 0; k < 6; k++) { const c = 27 + 18 * k, a = Math.abs(u - c), b = v - 27; if (Math.abs(a - 4.6) < 1 && Math.abs(b) < .22 || Math.abs(a - 4.6) < .22 && Math.abs(b) < 1 || a < 1.1 && Math.abs(b + 5) < .22) return true; if (k && Math.abs(u - c + 9) < .16 && v > 20 && v < 34) return true; }
+      for (let k = 0; k < 6; k++) { const c = 27 + 18 * k, a = Math.abs(u - c), b = v - 27; if (Math.abs(a - 4.6) < 1 && Math.abs(b) < .22 || Math.abs(a - 4.6) < .22 && Math.abs(b) < 1 || a < 1.1 && Math.abs(b + (old ? 5 : -5)) < .22) return true; if ((k || !old) && Math.abs(u - c + 9) < .16 && v > 20 && v < 34) return true; }
+      if (!old) { for (const [q, t] of [[5, v - 12], [121, 10 - v]]) { const w = Math.abs(u - q); if (t > -3 && t < 1 && w < .3 || t >= 1 && t < 3.4 && w < (3.4 - t) * .55) return true; } return false; }
       for (const [q, s] of [[9, 1], [45, -1]]) { const t = (u - 12) * s, w = Math.abs(v - q + 4 * s); if (t > -3 && t < 1 && w < .3 || t >= 1 && t < 3.4 && w < (3.4 - t) * .55) return true; } return false;
     };
     for (let j = 0; j < 3; j++) for (let i = 0; i < 7; i++) {
-      const [tx, ty] = P.at(i, j), n = this.art(['R', P.d, i, j, tx & 3, ty & 3].join(), (a, b, T) => {
-        const X = tx + a / M - x0, Y_ = ty + b / M - y0, u = (X * D[0] + Y_ * D[1]) * M, v = (X * V[0] + Y_ * V[1]) * M, tex = T.at(tx + a / M, ty + b / M), e = Math.min(v, wid - v, len - u), r = 8, cu = len - r, cv = v < wid / 2 ? r : wid - r; let E = e; if (u > cu && (v < r || v > wid - r)) E = r - Math.hypot(u - cu, v - cv);
-        const I = u > 9 ? Math.hypot(Math.max(0, u - 9), v - 27) - 6.5 : Math.abs(v - 27) - 6.5; E = Math.min(E, I); if (E < -SH) return null; if (E < 0) return [SHO[0] * tex, SHO[1] * tex, SHO[2] * tex];
+      const [tx, ty] = P.at(i, j), n = this.art(['R', old ? 1 : 0, P.d, i, j, tx & 3, ty & 3].join(), (a, b, T) => {
+        const X = tx + a / M - x0, Y_ = ty + b / M - y0, u = (X * D[0] + Y_ * D[1]) * M, v = (X * V[0] + Y_ * V[1]) * M, tex = T.at(tx + a / M, ty + b / M), r = 8, cu = len - r, cv = old && v < wid / 2 ? r : wid - r; let E = old ? Math.min(v, wid - v, len - u) : Math.min(u, wid - v, len - u); if (old) { if (u > cu && (v < r || v > wid - r)) E = r - Math.hypot(u - cu, v - cv); } else if (v > cv && (u < r || u > cu)) E = r - Math.hypot(u - (u < r ? r : cu), v - cv);
+        const I = !old ? Math.hypot(Math.max(0, Math.abs(u - 63) - 43), v) - 2 : u > 9 ? Math.hypot(Math.max(0, u - 9), v - 27) - 6.5 : Math.abs(v - 27) - 6.5; E = Math.min(E, I); if (E < -SH) return null; if (E < 0) return [SHO[0] * tex, SHO[1] * tex, SHO[2] * tex];
         let c = [RAMP[0] * tex * 1.12, RAMP[1] * tex * 1.12, RAMP[2] * tex * 1.12]; const mix = (q, k) => { c = c.map((w, n) => w + (q[n] - w) * k); }; if (Math.abs(((u + 4.5) % 9) - 4.5) < .09 || Math.abs(((v + 4.5) % 9) - 4.5) < .09) mix(DARK, .22);
         const k = (E - .75) / .2; if (k * k < 6) mix(EDGE, .78 * Math.exp(-k * k)); if (mark(u, v)) mix(PAINT, .9); const l = line(u, v); if (l < .34) { mix(DARK, .45); if (l < .2) mix(YEL, 1); } return c; });
       if (n) out.push([n, tx, ty]);
