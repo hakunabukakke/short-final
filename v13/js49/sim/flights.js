@@ -107,6 +107,7 @@ export function offerTick(g) { // once every game half hour
   const idle = freightReady(g) && !st.contracts.some(c => AIRCRAFT[c.type].freighter) && !st.offers.some(o => AIRCRAFT[o.type].freighter && o.needs.every(n => n.ok));
   if (st.level < 2 && st.contracts.length >= CHARTERS) { st.offers.length = 0; return; }
   const over = (fullness(g)[0] || { v: 0 }).v > 1, max = over ? 1 : MAXOFF[st.level] || 4, x = g.x, hr = st.time % 1440 / 60;
+  if (!x.cid && !st.contracts.length) x.nextOffer = Math.min(x.nextOffer, 720); // the very first one calls around noon on the first day: signing it is one of the first tasks
   // A full airport is left in peace, and nobody rings at night.
   while (st.offers.length > max + 1) { const i = st.offers.findIndex(o => !o.needs.every(n => n.ok)); st.offers.splice(Math.max(0, i), 1); }
   if (!idle && (hr < 7 || hr > 20)) return; if (!idle && (st.offers.length >= max || st.time < x.nextOffer)) return;
@@ -118,7 +119,7 @@ export function offerTick(g) { // once every game half hour
   // Bigger aircraft are the ones worth writing about.
   let tot = 0; const w = src.map(([, t]) => { const v = Math.sqrt(AIRCRAFT[t].pax * 1 + AIRCRAFT[t].cargo * 5 + 8); tot += v; return v; }); let r = rnd(g) * tot, k = 0; while (k < w.length - 1 && (r -= w[k]) > 0) k++;
   const o = makeOffer(g, src[k][0], src[k][1]); if ((src === can || idle) && !o.needs.every(n => n.ok)) { while (o.perDay > 1 && !o.needs.every(n => n.ok)) { o.perDay--; o.slots = makeSlots(g, o.perDay, o.night, o.type); o.needs = needsFor(g, o); } }
-  st.offers.push(o); x.nextOffer = st.time + rr(g, ...EVERY) * offerSlow(st.fees) * fuelOffers(st.fuel) * (st.level < 2 ? 2 : 1) / (.8 + st.level * .15 + st.rating / 300);
+  st.offers.push(o); x.nextOffer = st.time + rr(g, ...EVERY) * offerSlow(st.fees) * fuelOffers(st.fuel) * (st.level < 2 && st.contracts.length ? 2 : 1) / (.8 + st.level * .15 + st.rating / 300);
   g.emit({ type: 'offer', id: o.id }); g.log('info', AIRLINES[o.airline].name + ' would like ' + o.perDay + (o.perDay > 1 ? ' flights' : ' flight') + ' a day with the ' + AIRCRAFT[o.type].name + '.');
 }
 export function acceptOffer(g, id) {

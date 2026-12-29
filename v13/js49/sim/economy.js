@@ -122,7 +122,7 @@ export function unlockTick(g) {
 }
 export function goalsTick(g) {
   const st = g.state, out = [], L = LEVELS[st.level + 1], done = g.x.goals; let open = 0;
-  for (const [id, text, fn, lvl, when] of TUT) { if (done[id] || (when && !when(g) && !fn(g))) continue; if ((lvl || 1) > st.level) continue; if (fn(g)) { done[id] = Math.floor(st.time); g.log('good', 'Done: ' + text.toLowerCase() + '.'); continue; } if (open < 3) { out.push({ id, text, done: false, value: 0, target: 1 }); open++; } }
+  for (const [id, text, fn, lvl, when] of TUT) { if (done[id] || (when && !when(g) && !fn(g))) continue; if ((lvl || 1) > st.level) continue; if (fn(g)) { done[id] = Math.floor(st.time); g.log('good', 'Done: ' + text.toLowerCase() + '.'); continue; } if (open < 3) { out.push({ id, text: id === 'charter' && !st.offers.length ? 'A charter offer is on its way' : text, done: false, value: 0, target: 1 }); open++; } }
   if (L) { const l = classNeeds(g); if (g.x.inspect) out.unshift({ id: 'inspect', text: 'The inspector comes at 10:00 tomorrow', done: false, value: 0, target: 1, need: true }); for (const n of l) out.push({ id: n.id, text: n.target === 1 ? n.text : n.text + ' for ' + L.name.toLowerCase(), value: n.value, target: n.target, done: n.ok, need: true }); }
   st.goals = out;
 }
@@ -135,7 +135,7 @@ export function adviceTick(g) {
   if (!g._rws.length) add('rwy', 'bad', 'There is no runway.');
   for (const r of g._rws) if (!g.conns(r.id).length) add('rc' + r.id, 'bad', 'Runway ' + r.names.join('/') + ' has no taxiway.', ...mid(r));
   let turned = false; for (const s of g._stands) if (turnRound(g, s)) turned = true; if (turned) { st.mapRev++; refresh(g); } // one that has been left empty since
-  for (const o of g._byKind.garamp || []) if (!g._stands.some(s => s.par === o.id && s.linked)) add('gr' + o.id, 'warn', 'The GA ramp needs taxiway at both lanes of its open end, one to come in by and one to leave by.', ...mid(o));
+  for (const o of g._byKind.garamp || []) if (!g._stands.some(s => s.par === o.id && s.linked)) add('gr' + o.id, 'warn', 'The GA ramp needs a taxiway where its lanes come out, one to come in by and one to leave by.', ...mid(o));
   for (const s of g._stands) if (!s.linked && !s.par) {
     const e = standEntry(s), on = e >= 0 && st.ground[e] === G.TAXI, r = on ? -1 : wayOut(g, s), shut = e < 0 || !!st.occ[e], n = (isHangar(s) ? 'Hangar ' : s.size === 'S' ? 'The small stand ' : s.kind === 'ga' ? 'The private ramp ' : 'Stand ') + s.code;
     // the ring goes round the place where the taxiway is missing, but round the stand itself when something else stands there

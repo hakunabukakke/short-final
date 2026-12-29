@@ -64,8 +64,8 @@ export function graphOf(g) {
   const st = g.state;
   if (g._graph && g._graph.rev === st.mapRev) return g._graph;
   const { ground, objects } = st, { links, corner, list: taxis } = tileLinks(ground, G.TAXI, g._q4), roads = tileLinks(ground, G.ROAD, g._q4, corner);
-  const lanes = new Set(); for (const id in objects) if (objects[id].type === 'garamp') { // the two lanes of a GA ramp lead along it and out at the open end, nowhere else
-    const P = gaParts(objects[id]); for (const L of [P.in, P.out]) L.forEach(([x, y], i) => { if (!inMap(x, y)) return; const t = idx(x, y); lanes.add(t); const cut = links[t] & ~((i < 6 ? 1 << P.d : 0) | 1 << ((P.d + 4) & 7)); links[t] &= ~cut; for (let m = 0; m < 8; m++) if (cut >> m & 1) links[idx(x + D8[m][0], y + D8[m][1])] &= ~(1 << ((m + 4) & 7)); });
+  const lanes = new Set(); for (const id in objects) if (objects[id].type === 'garamp') { // the two lanes of a GA ramp lead along it and out at their mouths, nowhere else
+    const P = gaParts(objects[id]); for (const L of [P.in, P.out]) L.forEach(([x, y], i) => { if (!inMap(x, y)) return; const t = idx(x, y); lanes.add(t); let keep = 0; for (const q of [L[i - 1] || [x - D8[P.d][0], y - D8[P.d][1]], L[i + 1]]) if (q) keep |= 1 << dir8(q[0] - x, q[1] - y); const cut = links[t] & ~keep; links[t] &= ~cut; for (let m = 0; m < 8; m++) if (cut >> m & 1) links[idx(x + D8[m][0], y + D8[m][1])] &= ~(1 << ((m + 4) & 7)); });
   }
   // A tile that touches the taxiways on both its sides, for a stand at 45 degrees: straight off the corner into the stand, instead of round the square.
   const nips = new Map(), plain = links.slice(); for (const id in objects) { const o = objects[id]; if (!o.size || !(o.rot > 3)) continue; const t = standEntry(o); if (t < 0 || ground[t] !== G.TAXI) continue; const f = face8(o.rot), b = (f + 4) & 7, x = t % N + D8[b][0], y = Math.floor(t / N) + D8[b][1]; if (!inMap(x, y) || ground[idx(x, y)] !== G.TAXI || plain[t] !== (1 << ((b + 1) & 7) | 1 << ((b + 7) & 7))) continue; nips.set(t, { n: idx(x, y), b, f, s: [idx(t % N, y), idx(x, Math.floor(t / N))] }); }
