@@ -212,6 +212,7 @@ let FLOW = {}, CLOSING = null;
 // wp: [[x, y, r], ...] corner points with a rounding radius. The sampled path is rebuilt from wp after loading.
 export function compilePath(g, wp, type, rev) {
   const A = AIRCRAFT[type], taxi = A ? A.taxi : 3.6, dec = A ? 1.25 : 3.5, X = [], Y = [], VG = [], ground = g.state.ground;
+  const want = i => { const p = P[i], a = P[i - 1], b = P[i + 1]; if (!a || !b) return 0; const ux = p[0] - a[0], uy = p[1] - a[1], vx = b[0] - p[0], vy = b[1] - p[1], th = Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)); return th < .02 || th > 3.1 ? 0 : (p[2] || .5) * Math.tan(th / 2); }; // how much of its two sides a corner would like
   const P = []; for (const p of wp) { const l = P[P.length - 1]; if (!l || Math.hypot(p[0] - l[0], p[1] - l[1]) > 1e-6) P.push(p); }
   if (P.length === 1) P.push([P[0][0] + 1e-4, P[0][1], 0]);
   const put = (x, y, v) => { const n = X.length; if (n && Math.hypot(x - X[n - 1], y - Y[n - 1]) < 1e-7) { VG[n - 1] = Math.min(VG[n - 1], v); return; } X.push(x); Y.push(y); VG.push(v); };
@@ -229,7 +230,7 @@ export function compilePath(g, wp, type, rev) {
     let ux = p[0] - a[0], uy = p[1] - a[1], vx = b[0] - p[0], vy = b[1] - p[1]; const lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy); ux /= lu; uy /= lu; vx /= lv; vy /= lv;
     const th = Math.acos(clamp(ux * vx + uy * vy, -1, 1));
     if (th < .02 || th > 3.1) { straight(cx, cy, p[0], p[1]); cx = p[0]; cy = p[1]; continue; }
-    const tn = Math.tan(th / 2), lim = Math.min(i === 1 ? lu : lu / 2, i === P.length - 2 ? lv : lv / 2), tl = Math.min((A && !rev && th < .9 ? Math.max(p[2] || .5, 1.2) : p[2] || .5) * tn, lim), r = tl / tn;
+    const tn = Math.tan(th / 2), w = A ? 0 : want(i), lim = A ? Math.min(i === 1 ? lu : lu / 2, i === P.length - 2 ? lv : lv / 2) : Math.min(lu * w / (w + want(i - 1)), lv * w / (w + want(i + 1))), tl = Math.min((A && !rev && th < .9 ? Math.max(p[2] || .5, 1.2) : p[2] || .5) * tn, lim), r = tl / tn;
     const x0 = p[0] - ux * tl, y0 = p[1] - uy * tl; straight(cx, cy, x0, y0);
     const side = Math.sign(ux * vy - uy * vx), ox = x0 - uy * side * r, oy = y0 + ux * side * r, a0 = Math.atan2(y0 - oy, x0 - ox), n = Math.max(2, Math.ceil(th / .16));
     const v = !A ? 1.6 : rev ? .62 : Math.min(taxi, th < .82 ? taxi : .7 + .85 * r);

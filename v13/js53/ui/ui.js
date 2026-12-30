@@ -177,6 +177,11 @@ export class UI {
   }
   paintUndo() { const on = this.real - (this.builtAt == null ? -99 : this.builtAt) < 50, i = this.game && this.game.undoInfo ? this.game.undoInfo() : null; show(this.trayU, on && i); show(this.pU, on && i && !this.placement); const t = i ? i.text + (i.cash ? ', ' + (i.cash > 0 ? moneyS(i.cash) + ' back' : 'costs ' + moneyS(-i.cash)) : '') : 'Nothing to undo'; if (this.undoT !== t) { this.undoT = t; for (const b of [this.trayU, this.pU, this.bUndo]) { b.title = t; b.setAttribute('aria-label', t); } } }
   cancel() { if (this.placement) this.tool.cancel(); else { this.tool.select(null); } this.syncTool(); }
+  // Back after a while: what the airport earned meanwhile.
+  whileAway(r) {
+    if (this.awayBox) this.awayBox.remove(); const m = Math.round(r.hours * 60), t = m < 60 ? m + ' minutes' : r.hours < 48 ? Math.round(r.hours) + (Math.round(r.hours) === 1 ? ' hour' : ' hours') : Math.round(r.hours / 24) + ' days'; this.sound('cash');
+    this.awayBox = h('div', { class: 'callout', role: 'status' }, h('span', { text: 'While you were away for ' + t + ', the airport earned ' + moneyS(r.amount) + (r.full ? '. It earns for up to ' + r.paid + ' hours at a time.' : '.') }), btn('OK', () => this.awayBox.remove(), { cls: 'primary' })); this.notices.prepend(this.awayBox); const b = this.awayBox; setTimeout(() => b.remove(), 30000);
+  }
   // A newer version of the game is on the phone already: one tap saves and starts it.
   newVersion() {
     if (this.fresher) return; const go = btn('Update', async () => { go.disabled = true; let r = false; try { r = await this.ctx.saveNow(); } catch (_) { /* said below */ } if (r === false) { go.disabled = false; this.toast('Could not save, so nothing was changed', 'bad'); return; } location.reload(); }, { cls: 'primary' });

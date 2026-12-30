@@ -341,7 +341,7 @@ export function turnaroundTick(g, ac, dm) { // dm = game minutes since last call
   ac.tryT = (ac.tryT || 0) - dm; if (ac.tryT > 0) return; ac.tryT = .9;
   if (tryDeparture(g, ac)) { ac.offT = st.time; if (!ac.paid) { ac.paid = true; ac.flight = ac.outF; ac.callsign = ac.callsign.replace(/\d+$/, m => ac.kind === 'contract' || ac.kind === 'own' || ac.kind === 'freight' ? String(+m + 1) : m); ac.etd = Math.round(st.time); payTurn(g, ac); } for (const j of ac.jobs) if (j.k !== 'pushback' && j.st > 0 && j.st < 3 && j.v) { sendHome(g, j.v); } ac.jobs = ac.jobs.filter(j => j.k === 'pushback'); }
   else if (ac.why === 'route' && lv) { ac.cut = (ac.cut || 0) + .9; if (ac.cut > 25) towOff(g, ac); } // cut off by the works, and in their way
-  else if (ac.why === 'route' && !g.x.closed && !(g.x.orders && g.x.orders.length)) { ac.lost = (ac.lost || 0) + .9; if (ac.lost > 60) { const w = g.state.aircraft.find(a => a.wt); if (w) { delete w.wh; recover(g, w); } } if (ac.lost > 540) recover(g, ac); } else ac.lost = 0; // whoever waits for a gate may not shut the others in, whatever has been built since
+  else if (ac.why === 'route' && !g.x.closed && !(g.x.orders && g.x.orders.length)) { ac.lost = (ac.lost || 0) + .9; if (ac.lost > 60) { const w = g.state.aircraft.find(a => a.wt); if (w) { delete w.wh; towAway(g, w); } } if (ac.lost > 540) recover(g, ac); } else ac.lost = 0; // whoever waits for a gate may not shut the others in, whatever has been built since
 }
 const VN = { amb: 'ambulance', fuel: 'fuel truck', tug: 'baggage tug', cater: 'catering truck', stairs: 'set of stairs', bus: 'apron bus', loader: 'cargo loader', deice: 'de-ice truck', pushback: 'tug' };
 function jobWanted(ac, k, v) { switch (k) { case 'pushback': case 'deice': case 'stairs': case 'fuel': case 'tug': case 'loader': return true; case 'bus': return true; case 'cater': return v.deboard > .5; } return true; }
@@ -387,7 +387,7 @@ function towOff(g, ac) {
   const s = g.state.objects[ac.stand]; if (s && s.aircraft === ac.id) { s.aircraft = 0; s.bridge = 0; } releaseAll(g, ac); for (const j of ac.jobs || []) if (j.v) sendHome(g, j.v); spend(g, 'penalties', 2500, ac.flight + ' towed off the field'); g.log('info', ac.flight + ' had no taxiway left and was towed off the field to make room.'); g.emit({ type: 'incident', ok: false, text: ac.flight + ' had no way out and was towed away for ' + money(2500) }); if (ac.kind === 'own') ownGone(g, ac, true); ac.gone = true;
 }
 export function flightTick(g, dm) { // waiting arrivals run out of patience
-  for (const a of g.state.aircraft) if (a.wt && (g.x.sim - a.wt) * 2 > 1440) { delete a.wh; recover(g, a); }
+  for (const a of g.state.aircraft) if (a.wt && (g.x.sim - a.wt) * 2 > 1440) { delete a.wh; towAway(g, a); }
   for (const a of g.state.aircraft) { if (a.phase !== 'inbound' && a.phase !== 'hold') continue; const w = (g.x.sim - a.readyT) * 2; if (w > 0) { a.eta = Math.round(Math.max(a.sta, g.state.time + 38)); a.delay = Math.max(0, Math.round(g.state.time + 37 - a.sta)); } a.waited = (a.waited || 0) + (w > 0 && a.why !== 'build' && (!g.x.inc || g.x.inc.st === 'inbound' || a.emerg) ? dm : 0); if (a.waited > (a.why === 'dark' && a.hold ? 12 : a.kind === 'own' ? 300 : a.kind === 'visitor' ? 110 : a.why === 'wx' ? 110 : 160)) onDiverted(g, a); }
 }
 export function contractDay(g) { // midnight review
