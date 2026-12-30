@@ -35,7 +35,7 @@ export function diagTiles(axis, x, y, n) {
 export function tilesOf(o) {
   if (o.type === 'runway' && o.axis > 1) return diagTiles(o.axis, o.x, o.y, o.n);
   if (o.cut && o.cut.length) { const cut = new Set(o.cut); return tilesOf({ ...o, cut: null }).filter(([a, b]) => !cut.has(b * 96 + a)); } // corners it shares with the stand next door, which was there first
-  if (o.ax !== undefined) return arcTiles(o); if (o.rot > 3) return ownD(o); const mid = o.type === 'deice'; // the row through the middle of a de-ice bay is ordinary taxiway
+  if (o.ax !== undefined) return arcTiles(o); if (o.par) return [[o.x, o.y]]; if (o.rot > 3) return o.type === 'deice' ? ownD(o).filter(([x, y]) => o.rot & 1 ? x + y + 1 !== o.da + 2 : y - x !== o.db + 2) : ownD(o); const mid = o.type === 'deice'; // the row through the middle of a de-ice bay is ordinary taxiway
   const out = []; for (let b = o.y; b < o.y + o.h; b++) for (let a = o.x; a < o.x + o.w; a++) if (!mid || (o.rot & 1 ? a !== o.x + 1 : b !== o.y + 1)) out.push([a, b]); return out;
 }
 
@@ -44,11 +44,13 @@ export function tilesOf(o) {
 // (0.707 of a tile). A line runs through the middle of tiles, so an edge can cut a tile in half: each tile counts as four quarters,
 // bit (da > 0) + 2 * (db > 0). An object owns the tiles whose middle lies in [da, da + dA) x [db, db + dB).
 export const UNIT = Math.SQRT1_2;
-export const SIZED = { stand_s: [2, 2], stand_m: [4, 4], stand_l: [8, 8], cargo_m: [4, 4], ramp_m: [3, 3], ramp_l: [4, 4], cargo_l: [8, 8], term_s: [4, 4], term_m: [7, 4], term_l: [10, 7], concourse: [4, 3], concourse_s: [4, 3] };   // depth along the way it faces, width
+export const SIZED = { stand_s: [2, 2], stand_m: [4, 4], stand_l: [8, 8], cargo_m: [4, 4], ramp_m: [3, 3], ramp_l: [4, 4], cargo_l: [8, 8], term_s: [4, 4], term_m: [7, 4], term_l: [10, 7], concourse: [4, 3], concourse_s: [4, 3], concourse_l: [4, 3], apm: [4, 3],
+  tower: [2, 2], tower_l: [3, 3], fuel: [3, 3], warehouse: [4, 3], base_m: [4, 4], base_l: [7, 7], ph_s: [2, 2], ph_l: [3, 3], lounge: [3, 3], pad: [3, 3], heliport: [7, 4], hangar: [4, 4], fire: [3, 3], snow: [3, 3], deice: [4, 4], parking: [4, 3], parkade: [4, 4], fbo: [3, 3], hotel: [3, 3], corp: [3, 3], station: [4, 3],
+  park: [2, 2], guardian: [3, 3], flags: [2, 2], beacon: [2, 2], prop: [2, 2], hill: [3, 3], wtower: [2, 2], radar: [2, 2], heli: [3, 3], fount: [3, 3], globe: [2, 2], letters: [11, 3], garamp: [12, 6] };   // depth along the way it faces, width
 export const isDiag = o => o.rot > 3 && o.ax === undefined;
 export const isSlant = o => o.rot > 3 || o.ax !== undefined;   // does not fill whole tiles: turned 45 degrees, or curved
 export const face8 = rot => rot > 3 ? (rot - 4) * 2 + 1 : rot * 2;
-export const ROT_STEPS = { 4: [0, 4, 1, 5, 2, 6, 3, 7], 2: [0, 4, 1, 5] };
+export const ROT_STEPS = { 4: [0, 4, 1, 5, 2, 6, 3, 7], 2: [0, 4, 1, 5], 1: [0, 4] };
 export const sizeD = (type, rot) => { const s = SIZED[type]; return rot & 1 ? [s[1], s[0]] : s; };                     // extent along a and b
 export function boxD(type, rot, da, db) {
   const [dA, dB] = sizeD(type, rot), o = { type, rot, da, db, dA, dB }, t = ownD(o); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of t) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } return Object.assign(o, { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 });
@@ -57,7 +59,7 @@ function ownD(o) { const out = []; for (let a = o.da; a < o.da + o.dA; a++) for 
 // every tile it touches: [x, y, mask of quarters]
 export function quartersD(o) {
   if (o.ax !== undefined) return arcQuarters(o);
-  const out = []; for (let a = o.da; a <= o.da + o.dA; a++) for (let b = o.db; b <= o.db + o.dB; b++) if (!((a - 1 - b) & 1)) { let m = 0; for (let q = 0; q < 4; q++) { const lo = q & 1 ? a : a - 1, l2 = q & 2 ? b : b - 1; if (lo >= o.da && lo + 1 <= o.da + o.dA && l2 >= o.db && l2 + 1 <= o.db + o.dB) m |= 1 << q; } if (m) out.push([(a - 1 - b) / 2, (a - 1 + b) / 2, m]); } return out;
+  const bay = o.type === 'deice', free = (lo, l2) => bay && (o.rot & 1 ? lo >= o.da + 1 && lo < o.da + 3 : l2 >= o.db + 1 && l2 < o.db + 3); /* the taxiway runs through a de-ice bay */ const out = []; for (let a = o.da; a <= o.da + o.dA; a++) for (let b = o.db; b <= o.db + o.dB; b++) if (!((a - 1 - b) & 1)) { let m = 0; for (let q = 0; q < 4; q++) { const lo = q & 1 ? a : a - 1, l2 = q & 2 ? b : b - 1; if (!free(lo, l2) && lo >= o.da && lo + 1 <= o.da + o.dA && l2 >= o.db && l2 + 1 <= o.db + o.dB) m |= 1 << q; } if (m) out.push([(a - 1 - b) / 2, (a - 1 + b) / 2, m]); } return out;
 }
 export const insideD = (o, x, y, e = 0) => { if (o.ax !== undefined) return insideArc(o, x, y, e); const a = x + y, b = y - x; return a > o.da - e && a < o.da + o.dA + e && b > o.db - e && b < o.db + o.dB + e; };
 export const centreOf = o => o.ax !== undefined ? arcMiddle(o) : isDiag(o) ? [(o.da + o.dA / 2 - o.db - o.dB / 2) / 2, (o.da + o.dA / 2 + o.db + o.dB / 2) / 2] : [o.x + o.w / 2, o.y + o.h / 2];
@@ -70,7 +72,10 @@ export const isEven = o => !!o.size && (isDiag(o) ? ((o.rot & 1 ? o.dA : o.dB) &
 export const rampW = o => isDiag(o) ? o.dA > 3 ? 3 : 2 : o.w;
 // A GA ramp: seven tiles along the taxiway, three deep. d: the way in from its open side, v: along it. In at one end and along the back, a row of six spots facing out,
 // and along the front to the other end. Each lane is listed from its mouth inwards. (o.end: laid out as in 13.42 to 13.46, with both mouths and a patch of grass at one short end.)
+// At 45 degrees everything goes by whole diagonals: six of them long, five spots, and three deep.
+export const gaLen = o => o.rot > 3 ? 6 : 7;
 export function gaParts(o) {
+  if (o.rot > 3) { const d = (face8(o.rot) + 2) & 7, v = (d + 2) & 7, D = D8[d], V = D8[v], pa = V[0] + V[1] + D[0] + D[1], pb = V[1] - V[0] + D[1] - D[0], a0 = pa > 0 ? o.da + 1 : o.da + o.dA - 1, b0 = pb > 0 ? o.db + 1 : o.db + o.dB - 1, x0 = (a0 - 1 - b0) / 2, y0 = (a0 - 1 + b0) / 2, n = gaLen(o), at = (i, j) => [x0 + V[0] * i + D[0] * j, y0 + V[1] * i + D[1] * j], row = (j, a) => Array.from({ length: n - a }, (_, i) => at(i + a, j)); return { d, v, old: false, at, face: (d + 4) & 7, in: [at(0, 0), at(0, 1), ...row(2, 0)], out: row(0, 1).reverse(), spots: row(1, 1), isle: null }; }
   const old = !!o.end, d = ((o.rot & 3) * 2 + (old ? 0 : 2)) & 7, v = (d + 2) & 7, [ux, uy] = D8[old ? d : v], [vx, vy] = D8[old ? v : d], ox = ux < 0 || vx < 0 ? o.x + o.w - 1 : o.x, oy = uy < 0 || vy < 0 ? o.y + o.h - 1 : o.y, at = (i, j) => [ox + ux * i + vx * j, oy + uy * i + vy * j], row = (j, a) => [0, 1, 2, 3, 4, 5, 6].slice(a).map(i => at(i, j));
   return old ? { d, v, old, at, face: v, in: row(0, 0), out: row(2, 0), spots: row(1, 1), isle: at(0, 1) } : { d, v, old, at, face: (d + 4) & 7, in: [at(0, 0), at(0, 1), ...row(2, 0)], out: row(0, 1).reverse(), spots: row(1, 1), isle: null };
 }
@@ -100,10 +105,10 @@ export function cornerGap(p, q) {
 // An angled wing is two and a half quarters of the grid wide, so one corner of each end falls between the tiles, where nothing straight can touch it.
 // Half a tile more of the same wing on that end puts the corner right: the gap as cornerGap has it, and s, the slab that is added.
 export function stubGap(p, q) {
-  const d = isDiag(p) ? p : q, o = d === p ? q : p; if (isDiag(p) === isDiag(q) || !/^concourse/.test(d.type) || d.dA === d.dB) return null; const along = d.dA > d.dB;
+  const d = isDiag(p) ? p : q, o = d === p ? q : p; if (isDiag(p) === isDiag(q) || !/^concourse|^apm$/.test(d.type) || d.dA === d.dB) return null; const along = d.dA > d.dB;
   for (const e of [0, 1]) { const D = { ...d }; if (along) { D.dA++; if (e) D.da--; } else { D.dB++; if (e) D.db--; } const C = cornerGap(o, D); if (!C) continue; const w = C.k & 1 ? C.k : (C.k + 1) & 7; if ((w & 3) !== (along ? 3 : 1)) continue; // only round its end
     const s = along ? { da: e ? d.da - 1 : d.da + d.dA, db: d.db, dA: 1, dB: d.dB } : { da: d.da, db: e ? d.db - 1 : d.db + d.dB, dA: d.dA, dB: 1 }, a = s.da + s.dA / 2, b = s.db + s.dB / 2, on = cornersOf({ ...s, rot: 4 }).some(([x, y]) => Math.hypot(x - C.x, y - C.y) < .01);
-    if (on) return { ...C, s: { ...s, x: (a - b) / 2, y: (a + b) / 2, r: along ? 1 : 3, m: d.type === 'concourse' ? 'lstub' : 'lstubb' } }; }
+    if (on) return { ...C, s: { ...s, x: (a - b) / 2, y: (a + b) / 2, r: along ? 1 : 3, m: d.type === 'concourse_s' ? 'lstubb' : 'lstub' } }; }
   return null;
 }
 // points all over such a piece, closely spaced
@@ -130,3 +135,5 @@ export function beside(pts, o) {
 export function sideways(pts, o, first = true) {
   const n = pts.length; return pts.map((b, i) => { const d = (p, q) => { const x = q[0] - p[0], y = q[1] - p[1], l = Math.hypot(x, y) || 1; return [-y / l, x / l]; }, m = i > 0 ? d(pts[i - 1], b) : null, k = i < n - 1 ? d(b, pts[i + 1]) : null; if (!m && !k) return [b[0], b[1]]; if (!m || !k) { const v = m || k; return [b[0] + v[0] * o, b[1] + v[1] * o]; } const c = 1 + m[0] * k[0] + m[1] * k[1]; if (c < .35) return [b[0] + (m[0] + k[0]) * o, b[1] + (m[1] + k[1]) * o]; return [b[0] + (m[0] + k[0]) / c * o, b[1] + (m[1] + k[1]) / c * o]; });
 }
+// a point of a building's own plan (W by H tiles as it is drawn, its front along +x) on the map, turned with it
+export function onPlan(o, W, H, x, y) { const [cx, cy] = centreOf(o), dg = isDiag(o), r = o.rot || 0, a = dg ? (45 + 90 * (r - 4)) * Math.PI / 180 : (r & 3) * Math.PI / 2, s = SIZED[o.type], u = (x - W / 2) * (dg ? s[0] * UNIT / W : 1), v = (y - H / 2) * (dg ? s[1] * UNIT / H : 1), c = Math.cos(a), q = Math.sin(a); return [cx + u * c - v * q, cy + u * q + v * c]; }

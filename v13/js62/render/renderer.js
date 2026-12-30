@@ -10,7 +10,7 @@ import { spotsOf } from '../sim/heli.js';
 import { graphOf, standEntry } from '../sim/graph.js';
 import { CURB } from './pave.js';
 import { isArc, arcPoint, arcQuarters, onCurb, ARC } from '../sim/arc.js';
-import { isSlant, isEven, tailTiles, rwPoint, rwOrg, rwAlong, rwLat, AXIS, isDiag, centreOf, frameOf, quartersD, face8, D8 } from '../sim/geom.js';
+import { isSlant, isEven, tailTiles, rwPoint, rwOrg, rwAlong, rwLat, AXIS, isDiag, centreOf, frameOf, quartersD, face8, D8, onPlan } from '../sim/geom.js';
 
 const STR = 44, GSTR = 32, D3 = 0.61237, TAU = Math.PI * 2;
 const LANDS = { wcan: [1, 1, 1, 0], ccan: [.90, 1.05, .88, 0], ecan: [.84, .97, .92, 0], usnw: [.74, .96, .82, 0], ussw: [1.50, 1.14, .78, .82], ussc: [1.16, 1.04, .80, .25], usmw: [.94, 1.08, .84, 0], usse: [.86, 1.07, .80, 0], usne: [.88, 1.02, .90, 0] };
@@ -36,7 +36,7 @@ class Batch {                                         // growable instance buffe
 }
 
 // a hangar is a stand with a roof: the airplane goes in nose first, so the door is behind its tail
-const facing = (o, r = o.rot || 0) => o.type + '_r' + (isHangar(ITEMS[o.type]) ? (r + 2) & 3 : r);
+const facing = (o, r = o.rot || 0) => o.type + '_r' + (isHangar(ITEMS[o.type]) ? r & 4 | (r + 2) & 3 : r);
 const spot = o => (o.type === 'ramp_m' && o.w === 2 && !isDiag(o) ? 'g_ramp2_r' : 'g_' + (o.type === 'ramp_l' ? 'ramp_m' : o.type) + '_r') + o.rot; // the smaller private ramp has a picture of its own
 // vehicles that share another one's looks
 const LOOK = { recov: 'pushback' };
@@ -44,6 +44,7 @@ const LOOK = { recov: 'pushback' };
 const REAR = new Set(['pc24', 'gl7t', 'e145', 'dc93', 'sr71', 'c750', 'cl60', 'g280', 'glf4', 'glf5', 'ga7c', 'cl35', 'lj45', 'md83', 'c25b', 'crj9', 'glf6', 'c501', 'e50p', 'e55p', 'fa50', 'f900', 'fa7x', 'b722', 'sf50', 'hdjt', 'cf18', 'f16', 'f35a', 'ct14']);
 function engineOf(type, A) { const L = AIRCRAFT[type].len; if (A.prop1 || A.prop0) { const p = [A.prop0, A.prop1, A.prop2, A.prop3].filter(Boolean).sort((a, b) => b[1] - a[1])[0]; return [p[0] - L * .04, p[1], p[2]]; } if (REAR.has(type)) return [-L * .3, L * .07, L * .1]; const n = A.nav_r || [0, L * .45, L * .08], r = Math.abs(n[1]) * .34; return [L * .04, r, Math.max(1.4, n[2] * .5)]; }
 const UNIT = [0, 1, 2, 3, 6, 11, 12, 13, 10, 15]; // where the picture pages sit; number four is the paver's
+const picOf = o => isArc(o) ? o.type + '_r' + o.rot : facing(o);
 export class Renderer {
   constructor(canvas) {
     this.cv = canvas; this.atlas = new Atlas();
@@ -88,7 +89,7 @@ export class Renderer {
     if (!good && this.onBlank) this.onBlank();
   }
   // asks for the page if it is one that waits to be asked, or puts it back on the card if it has been taken off
-  ready(type) { const s = this.atlas.sprites[type + '@0']; if (!s) return true; const i = s.page; this.used[i] = performance.now(); if (this.tex[i]) return true; if (!this.atlas.blobs[i]) this.atlas.want(i); else if (this.ok && !(this.back || (this.back = new Set())).has(i)) { this.back.add(i); this.renew(i).finally(() => this.back.delete(i)); } return false; }
+  ready(type) { const s = this.atlas.sprites[type + '@0'] || this.atlas.sprites[/_r\d$/.test(type) ? type : type + '_r0']; if (!s) return true; const i = s.page; this.used[i] = performance.now(); if (this.tex[i]) return true; if (!this.atlas.blobs[i]) this.atlas.want(i); else if (this.ok && !(this.back || (this.back = new Set())).has(i)) { this.back.add(i); this.renew(i).finally(() => this.back.delete(i)); } return false; }
   // Airplanes nobody has seen for a while leave the card; the file stays, so they are back in a moment.
   rid() { for (let i = 0; i < this.tex.length; i++) if (this.tex[i] && this.atlas.pages[i][4] === 2 && this.atlas.blobs[i] && performance.now() - (this.used[i] || 0) > (this.lean > 1 ? 2e4 : 9e4)) { this.gl.deleteTexture(this.tex[i]); this.tex[i] = null; } }
   // How much the drawing may cost. 0: everything, as sharp as the screen. 1: softer. 2: as little as it can and still look right.
@@ -249,7 +250,7 @@ export class Renderer {
     for (const [x, y, u, v] of pv.holds) for (const k of [-.45, .45]) this.lamp(L, x + u * .22 - v * k, y + v * .22 + u * k, .05, 6, [255, 190, 60], .9);
     for (const q of game._signs || []) { const n = this.paver.sign(q.seg, q.d & 1 ? 2 : q.d & 2 ? 1 : 0); if (n) this.put(S, n, q.x, q.y, 0, null, null, 0, 0); }
     for (const id in st.objects) { const o = st.objects[id]; if (o.type === 'runway') this.rwyLights(o, L, st); }
-    this.stills = []; for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; if (I && I.still) this.stills.push(o); } this.shown = [...new Set(this.stills.map(o => ITEMS[o.type].still))];
+    this.apms = Object.values(st.objects).filter(o => o.type === 'apm'); this.stills = []; for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; if (I && I.still) this.stills.push(o); } this.shown = [...new Set(this.stills.map(o => ITEMS[o.type].still)), ...new Set(Object.values(st.objects).filter(o => this.late(o)).map(picOf))];
     this.paver.sync(this); this.laid = (this.laid || 0) + 1; this.rev = st.mapRev; this.owned = null; this.gridRev = -1;
   }
   // what lamps throw on the ground at night, and the contact shade around buildings
@@ -264,15 +265,23 @@ export class Renderer {
   // the two colours of a building: what the player chose, else what it came in
   tins(o) { const m = this.atlas.meta[o.type], T = m && m.paint, own = this.own, c = o.c || (own && ITEMS[o.type] && (ITEMS[o.type].kind === 'base' || o.type === 'lounge') ? [own.c1, own.c2] : ['', '']); return T ? [this.col(c[0] || T[0]), this.col(c[1] || T[1])] : [null, null]; }
   // the piece of building in the corner between a straight wing and one at an angle, in the colours of the wing it goes with
-  addLink(st, L, S, sh, tint = 0) { const o = [L.a, L.b].map(i => st.objects[i]).find(o => o && (L.m === 'link' ? o.type === 'concourse' : /_s$/.test(o.type))), n = L.m + '_r' + L.k; if (L.j) { if (L.s) { const p = st.objects[L.w], k = L.s.m + '_r' + L.s.r, [a, b] = this.tins({ type: L.s.m, c: p && p.c }); for (const [x, y] of L.s.more ? [[L.s.x, L.s.y], L.s.more] : [[L.s.x, L.s.y]]) { this.put(S, k, x, y, 0, a, b, tint ? 0 : 4, tint); if (sh) this.put(sh, k + '~s', x, y, 0); } } return; } const [t1, t2] = this.tins({ type: L.m, c: o && o.c }); this.put(S, n, L.x, L.y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', L.x, L.y, 0); if (L.s) { const k = L.s.m + '_r' + L.s.r, [a, b] = this.tins({ type: L.s.m, c: o && o.c }); this.put(S, k, L.s.x, L.s.y, 0, a, b, tint ? 0 : 4, tint); if (sh) this.put(sh, k + '~s', L.s.x, L.s.y, 0); } }
+  addLink(st, L, S, sh, tint = 0) { const o = [L.a, L.b].map(i => st.objects[i]).find(o => o && (L.m === 'link' ? /^concourse(_l)?$/.test(o.type) : /_s$/.test(o.type))), n = L.m + '_r' + L.k; if (L.j) { if (L.s) { const p = st.objects[L.w], k = L.s.m + '_r' + L.s.r, [a, b] = this.tins({ type: L.s.m, c: p && p.type !== 'apm' && p.c }); for (const [x, y] of L.s.more ? [[L.s.x, L.s.y], L.s.more] : [[L.s.x, L.s.y]]) { this.put(S, k, x, y, 0, a, b, tint ? 0 : 4, tint); if (sh) this.put(sh, k + '~s', x, y, 0); } } return; } const [t1, t2] = this.tins({ type: L.m, c: o && o.c }); this.put(S, n, L.x, L.y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', L.x, L.y, 0); if (L.s) { const k = L.s.m + '_r' + L.s.r, [a, b] = this.tins({ type: L.s.m, c: o && o.c }); this.put(S, k, L.s.x, L.s.y, 0, a, b, tint ? 0 : 4, tint); if (sh) this.put(sh, k + '~s', L.s.x, L.s.y, 0); } }
+  // buildings whose pictures come along when the first one is built
+  late(o) { const s = this.atlas.sprites[picOf(o)]; return !!s && this.atlas.pages[s.page][4] === 2; }
+  // The train of the concourses: out of the tunnel at one end of the station, a while at the platform, and down the other side.
+  trains(st, D) {
+    const L = this.apms; if (!L || L.length < 2 || !this.ready('apm')) return; for (const o of L) { const [cx, cy] = centreOf(o); if (!o.ok || !this.seen(cx, cy, 0)) continue; const dg = isDiag(o), long = dg ? o.dA > o.dB : o.w > o.h, a = (long ? 0 : Math.PI / 2) + (dg ? Math.PI / 4 : 0);
+      const T_ = st.time / 60 + o.id * .37, n = Math.floor(T_), p = T_ - n, w = n & 1 ? -1 : 1, off = p < .25 ? -19.5 * (1 - p / .25) ** 2 : p < .6 ? 0 : p < .85 ? 19.5 * ((p - .6) / .25) ** 2 : 99; if (off > 19) continue; const d = off * w * (dg ? .943 : 1) / 18, [c1, c2] = this.tins({ type: 'apmcar', c: o.c });
+      this.put(D, 'apmcar_r' + ((long ? 0 : 2) + (dg ? 1 : 0)), cx + Math.cos(a) * d, cy + Math.sin(a) * d, (7.55 - .22 * Math.max(0, Math.abs(off) - 5)) / 18, c1, c2); }
+  }
   addObject(st, o, g = this.ground, S = this.stat, sh = this.gshadow, tint = 0) {
-    if (o.type === 'runway') return this.addRunway(o, g); if (o.wk) { const F = frameOf(o), n = 'walk_' + o.size.toLowerCase() + '_r' + face8(o.rot), x = F.cx + F.ux * F.n / 2, y = F.cy + F.uy * F.n / 2; this.put(S, n, x, y, 0, null, null, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', x, y, 0); }
+    if (this.late(o) && !this.ready(picOf(o))) return; if (o.type === 'runway') return this.addRunway(o, g); if (o.wk) { const F = frameOf(o), n = 'walk_' + o.size.toLowerCase() + '_r' + face8(o.rot), x = F.cx + F.ux * F.n / 2, y = F.cy + F.uy * F.n / 2; this.put(S, n, x, y, 0, null, null, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', x, y, 0); }
     if (isArc(o)) { const n = o.type + '_r' + o.rot, [t1, t2] = this.tins(o); this.put(S, n, o.ax, o.ay, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', o.ax, o.ay, 0); return; }
-    if (isDiag(o)) { const I = ITEMS[o.type]; if (!I) return; if (I.cat === 'stands') { if (g) this.turnedGround(o, g); return; } const [x, y] = centreOf(o), n = o.type + '_r' + o.rot, [t1, t2] = this.tins(o); this.put(S, n, x, y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', x, y, 0); return; }
+    if (o.par) return; if (o.type === 'letters') { const C = o.c && o.c[0] || '#f3f0e6'; for (const [n, x, y] of this.paver.letters(o, st.icao, C)) this.put(g || this.ghostG, n, x, y, 0, null, null, 1, 0); if (!g && this.paver.dirty.length) this.paver.sync(this); return; }
+    if (o.type === 'garamp') { for (const [n, x, y] of this.paver.ramp(o)) this.put(g || this.ghostG, n, x, y, 0, null, null, 1, 0); if (!g && this.paver.dirty.length) this.paver.sync(this); return; }
+    if (isDiag(o)) { const I = ITEMS[o.type]; if (!I) return; if (I.cat === 'stands') { if (g) this.turnedGround(o, g); return; } const [x, y] = centreOf(o), n = facing(o), [t1, t2] = this.tins(o); this.put(S, n, x, y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', x, y, 0); return; }
     if (ITEMS[o.type] && ITEMS[o.type].still) return this.standing(o, S, tint);
     const it = ITEMS[o.type]; if (!it) return; const r = it.rots === 1 ? 0 : it.rots === 2 ? o.rot % 2 : o.rot;
-    if (o.type === 'letters') { const C = o.c && o.c[0] || '#f3f0e6'; for (const [n, x, y] of this.paver.letters(o, st.icao, C)) this.put(g || this.ghostG, n, x, y, 0, null, null, 1, 0); if (!g && this.paver.dirty.length) this.paver.sync(this); return; }
-    if (o.par) return; if (o.type === 'garamp') { for (const [n, x, y] of this.paver.ramp(o)) this.put(g || this.ghostG, n, x, y, 0, null, null, 1, 0); if (!g && this.paver.dirty.length) this.paver.sync(this); return; }
     if (it.cat === 'stands') { this.put(g, spot(o), o.x, o.y, 0, null, null, 1, 0); return; }
     if (g) for (let j = 0; j < o.h; j++) for (let i = 0; i < o.w; i++) if (!it.lane || (o.rot & 1 ? i : j) !== 1) this.put(g, it.green ? 'g_grass_' + (i + j) % 8 : 'g_base', o.x + i, o.y + j, 0, null, null, it.green ? 0 : 1, 0); const [t1, t2] = this.tins(o);
     this.put(S, facing(o, r), o.x, o.y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, facing(o, r) + '~s', o.x, o.y, 0);
@@ -284,7 +293,7 @@ export class Renderer {
   }
   // the ground under something turned 45 degrees: a stand's own paint, or paving that reaches out to the road in front of a terminal
   turnedGround(o, g, under) {
-    const I = ITEMS[o.type], stand = I.cat === 'stands'; if (stand && !under) { const F = frameOf(o); this.put(g, this.open && this.open.has(o.id) ? 'g_open_' + (o.size === 'L' ? 'l' : 'm') + '_r' + o.rot : (o.type === 'ramp_m' && o.dA === 3 ? 'g_ramp3_r' : 'g_' + (o.type === 'ramp_l' ? 'ramp_m' : o.type) + '_r') + o.rot, F.cx - F.ux * F.n / 2, F.cy - F.uy * F.n / 2, 0, null, null, 1, 0); return; }
+    const I = ITEMS[o.type], stand = I.cat === 'stands'; if (o.par || !(stand && o.type !== 'garamp' || I.terminal || I.concourse)) return; /* the others bring their own ground */ if (stand && !under) { const F = frameOf(o); this.put(g, this.open && this.open.has(o.id) ? 'g_open_' + (o.size === 'L' ? 'l' : 'm') + '_r' + o.rot : (o.type === 'ramp_m' && o.dA === 3 ? 'g_ramp3_r' : 'g_' + (o.type === 'ramp_l' ? 'ramp_m' : o.type) + '_r') + o.rot, F.cx - F.ux * F.n / 2, F.cy - F.uy * F.n / 2, 0, null, null, 1, 0); return; }
     // the concrete behind the tails is there where a taxiway runs along them, each half by itself; a single way in stands on its own
     const k = (o.rot + (stand ? 2 : 0)) & 3, en = stand ? standEntry(o) : -1, L = en >= 0 && this.gr && this.gr.links[en] || 0, f8 = face8(o.rot), side = stand ? [2, 6].filter(d => L >> ((f8 + d) & 7) & 1).map(d => { const D = D8[(f8 + d) & 7]; return Math.sign(k & 1 ? D[0] + D[1] : D[1] - D[0]); }) : [-1, 1], m0 = k & 1 ? o.da + o.dA / 2 : o.db + o.dB / 2;
     const e = I.terminal || side.length ? 1 : 0; // one step further out: the pavement before the doors, or the concrete behind the tails
@@ -558,7 +567,7 @@ export class Renderer {
     for (const a of st.jets || []) if (a.sm && a.run > .6) { // the smoke of a display team: puffs that stay where they were left, wider and thinner with age
       const c = Math.cos(a.hdg), s = Math.sin(a.hdg), g = this.lean > 1 ? .5 : .26, L = Math.min(a.run, 34), col = a.sm.map((q, i) => q * Math.min(1, this.amb[i])); for (let d = .45 + a.run % g; d < L; d += d < 6 ? g / 2 : g) { const x = a.x - c * d, y = a.y - s * d; if (!this.seen(x, y, a.z)) continue; const k = d / 34; this.glow(this.partB, x, y, a.z + .04 - k * .25, 8 + k * 24, col, (this.lean > 1 ? .95 : .8) * Math.min(1, .45 + d) * Math.pow(1 - k, 1.3), 3, 0, .4); } }
     const CAR = this.CAR || (this.CAR = ['#c23b32', '#e8e6df', '#2f5f9e', '#3a3d42', '#9aa1a8', '#d9a62e', '#3f7a52', '#7a3f2c'].map(hexU8));
-    this.iceTrucks(st, D, Sh, nt);
+    this.iceTrucks(st, D, Sh, nt); this.trains(st, D);
     for (const v of st.vehicles) { if (!this.seen(v.x, v.y, 0) || this.rigged.has(v.id)) continue; const h = ((Math.round(v.hdg / TAU * 16) % 16) + 16) % 16, n = 'v_' + (LOOK[v.kind] || v.kind) + '@' + h; this.put(D, n, v.x, v.y, 0, CAR[(v.c || 0) & 7], null); if (v.inc || v.kind === 'amb') { const f = (t * 3.2 + v.id * .37) % 1, k = v.kind === 'recov' || v.kind === 'pushback' ? 0 : 1, q = f < .5 ? 1 : -1; this.glow(GL, v.x - Math.sin(v.hdg) * .07 * q, v.y + Math.cos(v.hdg) * .07 * q, .24, k ? 9 : 7, k ? (q > 0 ? [255, 40, 30] : [70, 120, 255]) : [255, 170, 40], f % .5 < .3 ? 1 : .1, 0, 0, .3); } this.put(Sh, n + '~s', v.x, v.y, 0); if (nt > .3) { const x = v.x + Math.cos(v.hdg) * .42, y = v.y + Math.sin(v.hdg) * .42; this.glow(this.poolD, x, y, .03, 20, [255, 236, 190], .7 * nt, 2, 10); } if (v.busy && !v.inc && v.kind !== 'amb' && v.kind !== 'car' && v.kind !== 'taxi' && v.kind !== 'van' && (t * 2 + v.id * .3) % 1 < .25) this.glow(GL, v.x, v.y, .22, 6, [255, 170, 40], .9, 0, 0, .3); }
     for (const id in st.objects) {
       const o = st.objects[id];
@@ -566,8 +575,8 @@ export class Renderer {
       const it = ITEMS[o.type]; if (!it) continue;
       if (o.gate && (o.size === 'M' || o.size === 'L') && o.kind === 'pax') { const F = o.cg ? frameOf(o) : null, f = Math.max(!F && (o.rot === 4 || o.rot === 6) ? 1 : 0, Math.round(clamp(o.bridge || 0, 0, 1) * 3)), n = `bridge_${F ? 'c' : ''}${o.size.toLowerCase()}_r${o.rot}_${f}`, [bx, by] = F ? [F.cx + F.ux * F.n / 2, F.cy + F.uy * F.n / 2] : isDiag(o) ? centreOf(o) : [o.x, o.y]; this.put(D, n, bx, by, 0); this.put(Sh, n + '~s', bx, by, 0); }
       if (it.pads && nt > .1) for (const [x, y] of spotsOf(o)) { if (!this.seen(x, y, 0)) continue; const n = it.pads > 1 ? 14 : 16, r = it.pads > 1 ? .756 : .811; for (let i = 0; i < n; i++) { const a = i * TAU / n + .19; this.glow(GL, x + Math.cos(a) * r, y + Math.sin(a) * r, .03, 5.5, [70, 255, 130], .95 * nt, 4, 0, .04); } this.glow(this.poolD, x, y, .02, 74, [190, 240, 200], .34 * nt, 2, 37); }
-      if (o.type === 'radar') this.put(D, 'radar_top@' + Math.floor(t * 3.4 + o.id * 5) % 16, o.x + .5, o.y + .644, .925);
-      if (o.type === 'beacon' && nt > .1) { const a = t * 1.5 + o.id, X = o.x + .5, Y = o.y + .5; for (const [q, c] of [[a, [120, 255, 160]], [a + Math.PI, [255, 250, 235]]]) { const f = Math.max(0, Math.cos(q - Math.PI / 4)); this.glow(GL, X, Y, 1.265, 9 + 40 * f ** 6, c, nt * (.25 + .75 * f ** 4), 0, 0, .8); for (let k = 1; k < 5; k++) this.glow(this.poolD, X + Math.cos(q) * k * 1.3, Y + Math.sin(q) * k * 1.3, .02, 50 + k * 16, c, .30 * nt * (1 - k / 5.5), 2, 25 + k * 8); } }
+      if (o.type === 'radar') this.put(D, 'radar_top@' + Math.floor(t * 3.4 + o.id * 5) % 16, ...onPlan(o, 1, 1, .5, .644), .925);
+      if (o.type === 'beacon' && nt > .1) { const a = t * 1.5 + o.id, [X, Y] = centreOf(o); for (const [q, c] of [[a, [120, 255, 160]], [a + Math.PI, [255, 250, 235]]]) { const f = Math.max(0, Math.cos(q - Math.PI / 4)); this.glow(GL, X, Y, 1.265, 9 + 40 * f ** 6, c, nt * (.25 + .75 * f ** 4), 0, 0, .8); for (let k = 1; k < 5; k++) this.glow(this.poolD, X + Math.cos(q) * k * 1.3, Y + Math.sin(q) * k * 1.3, .02, 50 + k * 16, c, .30 * nt * (1 - k / 5.5), 2, 25 + k * 8); } }
       if ((o.type === 'tower' || o.type === 'tower_l') && t % 2 < .25) this.glow(GL, o.x + o.w / 2, o.y + o.h / 2, o.type === 'tower' ? 1.95 : 3.5, 10, [255, 50, 40], .9 * (.35 + .65 * nt), 0, 0, 2);
     }
     if (this.overlay.doomed) for (const id of this.overlay.doomed) { const o = st.objects[id], it = o && ITEMS[o.type]; if (it && it.tool === 'place' && it.cat !== 'stands') this.addObject(st, o, null, this.ghostB, null, 2); }
@@ -587,7 +596,7 @@ export class Renderer {
       live.add(k); let r = I.get(k); if (!r) I.set(k, r = { x: home[0], y: home[1], h: home[2], b: 0 }); r.a = a; r.p = p; const t = to || home, dx = t[0] - r.x, dy = t[1] - r.y, d = Math.hypot(dx, dy); r.on = !!to && p > 0;
       if (to || r.b <= 0) { const m = Math.min(d, (r.b > 0 && to ? .9 : 1.7) * dt); if (d > 1e-6) { r.x += dx / d * m; r.y += dy / d * m; } let q = t[2] - r.h; q -= TAU * Math.round(q / TAU); r.h += Math.max(-4 * dt, Math.min(4 * dt, q)); } r.b = Math.max(0, Math.min(1, r.b + (to && d < .3 ? dt / .45 : -dt / .4))); r.far = d; return r; };
     const show = r => { if (!this.seen(r.x, r.y, 0)) return; const h = ((Math.round(r.h / TAU * 16) % 16) + 16) % 16, n = 'v_deice' + (r.b > .66 ? 'R' : r.b > .2 ? 'M' : '') + '@' + h; this.put(D, n, r.x, r.y, 0, null, null); this.put(Sh, n + '~s', r.x, r.y, 0); if (nt > .3) this.glow(this.poolD, r.x + Math.cos(r.h) * .42, r.y + Math.sin(r.h) * .42, .03, 20, [255, 236, 190], .7 * nt, 2, 10); if (r.a && (this.time * 2) % 1 < .25) this.glow(this.glowD, r.x, r.y, .22, 6, [255, 170, 40], .9, 0, 0, .3); };
-    for (const id in st.objects) { const o = st.objects[id]; if (o.type !== 'deice') continue; const cx = o.x + 1.5, cy = o.y + 1.5, u = o.rot & 1 ? [0, 1] : [1, 0], v = [-u[1], u[0]]; let a = null; for (const q of st.aircraft) if (q.bay === o.id && q.ds !== undefined && q.ds - q.s < 2.6) a = q;
+    for (const id in st.objects) { const o = st.objects[id]; if (o.type !== 'deice') continue; const [cx, cy] = centreOf(o), u = o.rot > 3 ? o.rot & 1 ? [-Math.SQRT1_2, Math.SQRT1_2] : [Math.SQRT1_2, Math.SQRT1_2] : o.rot & 1 ? [0, 1] : [1, 0], v = [-u[1], u[0]]; let a = null; for (const q of st.aircraft) if (q.bay === o.id && q.ds !== undefined && q.ds - q.s < 2.6) a = q;
       for (const e of [-1, 1]) { const at = (f, l) => [cx + u[0] * f * e + v[0] * l * e, cy + u[1] * f * e + v[1] * l * e, Math.atan2(-u[1] * e, -u[0] * e)], L = a ? AIRCRAFT[a.type].len / 18 : 0, p = a ? (a.dz || 0) / SPRAY[AIRCRAFT[a.type].stand] : 0, lat = a && AIRCRAFT[a.type].stand === 'S' ? .78 : .93, f0 = Math.min(1.25, L * .44 + .16), f1 = L * .12 + .16; show(rig(o.id * 2 + (e > 0 ? 1 : 0), at(.72, .93), a ? at(f0 + (f1 - f0) * Math.min(1, p * 1.1), lat) : null, a, p)); } }
     for (const w of st.vehicles) if (w.kind === 'deice') { const a = w.busy && w.job && st.aircraft.find(q => q.id === w.job.ac), k = -w.id; if (!a && !I.has(k)) { continue; } let to = null, p = 0; if (a) { const L = AIRCRAFT[a.type].len / 18, S = AIRCRAFT[a.type].stand === 'S', f = -L * .36 + L * .62 * Math.min(1, a.deiced || 0), l = S ? -.62 : -.93; p = a.deiced > 0 ? Math.max(.01, a.deiced) : 0; to = [a.x + Math.cos(a.hdg) * f - Math.sin(a.hdg) * l, a.y + Math.sin(a.hdg) * f + Math.cos(a.hdg) * l, a.hdg]; }
       const r = rig(k, [w.x, w.y, w.hdg], to, a || null, p); if (!a && r.b <= 0 && r.far < .12) { I.delete(k); live.delete(k); continue; } this.rigged.add(w.id); show(r); }

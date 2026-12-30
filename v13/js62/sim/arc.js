@@ -2,7 +2,7 @@
 // clockwise from east on the map). One end of each lies square on the grid, the other at 45 degrees, and both are exactly as deep there as the
 // straight and the angled building of the same kind. Radii in tiles at the square end, in half diagonals at the other (ARC in tools/bake/models_arc.py).
 const N = 96, U = Math.SQRT1_2, TAU = Math.PI * 2;
-export const ARC = { concourse_c: [5, 7, 7, 10], concourse_sc: [5, 7, 7, 10], term_c: [5, 10, 7, 14], term_lc: [5, 12, 7, 17] };
+export const ARC = { concourse_c: [5, 7, 7, 10], concourse_sc: [5, 7, 7, 10], concourse_lc: [5, 7, 7, 10], term_c: [5, 10, 7, 14], term_lc: [5, 12, 7, 17] };
 export const isArc = o => !!o && o.ax !== undefined;
 const radii = (type, rot, q) => { const [a, b, c, d] = ARC[type], t = rot & 1 ? 1 - q : q; return [a + (c * U - a) * t, b + (d * U - b) * t]; };
 // q: how far round (0..1), f: how far out (0 the inside of the curve, 1 the outside)

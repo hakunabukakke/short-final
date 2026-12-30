@@ -2,7 +2,7 @@
 // They fly in along a line of their own that keeps off the runways and over low ground, hover, set down on a pad and leave the same way.
 // Phases: h_wait (still to come), h_in, h_down, turnaround (on the pad), h_up, h_out, away (out with sightseers, the pad is kept).
 import { AIRCRAFT, DESTS, ITEMS, N } from '../config.js';
-import { AXIS, rwOrg } from './geom.js';
+import { AXIS, rwOrg, centreOf, onPlan } from './geom.js';
 import { TAU, clamp, rr, ri, pick, chance, turnTo, angDiff, pad2 } from './util.js';
 import { earn, addRating, useFuel } from './economy.js';
 import { news } from './news.js';
@@ -11,13 +11,12 @@ import { ambToPad, sendHome } from './vehicles.js';
 import { CITY, regionOf, bearing } from '../regions.js';
 
 const FAR = 70, VC = 4.6, ZC = 4.3, ACC = .55, EXT = 26;                 // tiles out where they appear, cruise speed, cruise height, braking, how far the line of a runway counts
-const HIGH = { tower: 2.2, tower_l: 3.8, term_l: 1.6, term_lc: 1.6, term_m: 1.2, term_c: 1.2, hotel: 2.8, corp: 3.6, parkade: 1.3, hangar: 1, base_m: 1, base_l: 1.4, wtower: 1.5, beacon: 1.4, radar: 1.4, stand_l: 1.2, cargo_l: 1.2, ramp_l: 1, globe: .8, guardian: .7 };
+const HIGH = { tower: 2.2, tower_l: 3.8, term_l: 1.6, term_lc: 1.6, concourse_l: 1.2, concourse_lc: 1.2, term_m: 1.2, term_c: 1.2, hotel: 2.8, corp: 3.6, parkade: 1.3, hangar: 1, base_m: 1, base_l: 1.4, wtower: 1.5, beacon: 1.4, radar: 1.4, stand_l: 1.2, cargo_l: 1.2, ramp_l: 1, globe: .8, guardian: .7 };
 const list = g => g.state.helis || (g.state.helis = []);
 export const padsOf = g => { const out = []; for (const id in g.state.objects) { const o = g.state.objects[id]; if (ITEMS[o.type].pads) out.push(o); } return out; };
 // The middles of the spots, in tiles. As drawn in tools/bake/models_pad.py, turned with the building.
 export function spotsOf(o) {
-  if (o.type === 'pad') return [[o.x + 1, o.y + 1]]; const W = 5, D = 3, r = o.rot & 3;
-  return [16.5, 45, 73.5].map(a => { const x = a / 18, y = 37 / 18, [p, q] = r === 0 ? [x, y] : r === 1 ? [D - y, x] : r === 2 ? [W - x, D - y] : [y, W - x]; return [o.x + p, o.y + q]; });
+  return o.type === 'pad' ? [centreOf(o)] : [16.5, 45, 73.5].map(a => onPlan(o, 5, 3, a / 18, 37 / 18));
 }
 const at = (g, a) => { const o = g.state.objects[a.pad]; return o && ITEMS[o.type].pads ? spotsOf(o)[a.spot] : null; };
 const HOME = new Set(['h_wait', 'h_in', 'h_down', 'turnaround', 'h_up', 'away']), keeps = a => HOME.has(a.phase) || a.phase === 'h_out' && a.hops > 0; // whose pad it is: sightseers come back to theirs
