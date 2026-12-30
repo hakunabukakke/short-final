@@ -4,7 +4,7 @@ import { N, AIRCRAFT, AIRLINES, SPECIAL_OPERATORS, MILITARY, DESTS, G, isHangar,
 import { clamp, rnd, rr, ri, pick, chance, clock, SIZE_N, LEN, money, shortMoney, effLen, opName, pad2, fitsLen } from './util.js';
 import { useFuel, earn, spend, addRating } from './economy.js';
 import { rampW } from './geom.js';
-import { kept, spareRamps, regate, tryDeparture, bayWay, releaseAll, runwayFits, standFits, sizeOf, fboRamp } from './aircraft.js';
+import { kept, spareRamps, regate, tryDeparture, bayWay, releaseAll, runwayFits, standFits, sizeOf, fboRamp , privType } from './aircraft.js';
 import { dispatch, sendHome, sendFire } from './vehicles.js';
 import { ownParked, ownAirborne, ownGone, ownReadyToBoard, ownCargo } from './airline.js';
 import { news } from './news.js';
@@ -251,6 +251,11 @@ function military(g) {
   const text = (n > 1 ? ['', '', 'Two', 'Three'][n] + ' ' + T.name + 's' : (T.name[0] === 'F' ? 'An ' : 'A ') + T.name) + ' of the ' + opName(g, { type, mil: 1, reg: regs[0] }).replace('RCAF Snowbirds', 'Snowbirds') + (n > 1 ? ' are' : ' is') + ' coming in for fuel, ' + WHY[type] + '.'; g.log('good', text); g.emit({ type: 'special', id: first, kind: type, text });
 }
 const FIRST = { dc3: 420 + 330, b377: 0, conc: 0 };
+function sendSpecial(g, type) {
+  const t = g.state.time, T = AIRCRAFT[type]; const O = SPECIAL_OPERATORS[type], reg = type === 'dc3' ? 'C-FD' + 'CT' : { b377: 'N377CC', l1049: 'N1049T', sgt: 'F-GPPY', a225: 'UR-MRIA', comet: 'G-CMET', cv88: 'N880SL', cv99: 'N990CC' }[type] || 'G-BMTS', num = type === 'dc3' ? 3 : { b377: 377, l1049: 49, sgt: 5, a225: 225, comet: 106, cv88: 880, cv99: 990 }[type] || 2, d = pick(g, DESTS.filter(d => d.km < 2700)).id;
+  const ac = newAircraft(g, { type, airline: 'SPC', kind: 'special', c1: O.c1, c2: O.c2, reg, flight: { dc3: 'HTG', b377: 'CLP', conc: 'MCH', l1049: 'TTS', sgt: 'OUT', a225: 'DRM', comet: 'JET', cv88: 'SKY', cv99: 'COR' }[type] + num, callsign: O.call + ' ' + num, from: d, to: d, sta: t + flyIn(g, type) + 4, std: t + flyIn(g, type) + T.turn + 49, pax: Math.round(T.pax * .8), outPax: Math.round(T.pax * .85), cargo: T.freighter ? Math.round(T.cargo * .7) : 0, outCargo: T.freighter ? Math.round(T.cargo * .5) : 0 });
+  g.emit({ type: 'special', kind: type, id: ac.id, text: 'A ' + T.name + ' from ' + O.name + ' is on its way in.' }); g.log('good', 'Spotters are at the fence: a ' + T.name + ' is inbound.'); return ac;
+}
 function specials(g) {
   const st = g.state, t = st.time, hr = t % 1440 / 60; if (hr < 9 || hr > 17.5 || g._visBad || shutIn(g, 75, false) || st.aircraft.some(a => a.kind === 'special')) return;
   for (const type of ['a225', 'conc', 'sgt', 'cv99', 'cv88', 'comet', 'l1049', 'b377', 'dc3']) {
@@ -258,10 +263,24 @@ function specials(g) {
     if (!g._rws.some(r => runwayFits(r, type))) continue; const fit = g._stands.filter(s => s.linked && standFits(g, s, { type, freight: !!T.freighter })), free = fit.filter(s => !s.aircraft).length;
     let soon = st.aircraft.filter(a => a.phase === 'inbound' || a.phase === 'hold' && AIRCRAFT[a.type].stand === T.stand).length; for (const c of st.contracts) if (c.size === T.stand) for (const d of c.due) if (d < t + 150) soon++;
     if (free - soon < 1 && !(fit.length && free && t > x[type] + 900)) continue;
-    x[type] = t + rr(g, 2.5, 4.5) * 1440 * (type === 'conc' || type === 'a225' ? 1.4 : 1); const O = SPECIAL_OPERATORS[type], reg = type === 'dc3' ? 'C-FD' + 'CT' : { b377: 'N377CC', l1049: 'N1049T', sgt: 'F-GPPY', a225: 'UR-MRIA', comet: 'G-CMET', cv88: 'N880SL', cv99: 'N990CC' }[type] || 'G-BMTS', num = type === 'dc3' ? 3 : { b377: 377, l1049: 49, sgt: 5, a225: 225, comet: 106, cv88: 880, cv99: 990 }[type] || 2, d = pick(g, DESTS.filter(d => d.km < 2700)).id;
-    const ac = newAircraft(g, { type, airline: 'SPC', kind: 'special', c1: O.c1, c2: O.c2, reg, flight: { dc3: 'HTG', b377: 'CLP', conc: 'MCH', l1049: 'TTS', sgt: 'OUT', a225: 'DRM', comet: 'JET', cv88: 'SKY', cv99: 'COR' }[type] + num, callsign: O.call + ' ' + num, from: d, to: d, sta: t + flyIn(g, type) + 4, std: t + flyIn(g, type) + T.turn + 49, pax: Math.round(T.pax * .8), outPax: Math.round(T.pax * .85), cargo: T.freighter ? Math.round(T.cargo * .7) : 0, outCargo: T.freighter ? Math.round(T.cargo * .5) : 0 });
-    g.emit({ type: 'special', kind: type, id: ac.id, text: 'A ' + T.name + ' from ' + O.name + ' is on its way in.' }); g.log('good', 'Spotters are at the fence: a ' + T.name + ' is inbound.'); return;
+    x[type] = t + rr(g, 2.5, 4.5) * 1440 * (type === 'conc' || type === 'a225' ? 1.4 : 1); sendSpecial(g, type); return;
   }
+}
+
+// Dev mode: this type, now. An airliner comes in the colours of an airline that flies it, everybody else as they always do.
+export function bring(g, type) {
+  const st = g.state, t = st.time, T = AIRCRAFT[type]; if (!T || !T.rwy) return { ok: false, reason: 'No such airplane' }; const need = T.rwy + ' tiles'; if (!g._rws.some(r => runwayFits(r, type))) return { ok: false, reason: 'No open runway is long enough for the ' + T.name + ': it needs ' + need };
+  const priv = privType(type) && !T.freighter, freight = !!T.freighter && !T.special, kind = T.mil || priv ? 'visitor' : T.special ? 'special' : freight ? 'freight' : 'special', S = g._stands.filter(s => s.linked && standFits(g, s, { type, kind, freight }));
+  if (!S.length) return { ok: false, reason: 'The ' + T.name + ' has nowhere to park: ' + (T.mil && T.stand !== 'S' || priv && T.stand !== 'S' ? 'build a private ramp ' + (T.span > 36 ? 'three' : 'two') + ' wide' : freight ? 'build a cargo stand' : { S: 'build a small stand or a ramp', M: 'build a standard stand', L: 'build a heavy stand' }[T.stand]) }; let ac;
+  if (T.special && !T.mil) ac = sendSpecial(g, type);
+  else {
+    const sta = t + flyIn(g, type) + 4, far = DESTS.filter(d => d.km < T.range * .8 && d.km > 200), d = pick(g, far.length ? far : DESTS).id, to = pick(g, far.length ? far : DESTS).id, o = { type, airline: 'SPC', kind, from: d, to, sta, std: sta + T.turn + 20 }; let who = T.name;
+    if (T.mil) { const M = MIL.find(q => q[0] === type), n = ri(g, 11, 89); Object.assign(o, { c1: M[4], c2: M[5], reg: tailNo(g, type, 0, []), flight: M[2].slice(0, M[2].length > 6 ? 4 : 6) + n, callsign: M[2] + ' ' + n, pax: 2, outPax: 2 }); }
+    else if (priv) { const c = pick(g, PAINT), reg = makeReg(g, ''), p = Math.max(1, Math.min(5, T.pax)); Object.assign(o, { c1: c[0], c2: c[1], reg, flight: reg, callsign: reg.slice(2).split('').map(k => PHON[k]).join(' '), pax: p, outPax: p }); }
+    else { const C = Object.keys(AIRLINES).filter(k => AIRLINES[k].types.includes(type)), f = FREIGHT.find(q => q[0] === type), code = pick(g, f ? f[1] : C.length ? C : ['PRL']), A = AIRLINES[code], n = ri(g, 11, 98) * 10; who = A.name + ' ' + T.name; Object.assign(o, { airline: code, c1: A.c1, c2: A.c2, reg: makeReg(g, code), flight: code + n, callsign: A.call + ' ' + n, freight, pax: freight ? 0 : Math.round(T.pax * .8), outPax: freight ? 0 : Math.round(T.pax * .8), cargo: +(T.cargo * .7).toFixed(1), outCargo: +(T.cargo * .6).toFixed(1) }); }
+    ac = newAircraft(g, o); if (T.mil) ac.mil = 1; g.emit({ type: 'special', kind: type, id: ac.id, text: who + ' is on its way in.' });
+  }
+  return { ok: true, id: ac.id, wait: !S.some(s => !s.aircraft) };
 }
 
 // ---- landing -----------------------------------------------------------------------------------

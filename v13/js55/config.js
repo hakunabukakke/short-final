@@ -192,7 +192,7 @@ export const ITEMS = {
 };
 // Airplanes that stand there for show: they never move, need no taxiway and cost nobody any time. The light ones can be had at once,
 // the others once one of them has landed here. An object of this kind keeps rot 0 and has hd, the way the nose points in steps of 45 degrees.
-const SHOW = [['Light airplanes', ['c172', 'pa28', 'sr22', 'pa46', 'pa31', 'c208', 'tbm9', 'pc12', 'be20', 'b350', 'dhc6', 'p180', 'b190']], ['Private jets', ['sf50', 'hdjt', 'e50p', 'c501', 'c25b', 'e55p', 'lj45', 'fa50', 'f900', 'g280', 'cl35', 'cl60', 'c750', 'fa7x', 'glf4', 'glf5', 'glf6', 'ga7c']],
+export const SHOW = [['Light airplanes', ['c172', 'pa28', 'sr22', 'pa46', 'pa31', 'c208', 'tbm9', 'pc12', 'be20', 'b350', 'dhc6', 'p180', 'b190']], ['Private jets', ['sf50', 'hdjt', 'e50p', 'c501', 'c25b', 'e55p', 'lj45', 'fa50', 'f900', 'g280', 'cl35', 'cl60', 'c750', 'fa7x', 'glf4', 'glf5', 'glf6', 'ga7c']],
   ['Regional', ['at42', 'dh8d', 'at72', 'cv58', 'rj85', 'rj1h', 'e175', 'crj9']], ['Airliners', ['b732', 'b738', 'b38m', 'a20n', 'bcs3', 'a321', 'md83', 'b722', 'b752']], ['Wide bodies', ['l101', 'dc10', 'a339', 'a359', 'b789', 'b77w', 'b744', 'b748', 'a388']],
   ['Freighters', ['dh7f', 'dh8f', 'at7f', 'l188', 'b73f', 'b75f', 'b763', 'md11']], ['Classics', ['dc3', 'cv44', 'l1049', 'b377', 'comet', 'cv88', 'cv99', 'sgt', 'conc', 'a225']], ['Military', ['ct14', 'cf18', 'f16', 'f35a', 'c295', 'c130', 'c17']]];
 const OPEN = new Set(['c172', 'pa28', 'sr22', 'pa31', 'c208', 'pc12', 'be20']);

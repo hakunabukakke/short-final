@@ -86,7 +86,12 @@ export function settings(body, ui) {
   }
   body.append(vol, music, h('div', { class: 'gfx' }, h('b', { text: 'Graphics' }), gc, gn), off || '', tg('pauseAlerts', 'Pause when something goes wrong'), tg('labels', 'Names on the map', 'Stand codes and flight numbers.'), tg('news', 'The Windsock, every midnight', 'Off keeps the news to one line.'), tg('tips', 'Coaching tips'), tg('sideways', 'Always landscape', 'Off: the game turns with your phone. On: it stays on its side, even with rotation locked.'),
     h('div', { class: 'row' }, btn('Save now', async () => { try { const r = await ui.ctx.saveNow(); set(saved, r === false ? 'Could not save. Storage may be full or blocked.' : 'Saved.'); } catch (_) { set(saved, 'Could not save. Storage may be full or blocked.'); } }), btn('How to play', () => ui.open('help')), h('claude-share')), saved,
-    h('h3', { class: 'sec', text: 'Airport' }), h('div', { class: 'pair' }, f.el), h('div', { class: 'row' }, ren), ...moveAirport(ui), h('h3', { class: 'sec', text: 'Start again' }), ng, box, version ? h('small', { class: 'mut', text: 'Short Final, version ' + version }) : '');
+    h('h3', { class: 'sec', text: 'Airport' }), h('div', { class: 'pair' }, f.el), h('div', { class: 'row' }, ren), ...moveAirport(ui), h('h3', { class: 'sec', text: 'Start again' }), ng, box, devLine(ui));
+}
+
+// Seven taps on the version number turn the dev menu on.
+function devLine(ui) {
+  let n = 0, t0 = 0; const el = h('div', { class: 'devline' }), paint = () => el.replaceChildren(h('button', { type: 'button', class: 'ver mut', text: 'Short Final' + (version ? ', version ' + version : ''), onclick: () => { const t = Date.now(); n = t - t0 < 3000 ? n + 1 : 1; t0 = t; if (ui.settings.dev || n < 7) { if (n >= 4 && !ui.settings.dev) ui.toast(7 - n + (n === 6 ? ' more tap' : ' more taps') + ' for dev mode', 'info'); return; } ui.setDev(true); paint(); } }), ui.settings.dev ? btn('Dev menu', () => ui.open('dev')) : ''); paint(); return el;
 }
 
 // Carry the whole airport to another phone or browser as a piece of text.

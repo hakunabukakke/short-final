@@ -22,12 +22,12 @@ const P = {
   rain: { vis: 5, cloud: ['OVC', 0], wind: [6, 17], dirs: [320, 440] }, snow: { vis: 2, cloud: ['OVC', 0], wind: [5, 16], dirs: [340, 450] },
   fog: { vis: .4, cloud: ['VV', 0], wind: [0, 4], dirs: [40, 140] }, storm: { vis: 4, cloud: ['BKN', 0], wind: [12, 22], dirs: [220, 310] },
 };
-function plan(g, from, t) { // next spell of weather
+function plan(g, from, t, want) { // next spell of weather
   const C = clim(g), T = meanTemp(t, g), sd = seasonDay(t), early = t < 1440 * 1.6, hr = (t % 1440) / 60, w = { clear: C.t > 10 ? 7 : 5, cloud: 4 }; if (regionOf(g.state.region) === REGIONS.wcan) w.chinook = T < 9 ? 1.3 : .3;
   if (!early) { w.overcast = 2.2; if (T > 1.5) w.rain = 2.4 * (C.rain ?? 1); if (T < 6) w.snow = T < 0 ? 3.4 : .9; if (T < 0 && t - (g.x.wx && g.x.wx.lastSnow || 0) > 2200) w.snow *= 2.5; if (w.snow) w.snow *= C.snow; if (hr > 21 || hr < 7) w.fog = (sd > 240 && sd < 330 ? 1.3 : .6) * (C.fog ?? 1); if (sd > 140 && sd < 270 && hr > 11 && hr < 20) w.storm = 2.2 * (C.storm ?? 1); }
   if (from === 'clear' || from === 'chinook') { w.rain = (w.rain || 0) * .4; w.snow = (w.snow || 0) * .4; } if (from === 'overcast') { w.rain = (w.rain || 0) * 2; w.snow = (w.snow || 0) * 2; } if (from === 'storm' && w.rain) w.rain *= 4; w[from] = 0;
   let s = 0; for (const k in w) s += w[k]; let r = rnd(g) * s, kind = 'clear'; for (const k in w) { r -= w[k]; if (r <= 0) { kind = k; break; } }
-  const p = P[kind], dur = kind === 'fog' ? rr(g, 90, 260) : kind === 'storm' ? rr(g, 40, 80) : kind === 'clear' || kind === 'cloud' ? rr(g, 360, 1100) : rr(g, 200, 620);
+  if (want) kind = want; const p = P[kind], dur = kind === 'fog' ? rr(g, 90, 260) : kind === 'storm' ? rr(g, 40, 80) : kind === 'clear' || kind === 'cloud' ? rr(g, 360, 1100) : rr(g, 200, 620);
   const heavy = rnd(g), wind = Math.min(28, rr(g, p.wind[0], p.wind[1]) * (C.wind ?? 1));
   return { kind, until: Math.ceil((t + dur) / 10) * 10, heavy, dir: rr(g, p.dirs[0], p.dirs[1]), wind, gust: kind === 'chinook' || kind === 'storm' ? wind * rr(g, 1.35, 1.7) : wind > 11 && chance(g, .55) ? wind * rr(g, 1.3, 1.55) : wind,
     vis: kind === 'snow' ? lerp(4, .5, heavy * heavy) : kind === 'rain' ? lerp(9, 3, heavy) : kind === 'fog' ? lerp(.75, .125, heavy) : p.vis,
@@ -67,6 +67,8 @@ export function weatherTick(g, mins) { // every ten game minutes
   if (changed && w.kind !== kindOut) { const was = w.kind; w.kind = kindOut; report(g); g.emit({ type: 'weather', kind: kindOut, text: notice(g, kindOut, was) }); return kindOut; }
   if (changed) report(g); else if (Math.floor(t / 60) !== X.hr) report(g); return null;
 }
+// Dev mode: this weather at once, for some hours.
+export function forceWeather(g, kind) { const X = g.x.wx, t = g.state.time; if (!P[kind]) return { ok: false, reason: 'No such weather' }; X.nxt = plan(g, '', t, kind); X.nxt.until = t + 300; X.cur.until = t; weatherTick(g, 70); g.flags(); return { ok: true }; }
 // What the weather means for the runways, in words, before it comes, when it does, and when it is over.
 const ilsNames = g => g._rws.filter(r => r.ils && !r.closed).map(r => r.names.join('/')), low = c => c.vis < 1 || c.ceil > 0 && c.ceil < 400;
 function notice(g, kind, was) {

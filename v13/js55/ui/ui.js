@@ -13,6 +13,7 @@ import { flights, contracts, weather, log, kindName } from './panels_ops.js';
 import { finance, goals, upgrades } from './panels_money.js';
 import { airline } from './panels_airline.js';
 import { settings, help, menu, works, inspect } from './panels_misc.js';
+import { dev } from './panels_dev.js';
 import { paper, welcome, TIPS } from './news.js';
 
 const SHORT = { // what it is for, in one breath; shown on the build cards. The full description is in config
@@ -52,6 +53,7 @@ export class UI {
       settings: { title: 'Settings', icon: 'settings', width: 380, build: b => settings(b, this) },
     };
     this.panelIds = Object.keys(this.panels);
+    this.panels.dev = { title: 'Dev menu', icon: 'upgrades', width: 460, build: b => dev(b, this) };
     this.panels.help = { title: 'How to play', icon: 'help', width: 420, build: b => help(b) };
     this.panels.menu = { title: 'Offices', icon: 'menu', build: b => menu(b, this) };
     this.trayCat = null; this.placement = null; this.queue = []; this.modal = null; this.acc = 0; this.pacc = 0; this.aacc = 0; this.real = 0; this.lastSpeed = 1; this.cashAt = 0; this.callT = 0; this.toasts = [];
@@ -107,7 +109,7 @@ export class UI {
     this.bMenu = tb('menu', 'menu', 'Offices', () => this.toggle('menu')); this.mCount = h('span', { class: 'cnt', hidden: true }); this.bMenu.append(this.mCount);
     this.bDem = tb('dem', 'demolish', 'Demolish', () => this.pick('demolish'), 30); this.bLand = tb('land', 'land', 'Buy land', () => this.pick('land'), 30); this.bUndo = tb('undo', 'undo', 'Undo', () => this.undo(), 24);
     this.pal = h('div', { class: 'cats' }, cats, this.bMenu); this.tools = h('nav', { class: 'tools', 'aria-label': 'Tools' }, this.pal);
-    this.bFull = tb('full', 'expand', 'Full view', () => this.setClean(true), 22); this.bArea = tb('area', 'area', 'Area map', () => { const A = this.ctx.area(); if (A.on) A.close(); else { this.openTray(null); if (this.tool.current) this.cancel(); this.wins.closeAll(); A.open(); } }, 30); this.dockIn = h('div', { class: 'dockin' }, this.bArea, this.bDem, this.bLand, this.bUndo, this.bFull); this.miniT = h('span', {}); this.mini = h('div', { class: 'mini', hidden: true }, this.miniT, tb('shrink', 'shrink', 'Show the panels', () => this.setClean(false), 22)); this.dock = h('div', { class: 'dock' });
+    this.bFull = tb('full', 'expand', 'Full view', () => this.setClean(true), 22); this.bArea = tb('area', 'area', 'Area map', () => { const A = this.ctx.area(); if (A.on) A.close(); else { this.openTray(null); if (this.tool.current) this.cancel(); this.wins.closeAll(); A.open(); } }, 30); this.bDev = h('button', { type: 'button', class: 'tb t-dev', 'aria-label': 'Dev menu', hidden: !this.settings.dev, onclick: () => this.toggle('dev') }, h('b', { text: 'DEV' })); this.dockIn = h('div', { class: 'dockin' }, this.bDev, this.bArea, this.bDem, this.bLand, this.bUndo, this.bFull); this.miniT = h('span', {}); this.mini = h('div', { class: 'mini', hidden: true }, this.miniT, tb('shrink', 'shrink', 'Show the panels', () => this.setClean(false), 22)); this.dock = h('div', { class: 'dock' });
     this.offB = {}; this.offices = h('div', { class: 'offices' }, this.panelIds.map(id => { const s = this.panels[id], b = tb('p-' + id, s.icon, s.short || s.title, () => this.toggle(id)); this.offB[id] = b; if (id === 'contracts') { this.oCount = h('span', { class: 'cnt', hidden: true }); b.append(this.oCount); } return b; }));
     this.trayBar = h('header', { class: 'wbar' }, this.trayIc = icon('airfield', 28), this.trayT = h('h2'), this.trayU = h('button', { type: 'button', class: 'wundo', hidden: true, onclick: () => { this.builtAt = -99; this.undo(); this.paintUndo(); } }, icon('undo', 20), h('span', { text: 'Undo' })), h('button', { type: 'button', class: 'wclose', 'aria-label': 'Close tray', onclick: () => this.openTray(null) }, icon('close')));
     this.trayList = h('div', { class: 'items' }); this.tray = h('section', { class: 'tray', hidden: true, 'aria-label': 'Build' }, this.trayBar, this.trayList);
@@ -198,6 +200,7 @@ export class UI {
   }
   sound(n, at) { if (this.audio) this.audio.play(n, at); }
   setSetting(k, v) { this.settings[k] = v; if (this.ctx.setSetting) this.ctx.setSetting(k, v); if (k === 'volume' && this.audio) this.audio.setVolume(v); if (k === 'music' && this.audio && this.audio.setMusic) this.audio.setMusic(v); if (k === 'tips' && v) this.setSetting('tipsSeen', []); if (k === 'tips' && !v) show(this.coach, false); }
+  setDev(on) { this.setSetting('dev', !!on); show(this.bDev, on); if (!on) { this.wins.close('dev'); if (this.game.state.speed > 4) this.speed(1); } this.toast(on ? 'Dev mode is on. The DEV button opens its menu.' : 'Dev mode is off', 'good'); }
   speed(n) { if (n) this.lastSpeed = n; this.act('setSpeed', n); this.numbers(); }
   open(id) {
     if (id === 'route' || !this.panels[id]) return;
@@ -303,7 +306,7 @@ export class UI {
       sty(this.eArrow, 'transform', `rotate(${ang.toFixed(0)}deg)`); cls(this.eArrow, 'calm', w.windKt < 1);
       set(this.eWind, w.windKt < 1 ? 'Calm' : `${p3(wind10(w.windDir))}/${Math.round(w.windKt)}`); const t = `${kindName(w.kind)}, wind ${w.windKt < 1 ? 'calm' : `from ${p3(wind10(w.windDir))} at ${Math.round(w.windKt)} knots`}`; if (this.wt !== t) { this.wt = t; this.bWind.title = t; this.bWind.setAttribute('aria-label', t + ', open weather'); }
     }
-    if (s.speed) this.lastSpeed = s.speed; for (const k in this.spd) cls(this.spd[k], 'on', +k === s.speed); setIcon(this.cycIc, 'play' + (s.speed || this.lastSpeed)); set(this.cycT, (s.speed || this.lastSpeed) + 'x'); { const t = `Speed ${s.speed || this.lastSpeed} times, tap to change`; if (this.cyc.__a !== t) { this.cyc.__a = t; this.cyc.setAttribute('aria-label', t); } } cls(this.cyc, 'on', s.speed > 0);
+    if (s.speed) this.lastSpeed = s.speed; for (const k in this.spd) cls(this.spd[k], 'on', +k === s.speed); setIcon(this.cycIc, 'play' + Math.min(4, s.speed || this.lastSpeed)); set(this.cycT, (s.speed || this.lastSpeed) + 'x'); { const t = `Speed ${s.speed || this.lastSpeed} times, tap to change`; if (this.cyc.__a !== t) { this.cyc.__a = t; this.cyc.setAttribute('aria-label', t); } } cls(this.cyc, 'on', s.speed > 0);
     set(this.eName, s.name); set(this.eClass, `${s.icao}, ${LEVELS[s.level] ? LEVELS[s.level].name.toLowerCase() : ''}`);
     const g = (s.goals || []).find(g => !g.done); set(this.eGoal, g ? g.text + (g.target > 100 ? `, ${Math.floor(Math.min(1, g.value / g.target) * 100)}%` : g.target > 1 ? ` (${Math.floor(Math.min(g.value, g.target))} of ${g.target})` : '') : 'All goals met');
     const o = (s.offers || []).length; for (const c of [this.mCount, this.oCount]) { show(c, o); set(c, o); }

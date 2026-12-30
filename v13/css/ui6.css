@@ -385,3 +385,4 @@
 .ladder li { flex: 1 1 0; min-width: 0; padding: 6px 2px; text-align: center; font-size: 12px; line-height: 1.2; background: rgba(0, 0, 0, .1); color: inherit; opacity: .7; }
 .ladder li.on { background: #1f4f8a; color: #fff; opacity: 1; }
 .ladder li.now { background: #f0b429; color: #1c1c1c; font-weight: 700; }
+.t-dev b { font: 400 20px/1 var(--pix); color: #a3262a; } .devline { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; } .ver { min-height: 44px; padding: 0; background: none; border: 0; font-size: 13px; text-align: left; } .win-dev .row.wrap > .btn { flex: 1 1 auto; }

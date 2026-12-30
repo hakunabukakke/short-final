@@ -21,6 +21,7 @@ import { stepVehicles, crewTick, spawnCars, seedCars, startPlough } from './vehi
 import { inspect, inspectAircraft, board, wayOf, blocker } from './inspect.js';
 import { toSave, fromSave } from './save.js';
 import { news } from './news.js';
+import { dev, FAST, PURSE } from './dev.js';
 
 const STEP = .1, CTRL = .25;
 
@@ -66,8 +67,9 @@ export class Game {
 
   // ---- time
   tick(rs) {
-    rs = +rs; if (!(rs > 0)) return; rs = Math.min(rs, 20); const sp = this.state.speed; if (!sp) return; this.x.play += rs; const T = rs * sp, n = Math.max(1, Math.ceil(T / STEP - 1e-9)), dt = T / n; for (let i = 0; i < n; i++) this.step(dt);
+    rs = +rs; if (!(rs > 0)) return; rs = Math.min(rs, 20); if (this.skipTo) return this.leap(); const sp = this.state.speed; if (!sp) return; this.x.play += rs; const T = rs * sp, n = Math.max(1, Math.ceil(T / STEP - 1e-9)), dt = T / n; for (let i = 0; i < n; i++) this.step(dt);
   }
+  leap() { const t0 = performance.now(); while (this.state.time < this.skipTo && performance.now() - t0 < 22) this.step(STEP); if (this.state.time >= this.skipTo) this.skipTo = 0; }   // dev mode: as fast as the phone can, up to an hour of its choice
   step(dt) {
     const st = this.state, x = this.x; x.sim += dt; st.time += dt * TIME.minPerSec; navigate(this, dt); const L = st.aircraft; let gone = false;
     for (let i = 0; i < L.length; i++) { const a = L[i]; if (a.phase !== 'inbound' && a.phase !== 'hold') stepAircraft(this, a, dt); if (a.gone) gone = true; }
@@ -77,7 +79,7 @@ export class Game {
     if (gone) { for (const a of L) if (a.gone) { if (a.kind === 'own') O.ownGone(this, a, false); this._ac.delete(a.id); this._paths.delete(a.id); } st.aircraft = L.filter(a => !a.gone); }
   }
   minute(m) {
-    const st = this.state, x = this.x; this.flags(); if (m % 1440 === 0 || !st.season) { const s = seasonOf(m), old = st.season; st.season = s; if (old && old.key !== s.key) { this.emit({ type: 'season', key: s.key, name: s.name }); news(this, s.key); this.log('info', s.name + ' has arrived.'); } } if (x.reserve && st.time > x.reserve.until) { x.reserve = null; this.log('warn', 'The construction hold ran out and traffic is moving again.'); } if (x.rwTip) { delete x.rwTip; const text = 'Airplanes ask for their real takeoff length now. Airlines that already fly here keep coming, with less fuel on board.'; this.log('info', text); this.emit({ type: 'incident', ok: true, text }); } showMinute(this); F.scheduleTick(this); F.flightTick(this, 1); heliMinute(this); O.ownTick(this, 1);
+    const st = this.state, x = this.x; this.flags(); if (x.rich && st.cash < PURSE) st.cash = PURSE; if (m % 1440 === 0 || !st.season) { const s = seasonOf(m), old = st.season; st.season = s; if (old && old.key !== s.key) { this.emit({ type: 'season', key: s.key, name: s.name }); news(this, s.key); this.log('info', s.name + ' has arrived.'); } } if (x.reserve && st.time > x.reserve.until) { x.reserve = null; this.log('warn', 'The construction hold ran out and traffic is moving again.'); } if (x.rwTip) { delete x.rwTip; const text = 'Airplanes ask for their real takeoff length now. Airlines that already fly here keep coming, with less fuel on board.'; this.log('info', text); this.emit({ type: 'incident', ok: true, text }); } showMinute(this); F.scheduleTick(this); F.flightTick(this, 1); heliMinute(this); O.ownTick(this, 1);
     if (m % 10 === 0) { X.basedTick(this); if (m % 1440 === 1320) X.basedNight(this); const k = weatherTick(this, 10); if (k === 'snow' || k === 'fog' || k === 'storm') news(this, k); if (x.wx.cur.kind === 'chinook' && !x.chin) news(this, 'chinook'); x.chin = x.wx.cur.kind === 'chinook'; this._crowd = this._termCap ? x.paxFlow * .65 / this._termCap : x.paxFlow > 5 ? 2 : 0; if (st.autoPlough !== false && !x.reserve && !x.plough && this._byKind.snow) { const rw = this._rws.filter(r => (r.snow || 0) > .26).sort((a, b) => b.snow - a.snow)[0]; if (rw) startPlough(this, rw); }
       if (st.autoPlough !== false && !x.tw && this._byKind.snow && taxiSnow(this) > .2) startSweep(this); }
     for (const rw of this._rws) if (rw.queue > 3) x.runwayBusy += .15;
@@ -148,8 +150,9 @@ export class Game {
   assignRoute(id, d, fare) { return O.assignRoute(this, id, d, fare); }
   routeEstimate(t, d, fare) { return O.routeEstimate(this, t, d, fare); }
   renameAirport(name, icao) { const st = this.state; if (name != null && String(name).trim()) st.name = String(name).trim().slice(0, 32); if (icao != null) st.icao = fixIcao(icao); report(this); return { ok: true }; }
+  dev(what, v) { return dev(this, what, v); }
   whileAway(hours) { return E.awayPay(this, hours); }
-  setSpeed(n) { n = +n; if (!TIME.speeds.includes(n)) return { ok: false, reason: 'Bad speed' }; this.state.speed = n; return { ok: true }; }
+  setSpeed(n) { n = +n; if (!TIME.speeds.includes(n) && !(this.x.dev && FAST.includes(n))) return { ok: false, reason: 'Bad speed' }; this.state.speed = n; return { ok: true }; }
   inspect(x, y, id) { return id !== undefined && id !== null ? this.inspectAircraft(id) : inspect(this, x, y); }
   inspectAircraft(id) { const a = this._ac.get(id); if (a) return inspectAircraft(this, a); const h = (this.state.helis || []).find(h => h.id === id); return h ? inspectHeli(this, h) : null; }
   board() { return board(this); }
