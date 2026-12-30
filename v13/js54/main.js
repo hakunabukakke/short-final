@@ -69,7 +69,7 @@ async function boot() {
     try { app.step(dt); } catch (e) { app.errs = (app.errs || 0) + 1; if (app.errs < 5) console.error(e); }
     if (app.auto && fps === 30 && ++frames > 60 && real < .5) { slow = slow * .97 + real * 30 * .03; if (slow > 1.4 && app.step_ < 2 && frames > 240) { app.renderer.setQuality(++app.step_); slow = 1; frames = 60; } } // it cannot even manage thirty
   };
-  requestAnimationFrame(loop); setInterval(() => app.save(), 20000); addEventListener('visibilitychange', () => { if (document.hidden) app.save(); else wake(); }); addEventListener('pageshow', e => { if (e.persisted) wake(); });
+  requestAnimationFrame(loop); setInterval(() => { if (!document.hidden) app.save(); }, 20000); addEventListener('visibilitychange', () => { if (document.hidden) { app.hid = Date.now(); app.save(); } else { app.away(app.hid); app.hid = 0; wake(); } }); if (!fresh) app.away(app.bootAt); addEventListener('pageshow', e => { if (e.persisted) wake(); });
   // Back from the background. If the pictures cannot be brought back the page starts over from the save made on the way out, at most once a minute.
   const R = app.renderer, again = () => { const t = +store.get(KEY + '.re') || 0; if (document.hidden || Date.now() - t < 60000) return; store.set(KEY + '.re', String(Date.now())); app.save(); location.reload(); };
   const watch = () => { setTimeout(() => { if (R.gl.isContextLost()) again(); }, 5000); setTimeout(() => { if (!R.ok) again(); }, 20000); }, wake = () => { touched = performance.now(); R.check(); if (!R.ok || R.gl.isContextLost()) watch(); }; R.onBlank = again; cv.addEventListener('webglcontextlost', watch);
@@ -86,6 +86,8 @@ app.importSave = async function (text) {
   } catch (e) { console.warn('code not readable', e); return { ok: false, reason: 'The code is damaged or cut short. Copy it again, all of it.' }; }
 };
 
+// Closed or in the background since at: the airport earned on in real time.
+app.away = function (at) { if (!(at > 0) || this.fresh || !this.game) return; const r = this.game.whileAway((Date.now() - at) / 3600000); if (r) { this.ui.whileAway(r); this.save(); } };
 app.start = function (game, first) {
   if (this.area) { this.area.close(); this.area.sel = 0; this.area.cam.set = 0; this.area.paths.clear(); this.area.own.clear(); this.area.seen.clear(); } this.game = game; this.follow = 0; const R = this.renderer, st = game.state; R.rev = -1; R.parts = []; R.overlay.sel = R.overlay.selId = null; this.tool.select(null); R.resize();
   let x = 48, y = 56, n = 0; const t = [0, 0]; for (const id in st.objects) { const o = st.objects[id]; t[0] += o.x + o.w / 2; t[1] += o.y + o.h / 2; n++; } if (n) { x = t[0] / n; y = t[1] / n; }
@@ -135,7 +137,7 @@ async function cloud() {
     if (!window.claude || !window.claude.use) return; const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]); if (!db || !user) return; const id = await user.id(); if (!id) return;
     const row = db.doc('data/users/' + id + '/save'), snap = await row.get(); const d = snap.exists ? snap.data() : null;
     const newer = d && d.save && !app.fresh && !app.dirty && d.at > app.bootAt + 5000 && performance.now() < 90000;   // played later on another device
-    if (d && d.save && (app.fresh && app.game.state.time < 480 || newer)) { const g = Game.load(JSON.parse(d.save)); app.fresh = false; app.start(g); app.ui.closeWelcome && app.ui.closeWelcome(); app.ui.toast('Welcome back. Your saved airport is loaded.', 'good'); store.set(KEY, d.save); }
+    if (d && d.save && (app.fresh && app.game.state.time < 480 || newer)) { const g = Game.load(JSON.parse(d.save)); app.fresh = false; app.start(g); app.ui.closeWelcome && app.ui.closeWelcome(); app.ui.toast('Welcome back. Your saved airport is loaded.', 'good'); store.set(KEY, d.save); if (newer) app.away(d.at); }
     if (!snap.metadata || !snap.metadata.fromCache) app.row = row;
   } catch (e) { /* saving in this browser still works */ }
 }

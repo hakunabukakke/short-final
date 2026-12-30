@@ -148,6 +148,7 @@ export class Game {
   assignRoute(id, d, fare) { return O.assignRoute(this, id, d, fare); }
   routeEstimate(t, d, fare) { return O.routeEstimate(this, t, d, fare); }
   renameAirport(name, icao) { const st = this.state; if (name != null && String(name).trim()) st.name = String(name).trim().slice(0, 32); if (icao != null) st.icao = fixIcao(icao); report(this); return { ok: true }; }
+  whileAway(hours) { return E.awayPay(this, hours); }
   setSpeed(n) { n = +n; if (!TIME.speeds.includes(n)) return { ok: false, reason: 'Bad speed' }; this.state.speed = n; return { ok: true }; }
   inspect(x, y, id) { return id !== undefined && id !== null ? this.inspectAircraft(id) : inspect(this, x, y); }
   inspectAircraft(id) { const a = this._ac.get(id); if (a) return inspectAircraft(this, a); const h = (this.state.helis || []).find(h => h.id === id); return h ? inspectHeli(this, h) : null; }

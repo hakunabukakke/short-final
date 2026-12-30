@@ -49,6 +49,17 @@ export function buyFuel(g, q, quiet) {
   const cost = Math.round(q * F.price); if (cost > st.cash) return { ok: false, reason: 'Not enough cash: ' + money(cost), cost }; F.avgCost = Math.round((F.avgCost * F.tonnes + cost) / (F.tonnes + q)); F.tonnes = +(F.tonnes + q).toFixed(3); flow$(g, 'stock', -cost); if (!quiet) g.log('info', 'Bought ' + q + ' tonnes of fuel at ' + money(F.price) + '.'); return { ok: true, cost, tonnes: q };
 }
 
+// ---- while the game is closed -----------------------------------------------------------------
+// A night away (eight hours) is worth a full day's average profit of the last three days, less time in proportion, and never more. The least a full night pays goes by the stage and buys
+// something useful there: a private hangar, a stand for airliners, a fuel farm. Nothing goes wrong meanwhile and the clock in the game stands still.
+export const AWAY = { least: .25, most: 8, floor: [45000, 45000, 180000, 400000, 800000] }; // hours, hours, dollars a night by stage
+export function awayRate(g) { // dollars a real hour
+  const S = g.state.stats, own = d => (d.income || 0) - (d.grants || 0) - (d.away || 0) - (d.expense || 0), H = S.history.slice(-3), T = S.today; const day = H.length ? H.reduce((s, d) => s + own(d), 0) / H.length : T.incomeTotal - (T.income.grants || 0) - (T.income.away || 0) - T.expenseTotal; return Math.max(AWAY.floor[g.state.level] || 0, day) / AWAY.most;
+}
+export function awayPay(g, hours) {
+  const h = Math.min(AWAY.most, +hours); if (!(h >= AWAY.least)) return null; const v = Math.round(awayRate(g) * h / 10) * 10; if (v < 50) return null; earn(g, 'away', v); return { hours: +hours, paid: h, amount: v, full: +hours > AWAY.most };
+}
+
 // ---- rating ------------------------------------------------------------------------------------
 export function ratingParts(g) {
   const st = g.state, U = st.upgrades, K = g._byKind, avgHappy = st.contracts.length ? st.contracts.reduce((s, c) => s + c.happy, 0) / st.contracts.length : 50, gates = g._stands.filter(s => s.size !== 'S' && s.kind === 'pax'), gs = gates.length ? gates.filter(s => s.gate).length / gates.length : 0;
@@ -59,7 +70,7 @@ function ratingHour(g) { const st = g.state; let t = 0; for (const p of ratingPa
 // ---- midnight ----------------------------------------------------------------------------------
 export function dayEnd(g) {
   const st = g.state, S = st.stats, D = S.today, Y = S.yesterday, day = Math.floor(st.time / 1440), net = D.incomeTotal - D.expenseTotal, prev = Y ? { day: day - 1, net: Y.incomeTotal - Y.expenseTotal, pax: Y.pax, flights: Y.flights, income: Y.incomeTotal, expense: Y.expenseTotal, onTime: Y.onTime } : null;
-  g.x.fuelDay = Math.max(D.fuelT, (g.x.fuelDay || 0) * .5); S.history.push({ day, income: D.incomeTotal, expense: D.expenseTotal, pax: D.pax, flights: D.flights, rating: Math.round(st.rating), construction: D.construction, grants: D.income.grants || 0, cash: Math.round(st.cash) }); if (S.history.length > 200) S.history.shift();
+  g.x.fuelDay = Math.max(D.fuelT, (g.x.fuelDay || 0) * .5); S.history.push({ day, income: D.incomeTotal, expense: D.expenseTotal, pax: D.pax, flights: D.flights, rating: Math.round(st.rating), construction: D.construction, grants: D.income.grants || 0, away: D.income.away || 0, cash: Math.round(st.cash) }); if (S.history.length > 200) S.history.shift();
   const top = Object.entries(D.income).sort((a, b) => b[1] - a[1])[0]; let advice = st.advice.length ? st.advice[0].text : D.onTime < .75 && D.flights > 3 ? 'Too many flights ran late. More ground crews or stands would help.' : st.offers.some(o => o.needs.every(n => n.ok)) ? 'An airline is waiting for your answer.' : 'A clean day.';
   g.emit({ type: 'dayend', report: { day, income: { ...D.income }, expense: { ...D.expense }, incomeTotal: D.incomeTotal, expenseTotal: D.expenseTotal, construction: D.construction, net, pax: D.pax, flights: D.flights, cargo: +D.cargo.toFixed(1), onTime: D.onTime, cancelled: D.cancelled, rating: Math.round(st.rating), cash: Math.round(st.cash), best: top ? top[0] : null, prev, note: advice } });
   if (D.pax > S.best && day > 1) { if (S.best > 0) news(g, 'record', { pax: D.pax.toLocaleString('en-CA') }); S.best = D.pax; } else if (net < -20000) news(g, 'loss', { amount: shortMoney(-net) }); else if (net > 60000 * st.level * st.level && chance(g, .4)) news(g, 'profit', { amount: shortMoney(net) }); else if (chance(g, .45)) news(g, 'quiet'); if (day === 1) S.best = D.pax;
