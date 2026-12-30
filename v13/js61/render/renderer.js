@@ -44,6 +44,7 @@ const LOOK = { recov: 'pushback' };
 const REAR = new Set(['pc24', 'gl7t', 'e145', 'dc93', 'sr71', 'c750', 'cl60', 'g280', 'glf4', 'glf5', 'ga7c', 'cl35', 'lj45', 'md83', 'c25b', 'crj9', 'glf6', 'c501', 'e50p', 'e55p', 'fa50', 'f900', 'fa7x', 'b722', 'sf50', 'hdjt', 'cf18', 'f16', 'f35a', 'ct14']);
 function engineOf(type, A) { const L = AIRCRAFT[type].len; if (A.prop1 || A.prop0) { const p = [A.prop0, A.prop1, A.prop2, A.prop3].filter(Boolean).sort((a, b) => b[1] - a[1])[0]; return [p[0] - L * .04, p[1], p[2]]; } if (REAR.has(type)) return [-L * .3, L * .07, L * .1]; const n = A.nav_r || [0, L * .45, L * .08], r = Math.abs(n[1]) * .34; return [L * .04, r, Math.max(1.4, n[2] * .5)]; }
 const UNIT = [0, 1, 2, 3, 6, 11, 12, 13, 10, 15]; // where the picture pages sit; number four is the paver's
+const LATE = ['concourse_l', 'concourse_lc', 'apm']; // buildings whose pictures come along when the first one is built
 export class Renderer {
   constructor(canvas) {
     this.cv = canvas; this.atlas = new Atlas();
@@ -88,7 +89,7 @@ export class Renderer {
     if (!good && this.onBlank) this.onBlank();
   }
   // asks for the page if it is one that waits to be asked, or puts it back on the card if it has been taken off
-  ready(type) { const s = this.atlas.sprites[type + '@0']; if (!s) return true; const i = s.page; this.used[i] = performance.now(); if (this.tex[i]) return true; if (!this.atlas.blobs[i]) this.atlas.want(i); else if (this.ok && !(this.back || (this.back = new Set())).has(i)) { this.back.add(i); this.renew(i).finally(() => this.back.delete(i)); } return false; }
+  ready(type) { const s = this.atlas.sprites[type + '@0'] || this.atlas.sprites[type + '_r0']; if (!s) return true; const i = s.page; this.used[i] = performance.now(); if (this.tex[i]) return true; if (!this.atlas.blobs[i]) this.atlas.want(i); else if (this.ok && !(this.back || (this.back = new Set())).has(i)) { this.back.add(i); this.renew(i).finally(() => this.back.delete(i)); } return false; }
   // Airplanes nobody has seen for a while leave the card; the file stays, so they are back in a moment.
   rid() { for (let i = 0; i < this.tex.length; i++) if (this.tex[i] && this.atlas.pages[i][4] === 2 && this.atlas.blobs[i] && performance.now() - (this.used[i] || 0) > (this.lean > 1 ? 2e4 : 9e4)) { this.gl.deleteTexture(this.tex[i]); this.tex[i] = null; } }
   // How much the drawing may cost. 0: everything, as sharp as the screen. 1: softer. 2: as little as it can and still look right.
@@ -249,7 +250,7 @@ export class Renderer {
     for (const [x, y, u, v] of pv.holds) for (const k of [-.45, .45]) this.lamp(L, x + u * .22 - v * k, y + v * .22 + u * k, .05, 6, [255, 190, 60], .9);
     for (const q of game._signs || []) { const n = this.paver.sign(q.seg, q.d & 1 ? 2 : q.d & 2 ? 1 : 0); if (n) this.put(S, n, q.x, q.y, 0, null, null, 0, 0); }
     for (const id in st.objects) { const o = st.objects[id]; if (o.type === 'runway') this.rwyLights(o, L, st); }
-    this.stills = []; for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; if (I && I.still) this.stills.push(o); } this.shown = [...new Set(this.stills.map(o => ITEMS[o.type].still))];
+    this.apms = Object.values(st.objects).filter(o => o.type === 'apm'); this.stills = []; for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; if (I && I.still) this.stills.push(o); } this.shown = [...new Set(this.stills.map(o => ITEMS[o.type].still)), ...LATE.filter(t => Object.values(st.objects).some(o => o.type === t))];
     this.paver.sync(this); this.laid = (this.laid || 0) + 1; this.rev = st.mapRev; this.owned = null; this.gridRev = -1;
   }
   // what lamps throw on the ground at night, and the contact shade around buildings
@@ -264,9 +265,15 @@ export class Renderer {
   // the two colours of a building: what the player chose, else what it came in
   tins(o) { const m = this.atlas.meta[o.type], T = m && m.paint, own = this.own, c = o.c || (own && ITEMS[o.type] && (ITEMS[o.type].kind === 'base' || o.type === 'lounge') ? [own.c1, own.c2] : ['', '']); return T ? [this.col(c[0] || T[0]), this.col(c[1] || T[1])] : [null, null]; }
   // the piece of building in the corner between a straight wing and one at an angle, in the colours of the wing it goes with
-  addLink(st, L, S, sh, tint = 0) { const o = [L.a, L.b].map(i => st.objects[i]).find(o => o && (L.m === 'link' ? o.type === 'concourse' : /_s$/.test(o.type))), n = L.m + '_r' + L.k; if (L.j) { if (L.s) { const p = st.objects[L.w], k = L.s.m + '_r' + L.s.r, [a, b] = this.tins({ type: L.s.m, c: p && p.c }); this.put(S, k, L.s.x, L.s.y, 0, a, b, tint ? 0 : 4, tint); if (sh) this.put(sh, k + '~s', L.s.x, L.s.y, 0); } return; } const [t1, t2] = this.tins({ type: L.m, c: o && o.c }); this.put(S, n, L.x, L.y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', L.x, L.y, 0); if (L.s) { const k = L.s.m + '_r' + L.s.r, [a, b] = this.tins({ type: L.s.m, c: o && o.c }); this.put(S, k, L.s.x, L.s.y, 0, a, b, tint ? 0 : 4, tint); if (sh) this.put(sh, k + '~s', L.s.x, L.s.y, 0); } }
+  addLink(st, L, S, sh, tint = 0) { const o = [L.a, L.b].map(i => st.objects[i]).find(o => o && (L.m === 'link' ? /^concourse(_l)?$/.test(o.type) : /_s$/.test(o.type))), n = L.m + '_r' + L.k; if (L.j) { if (L.s) { const p = st.objects[L.w], k = L.s.m + '_r' + L.s.r, [a, b] = this.tins({ type: L.s.m, c: p && p.type !== 'apm' && p.c }); for (const [x, y] of L.s.more ? [[L.s.x, L.s.y], L.s.more] : [[L.s.x, L.s.y]]) { this.put(S, k, x, y, 0, a, b, tint ? 0 : 4, tint); if (sh) this.put(sh, k + '~s', x, y, 0); } } return; } const [t1, t2] = this.tins({ type: L.m, c: o && o.c }); this.put(S, n, L.x, L.y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', L.x, L.y, 0); if (L.s) { const k = L.s.m + '_r' + L.s.r, [a, b] = this.tins({ type: L.s.m, c: o && o.c }); this.put(S, k, L.s.x, L.s.y, 0, a, b, tint ? 0 : 4, tint); if (sh) this.put(sh, k + '~s', L.s.x, L.s.y, 0); } }
+  // The train of the concourses: out of the tunnel at one end of the station, a while at the platform, and down the other side.
+  trains(st, D) {
+    const L = this.apms; if (!L || L.length < 2 || !this.ready('apm')) return; for (const o of L) { const [cx, cy] = centreOf(o); if (!o.ok || !this.seen(cx, cy, 0)) continue; const dg = isDiag(o), long = dg ? o.dA > o.dB : o.w > o.h, a = (long ? 0 : Math.PI / 2) + (dg ? Math.PI / 4 : 0);
+      const T_ = st.time / 60 + o.id * .37, n = Math.floor(T_), p = T_ - n, w = n & 1 ? -1 : 1, off = p < .25 ? -19.5 * (1 - p / .25) ** 2 : p < .6 ? 0 : p < .85 ? 19.5 * ((p - .6) / .25) ** 2 : 99; if (off > 19) continue; const d = off * w * (dg ? .943 : 1) / 18, [c1, c2] = this.tins({ type: 'apmcar', c: o.c });
+      this.put(D, 'apmcar_r' + ((long ? 0 : 2) + (dg ? 1 : 0)), cx + Math.cos(a) * d, cy + Math.sin(a) * d, (7.55 - .22 * Math.max(0, Math.abs(off) - 5)) / 18, c1, c2); }
+  }
   addObject(st, o, g = this.ground, S = this.stat, sh = this.gshadow, tint = 0) {
-    if (o.type === 'runway') return this.addRunway(o, g); if (o.wk) { const F = frameOf(o), n = 'walk_' + o.size.toLowerCase() + '_r' + face8(o.rot), x = F.cx + F.ux * F.n / 2, y = F.cy + F.uy * F.n / 2; this.put(S, n, x, y, 0, null, null, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', x, y, 0); }
+    if (LATE.includes(o.type) && !this.ready(o.type)) return; if (o.type === 'runway') return this.addRunway(o, g); if (o.wk) { const F = frameOf(o), n = 'walk_' + o.size.toLowerCase() + '_r' + face8(o.rot), x = F.cx + F.ux * F.n / 2, y = F.cy + F.uy * F.n / 2; this.put(S, n, x, y, 0, null, null, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', x, y, 0); }
     if (isArc(o)) { const n = o.type + '_r' + o.rot, [t1, t2] = this.tins(o); this.put(S, n, o.ax, o.ay, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', o.ax, o.ay, 0); return; }
     if (isDiag(o)) { const I = ITEMS[o.type]; if (!I) return; if (I.cat === 'stands') { if (g) this.turnedGround(o, g); return; } const [x, y] = centreOf(o), n = o.type + '_r' + o.rot, [t1, t2] = this.tins(o); this.put(S, n, x, y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', x, y, 0); return; }
     if (ITEMS[o.type] && ITEMS[o.type].still) return this.standing(o, S, tint);
@@ -558,7 +565,7 @@ export class Renderer {
     for (const a of st.jets || []) if (a.sm && a.run > .6) { // the smoke of a display team: puffs that stay where they were left, wider and thinner with age
       const c = Math.cos(a.hdg), s = Math.sin(a.hdg), g = this.lean > 1 ? .5 : .26, L = Math.min(a.run, 34), col = a.sm.map((q, i) => q * Math.min(1, this.amb[i])); for (let d = .45 + a.run % g; d < L; d += d < 6 ? g / 2 : g) { const x = a.x - c * d, y = a.y - s * d; if (!this.seen(x, y, a.z)) continue; const k = d / 34; this.glow(this.partB, x, y, a.z + .04 - k * .25, 8 + k * 24, col, (this.lean > 1 ? .95 : .8) * Math.min(1, .45 + d) * Math.pow(1 - k, 1.3), 3, 0, .4); } }
     const CAR = this.CAR || (this.CAR = ['#c23b32', '#e8e6df', '#2f5f9e', '#3a3d42', '#9aa1a8', '#d9a62e', '#3f7a52', '#7a3f2c'].map(hexU8));
-    this.iceTrucks(st, D, Sh, nt);
+    this.iceTrucks(st, D, Sh, nt); this.trains(st, D);
     for (const v of st.vehicles) { if (!this.seen(v.x, v.y, 0) || this.rigged.has(v.id)) continue; const h = ((Math.round(v.hdg / TAU * 16) % 16) + 16) % 16, n = 'v_' + (LOOK[v.kind] || v.kind) + '@' + h; this.put(D, n, v.x, v.y, 0, CAR[(v.c || 0) & 7], null); if (v.inc || v.kind === 'amb') { const f = (t * 3.2 + v.id * .37) % 1, k = v.kind === 'recov' || v.kind === 'pushback' ? 0 : 1, q = f < .5 ? 1 : -1; this.glow(GL, v.x - Math.sin(v.hdg) * .07 * q, v.y + Math.cos(v.hdg) * .07 * q, .24, k ? 9 : 7, k ? (q > 0 ? [255, 40, 30] : [70, 120, 255]) : [255, 170, 40], f % .5 < .3 ? 1 : .1, 0, 0, .3); } this.put(Sh, n + '~s', v.x, v.y, 0); if (nt > .3) { const x = v.x + Math.cos(v.hdg) * .42, y = v.y + Math.sin(v.hdg) * .42; this.glow(this.poolD, x, y, .03, 20, [255, 236, 190], .7 * nt, 2, 10); } if (v.busy && !v.inc && v.kind !== 'amb' && v.kind !== 'car' && v.kind !== 'taxi' && v.kind !== 'van' && (t * 2 + v.id * .3) % 1 < .25) this.glow(GL, v.x, v.y, .22, 6, [255, 170, 40], .9, 0, 0, .3); }
     for (const id in st.objects) {
       const o = st.objects[id];

@@ -44,7 +44,7 @@ export function tilesOf(o) {
 // (0.707 of a tile). A line runs through the middle of tiles, so an edge can cut a tile in half: each tile counts as four quarters,
 // bit (da > 0) + 2 * (db > 0). An object owns the tiles whose middle lies in [da, da + dA) x [db, db + dB).
 export const UNIT = Math.SQRT1_2;
-export const SIZED = { stand_s: [2, 2], stand_m: [4, 4], stand_l: [8, 8], cargo_m: [4, 4], ramp_m: [3, 3], ramp_l: [4, 4], cargo_l: [8, 8], term_s: [4, 4], term_m: [7, 4], term_l: [10, 7], concourse: [4, 3], concourse_s: [4, 3] };   // depth along the way it faces, width
+export const SIZED = { stand_s: [2, 2], stand_m: [4, 4], stand_l: [8, 8], cargo_m: [4, 4], ramp_m: [3, 3], ramp_l: [4, 4], cargo_l: [8, 8], term_s: [4, 4], term_m: [7, 4], term_l: [10, 7], concourse: [4, 3], concourse_s: [4, 3], concourse_l: [4, 3], apm: [4, 3] };   // depth along the way it faces, width
 export const isDiag = o => o.rot > 3 && o.ax === undefined;
 export const isSlant = o => o.rot > 3 || o.ax !== undefined;   // does not fill whole tiles: turned 45 degrees, or curved
 export const face8 = rot => rot > 3 ? (rot - 4) * 2 + 1 : rot * 2;
@@ -100,10 +100,10 @@ export function cornerGap(p, q) {
 // An angled wing is two and a half quarters of the grid wide, so one corner of each end falls between the tiles, where nothing straight can touch it.
 // Half a tile more of the same wing on that end puts the corner right: the gap as cornerGap has it, and s, the slab that is added.
 export function stubGap(p, q) {
-  const d = isDiag(p) ? p : q, o = d === p ? q : p; if (isDiag(p) === isDiag(q) || !/^concourse/.test(d.type) || d.dA === d.dB) return null; const along = d.dA > d.dB;
+  const d = isDiag(p) ? p : q, o = d === p ? q : p; if (isDiag(p) === isDiag(q) || !/^concourse|^apm$/.test(d.type) || d.dA === d.dB) return null; const along = d.dA > d.dB;
   for (const e of [0, 1]) { const D = { ...d }; if (along) { D.dA++; if (e) D.da--; } else { D.dB++; if (e) D.db--; } const C = cornerGap(o, D); if (!C) continue; const w = C.k & 1 ? C.k : (C.k + 1) & 7; if ((w & 3) !== (along ? 3 : 1)) continue; // only round its end
     const s = along ? { da: e ? d.da - 1 : d.da + d.dA, db: d.db, dA: 1, dB: d.dB } : { da: d.da, db: e ? d.db - 1 : d.db + d.dB, dA: d.dA, dB: 1 }, a = s.da + s.dA / 2, b = s.db + s.dB / 2, on = cornersOf({ ...s, rot: 4 }).some(([x, y]) => Math.hypot(x - C.x, y - C.y) < .01);
-    if (on) return { ...C, s: { ...s, x: (a - b) / 2, y: (a + b) / 2, r: along ? 1 : 3, m: d.type === 'concourse' ? 'lstub' : 'lstubb' } }; }
+    if (on) return { ...C, s: { ...s, x: (a - b) / 2, y: (a + b) / 2, r: along ? 1 : 3, m: d.type === 'concourse_s' ? 'lstubb' : 'lstub' } }; }
   return null;
 }
 // points all over such a piece, closely spaced
