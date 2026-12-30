@@ -18,10 +18,11 @@ function noiseOf(r) {
   };
 }
 
-export function generateWorld(st) {
+// blank: free building. All the land is the player's and empty, up to the highway; the town beyond it stays.
+export function generateWorld(st, blank) {
   const r = rngOf(st.seed * 7919 + 17), nz = noiseOf(r), nz2 = noiseOf(r);
   const { ground, scen, height, owned } = st;
-  for (let py = 2; py <= 3; py++) for (let px = 1; px <= 3; px++) owned[py * 5 + px] = 1;
+  if (blank) owned.fill(1, 0, 20); else for (let py = 2; py <= 3; py++) for (let px = 1; px <= 3; px++) owned[py * 5 + px] = 1;
   const isOwned = (x, y) => { const px = Math.floor((x - BORDER) / PARCEL), py = Math.floor((y - BORDER) / PARCEL); return x >= BORDER && y >= BORDER && px < 5 && py < 5 && owned[py * 5 + px]; };
 
   // Hills rise away from the field, only outside the buildable square on the two far sides.
@@ -49,7 +50,7 @@ export function generateWorld(st) {
   const town = [], street = (x0, y0, x1, y1) => { for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) { const i = idx(x, y); if (ground[i] === G.HIGHWAY) continue; ground[i] = G.ROAD; scen[i] = 0; town.push(i); } };
   const houses = (x0, y0, x1, y1, p) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = idx(x, y); if (!inMap(x, y) || isOwned(x, y) || (ground[i] !== G.GRASS && ground[i] !== G.WATER)) continue; ground[i] = G.GRASS; let near = false; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const v = inMap(x + a, y + b) ? ground[idx(x + a, y + b)] : 0; if (v === G.ROAD || v === G.HIGHWAY) near = true; } if (r() < (near ? p : p * .3)) scen[i] = 20 + Math.floor(r() * 10); else if (r() < .75) scen[i] = 1 + Math.floor(r() * 12); } };
   const tx = r() < .5 ? 53 : 29, H = HWY_Y; for (const k of [1, 5, 9]) street(tx + k, H + 1, tx + k, H + 7); street(tx + 1, H + 4, tx + 9, H + 4); street(tx, H + 7, tx + 10, H + 7); houses(tx, H + 1, tx + 10, H + 8, .93);
-  const hx = tx > 40 ? 11 + Math.floor(r() * 4) : 78 + Math.floor(r() * 4); street(hx, H - 1, hx, H - 6); street(hx - 2, H - 4, hx + 3, H - 4); houses(hx - 3, H - 7, hx + 4, H - 1, .72); const sx = tx > 40 ? 82 : 14; street(sx, H + 1, sx, H + 3); houses(sx - 2, H + 1, sx + 2, H + 4, .6);
+  const hx = tx > 40 ? 11 + Math.floor(r() * 4) : 78 + Math.floor(r() * 4); if (!blank) { street(hx, H - 1, hx, H - 6); street(hx - 2, H - 4, hx + 3, H - 4); houses(hx - 3, H - 7, hx + 4, H - 1, .72); } const sx = tx > 40 ? 82 : 14; street(sx, H + 1, sx, H + 3); houses(sx - 2, H + 1, sx + 2, H + 4, .6);
   st.town = town;
 
   // Farm fields as neat rectangles on a survey grid.
@@ -74,9 +75,10 @@ export function generateWorld(st) {
     const i = idx(x, y); if (ground[i] !== G.GRASS || scen[i]) continue;
     const hill = x < BORDER || y < BORDER, own = isOwned(x, y), n = nz2(x * 0.16, y * 0.16) * 0.7 + nz(x * 0.45 + 40, y * 0.45) * 0.3;
     let p = hill ? 0.45 : n > 0.62 ? 0.6 : n > 0.55 ? 0.16 : 0.015;
-    if (own) p = (x < 30 || x > 66 || y < 43) && n > 0.6 ? 0.4 : n > 0.68 && y > 62 ? 0.35 : 0.006;
+    if (own && blank || blank && y < HWY_Y && !hill) p = .003; else if (own) p = (x < 30 || x > 66 || y < 43) && n > 0.6 ? 0.4 : n > 0.68 && y > 62 ? 0.35 : 0.006;
     if (r() < p) scen[i] = r() < 0.06 ? 40 + Math.floor(r() * 5) : 1 + Math.floor(clamp(nz(x * 0.1, y * 0.1 + 70) * 0.7 + r() * 0.3, 0, 0.999) * 12);
   }
+  if (blank) { for (let y = HWY_Y - 2; y < HWY_Y; y++) for (let x = BORDER; x < N; x++) { const i = idx(x, y); if (ground[i] !== G.GRASS || scen[i] >= 20) { ground[i] = G.GRASS; scen[i] = 0; } } owned.fill(1); }
 }
 
 // Where a new game begins: a private airfield. One short runway, a private terminal, a fuel tank, two small stands and two hangars.

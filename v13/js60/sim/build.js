@@ -52,11 +52,11 @@ function arcJoin(st, o, p) {
   const A = isArc(o) ? o : p, w = A === o ? p : o; if (!ITEMS[w.type].concourse || Math.hypot(centreOf(w)[0] - A.ax, centreOf(w)[1] - A.ay) > 18) return null; const arcs = [A]; for (const id in st.objects) { const q = st.objects[id]; if (isArc(q) && q !== A && q.id !== A.id && q.id !== MV) arcs.push(q); }
   const [cx, cy] = centreOf(w), dg = isDiag(w), wd = dg ? w.dA * UNIT : w.w, hd = dg ? w.dB * UNIT : w.h, a0 = (wd > hd ? 0 : Math.PI / 2) + (dg ? Math.PI / 4 : 0), len = Math.max(wd, hd) / 2, half = Math.min(wd, hd) / 2;
   for (const s of [1, -1]) {
-    const ux = Math.cos(a0) * s, uy = Math.sin(a0) * s, ex = cx + ux * len, ey = cy + uy * len, lim = .64; let mine = 0, lo = 9, ok = true; const T = new Map();
-    for (const k of [-.94, -.5, 0, .5, .94]) { let hit = null, d = .02; for (; d <= lim && !hit; d += .04) { const x = ex + ux * d - uy * half * k, y = ey + uy * d + ux * half * k; hit = arcs.find(q => insideArc(q, x, y)); if (!hit) T.set(idx(Math.floor(x), Math.floor(y)), [Math.floor(x), Math.floor(y)]); } if (!hit) { ok = false; break; } lo = Math.min(lo, d); if (hit === A) mine++; }
-    if (!ok || mine < 2 || lo > .5) continue; const P = arcAt(A, ex + ux * lim, ey + uy * lim), out = P.f > .5, r = Math.hypot(ex - A.ax, ey - A.ay), along = -((ex - A.ax) * ux + (ey - A.ay) * uy) / r * (out ? 1 : -1); if (along < .8 || !out && ITEMS[A.type].terminal) continue;
+    const ux = Math.cos(a0) * s, uy = Math.sin(a0) * s, ex = cx + ux * len, ey = cy + uy * len, lim = 1.38; let mine = 0, lo = 9, hi = 0, ok = true; /* as far as two of the fillers reach */ const T = new Map();
+    for (const k of [-.94, -.5, 0, .5, .94]) { let hit = null, d = .02; for (; d <= lim && !hit; d += .04) { const x = ex + ux * d - uy * half * k, y = ey + uy * d + ux * half * k; hit = arcs.find(q => insideArc(q, x, y)); if (!hit) T.set(idx(Math.floor(x), Math.floor(y)), [Math.floor(x), Math.floor(y)]); } if (!hit) { ok = false; break; } lo = Math.min(lo, d); hi = Math.max(hi, d); if (hit === A) mine++; }
+    if (!ok || mine < 2 || lo > .82) continue; const P = arcAt(A, ex + ux * (lo + .3), ey + uy * (lo + .3)), out = P.f > .5, r = Math.hypot(ex - A.ax, ey - A.ay), along = -((ex - A.ax) * ux + (ey - A.ay) * uy) / r * (out ? 1 : -1); if (along < .8 || !out && ITEMS[A.type].terminal) continue;
     for (const [t, [x, y]] of T) { if (!inMap(x, y)) { ok = false; break; } const v = st.ground[t], c = st.occ[t]; if (c && (c === o.id || c === p.id || isArc(st.objects[c]))) continue; if (v !== G.GRASS && v !== G.FIELD && v !== G.APRON) { ok = false; break; } L.tiles.push([x, y]); L.q.set(t, 15); }
-    if (!ok) { L.tiles = []; L.q.clear(); continue; } const k = UNIT / 2, br = w.type === 'concourse_s'; L.w = w.id || 0; L.s = { m: 'sstub' + (br ? 'b' : ''), r: (dg ? 1 : 0) + (wd > hd ? 0 : 2), x: ex + ux * k, y: ey + uy * k }; return L;
+    if (!ok) { L.tiles = []; L.q.clear(); continue; } const k = UNIT / 2, br = w.type === 'concourse_s'; L.w = w.id || 0; L.s = { m: 'sstub' + (br ? 'b' : ''), r: (dg ? 1 : 0) + (wd > hd ? 0 : 2), x: ex + ux * k, y: ey + uy * k }; if (hi > .7) L.s.more = [ex + ux * k * 3, ey + uy * k * 3]; return L;
   } return null;
 }
 function findLinks(g) {
@@ -217,7 +217,7 @@ const no = (reason, more) => ({ ok: false, reason, cost: 0, tiles: [], w: 1, h: 
 export function canPlace(g, item, x, y, rot, x2, y2, free) {
   const st = g.state, I = Object.prototype.hasOwnProperty.call(ITEMS, item) ? ITEMS[item] : null; if (!I || I.tool === 'none') return no('Unknown item'); x = int(x); y = int(y); if (x !== x || y !== y || !inMap(x, y)) return no('Off the map'); x2 = x2 === undefined || x2 === null ? x : int(x2); y2 = y2 === undefined || y2 === null ? y : int(y2); if (x2 !== x2 || y2 !== y2) return no('Off the map');
   x2 = clamp(x2, 0, N - 1); y2 = clamp(y2, 0, N - 1); rot = normRot(I, rot); let r;
-  if (I.tool === 'line') r = planLine(st, item, x, y, x2, y2, free, rot); else if (I.tool === 'runway') r = planRunway(g, x, y, x2, y2, free); else if (I.tool === 'rect') r = planRect(st, item, x, y, x2, y2, free); else if (I.still) { r = planPlace(g, item, I, x, y, 0, free); r.hd = rot; rot = 0; } else r = I.arc ? planArc(g, item, I, x, y, rot, free) : rot > 3 ? planTurned(g, item, I, x, y, rot, free) : planPlace(g, item, I, x, y, rot, free);
+  if (I.tool === 'line') r = planLine(st, item, x, y, x2, y2, free, rot); else if (I.tool === 'runway') r = planRunway(g, x, y, x2, y2, free); else if (I.tool === 'rect') r = planRect(st, item, x, y, x2, y2, free); else if (I.still) { r = planPlace(g, item, I, x, y, 0, free); r.hd = rot; rot = 0; } else r = I.arc ? planArc(g, item, I, x, y, rot, free) : rot > 3 ? (r = planTurned(g, item, I, x, y, rot, free), nearArc(g, I, r, x, y, (a, b) => planTurned(g, item, I, a, b, rot, free)) || r) : planPlace(g, item, I, x, y, rot, free);
   r.item = item; r.rot = rot; if (free) return r; if (I.still && !I.open && !st.spotted[I.still]) { r.ok = false; r.busy = false; r.locked = true; r.reason = 'One of these has to land here first'; } else if (I.lvl > st.level) { r.ok = false; r.busy = false; r.reason = 'Opens once you are ' + (I.lvl === 3 ? 'an ' : 'a ') + LEVELS[I.lvl].name.toLowerCase(); r.locked = true; } else if ((r.ok || r.busy) && st.cash < r.cost) { r.ok = false; r.busy = false; r.reason = st.cash < 0 ? 'No building while you are out of cash' : 'Not enough cash: this costs ' + money(r.cost); r.poor = true; } return addKerb(g, r, item);
 }
 function sum(tiles) { const b = tiles.find(t => !t.ok); return b ? b.why : null; }
@@ -319,8 +319,14 @@ function turnedAt(g, item, I, o, free) {
   else if (I.concourse) { const L = [...(g._byKind.term || []), ...(g._byKind.concourse || [])]; preview.flush = L.some(wall); preview.line = L.some(p => wall(p) && (p.db === o.db && p.dB === o.dB || p.da === o.da && p.dA === o.dA)); preview.connects = preview.flush || !!preview.link || touching(o, -1).some(t => { const p = st.objects[st.occ[t]], J = p && !isArc(p) && !isArc(o) && ITEMS[p.type]; return J && (J.terminal || J.concourse); }); if (!reason && !preview.connects) reason = 'A concourse must touch a terminal or another concourse'; }
   return addSpur(g, { ok: !reason, reason, cost, tiles: strip(tiles), x: o.x, y: o.y, w: o.w, h: o.h, da: o.da, db: o.db, dA: o.dA, dB: o.dB, ax: o.ax, ay: o.ay, preview, put, clr, cut: cut.length ? cut : undefined, count: 1 }, o, free);
 }
+const NEAR = []; for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) if ((a || b) && a * a + b * b < 10) NEAR.push([a, b]); NEAR.sort((p, q) => p[0] * p[0] + p[1] * p[1] - q[0] * q[0] - q[1] * q[1]);
+// Beside a curved building, or half in it: the nearest place where the wing joins, up to three tiles off.
+function nearArc(g, I, r, x, y, plan) {
+  if (r.ok || !I.concourse) return null; const st = g.state, arcs = (g._byKind.term || []).concat(g._byKind.concourse || []).filter(isArc); if (!arcs.length || Math.min(...arcs.map(o => Math.hypot(centreOf(o)[0] - x, centreOf(o)[1] - y))) > 11) return null;
+  if (!r.tiles.every(t => t.ok || inMap(t.x, t.y) && (isArc(st.objects[st.occ[idx(t.x, t.y)]]) || takenOf(st).has(idx(t.x, t.y))))) return null; for (const [a, b] of NEAR) { const q = plan(x + a, y + b); if (q.ok && q.preview.link && q.preview.link.j) return q; } return null;
+}
 function planPlace(g, item, I, x, y, rot, free) {
-  const r = planAt(g, item, I, x, y, rot, free); if (r.ok || !I.concourse || r.preview.connects || r.tiles.some(t => !t.ok)) return r; // one tile off: it means the place next to it where it does join
+  const r = planAt(g, item, I, x, y, rot, free); if (r.ok || !I.concourse) return r; const n = nearArc(g, I, r, x, y, (a, b) => planAt(g, item, I, a, b, rot, free)); if (n) return n; if (r.preview.connects || r.tiles.some(t => !t.ok)) return r; // one tile off: it means the place next to it where it does join
   for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) { const q = planAt(g, item, I, x + a, y + b, rot, free); if (q.ok) return q; } return r;
 }
 function planAt(g, item, I, x, y, rot, free) {

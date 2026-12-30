@@ -59,7 +59,7 @@ export function buyFuel(g, q, quiet) {
 // something useful there: a private hangar, a stand for airliners, a fuel farm. Nothing goes wrong meanwhile and the clock in the game stands still.
 export const AWAY = { least: .25, most: 8, floor: [45000, 45000, 180000, 400000, 800000] }; // hours, hours, dollars a night by stage
 export function awayRate(g) { // dollars a real hour
-  const S = g.state.stats, own = d => (d.income || 0) - (d.grants || 0) - (d.away || 0) - (d.expense || 0), H = S.history.slice(-3), T = S.today; const day = H.length ? H.reduce((s, d) => s + own(d), 0) / H.length : T.incomeTotal - (T.income.grants || 0) - (T.income.away || 0) - T.expenseTotal; return Math.max(AWAY.floor[g.state.level] || 0, day) / AWAY.most;
+  const S = g.state.stats, own = d => (d.income || 0) - (d.grants || 0) - (d.away || 0) - (d.expense || 0), H = S.history.slice(-3), T = S.today; const day = H.length ? H.reduce((s, d) => s + own(d), 0) / H.length : T.incomeTotal - (T.income.grants || 0) - (T.income.away || 0) - T.expenseTotal; return Math.max(g.x.free && !g.state.contracts.length ? 0 : AWAY.floor[g.state.level] || 0, day) / AWAY.most;
 }
 export function awayPay(g, hours) {
   const h = Math.min(AWAY.most, +hours); if (!(h >= AWAY.least)) return null; const v = Math.round(awayRate(g) * h / 10) * 10; if (v < 50) return null; earn(g, 'away', v); return { hours: +hours, paid: h, amount: v, full: +hours > AWAY.most };

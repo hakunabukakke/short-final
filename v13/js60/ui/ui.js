@@ -381,7 +381,7 @@ export class UI {
   inspectObject(id) { const o = (this.game.state.objects || {})[id]; if (!o) return; const [x, y] = this.tileOf(o); this.ctx.focus(o.x + o.w / 2, o.y + o.h / 2); this.showInspect(this.game.inspect(x, y)); }
   objIcon(id) { const o = (this.game.state.objects || {})[id]; return (o && o.type) || 'info'; }
   // how far out and how high, from the area map
-  skyLine(id) { const a = everybody(this.game.state).find(a => a.id === id); if (!a || !/^(inbound|hold|approach|goaround|climb|h_in|h_out)$/.test(a.phase)) return null; let w = null; try { w = this.ctx.area().place(a); } catch (_) { return null; } if (!w || !w.p) return null; const d = Math.hypot(w.p[0], w.p[1]) / 1.852, alt = Math.round((w.alt || 0) / 100) * 100; return ['Where', (d < 10 ? d.toFixed(1) : Math.round(d)) + ' nm out, ' + (alt >= 18000 ? 'FL' + Math.round(alt / 100) : alt.toLocaleString('en-CA') + ' ft')]; }
+  skyLine(id) { const a = everybody(this.game.state).find(a => a.id === id); if (!a || !/^(inbound|hold|approach|goaround|climb|h_in|h_out)$/.test(a.phase)) return null; let w = null; try { w = this.ctx.area().place(a); } catch (_) { return null; } if (!w || !w.p) return null; let d = Math.hypot(w.p[0], w.p[1]) / 1.852; if ((a.phase === 'approach' || a.phase === 'flare') && a.u >= -46) { const r = Math.max(0, 5.2 - a.u); d = r * (.094 + .1 * Math.min(1, r / 51)); } /* to the touchdown point, and close in by the height, three degrees */ const alt = Math.round((w.alt || 0) / 100) * 100; return ['Where', (d < 10 ? d.toFixed(1) : Math.round(d)) + ' nm out, ' + (alt >= 18000 ? 'FL' + Math.round(alt / 100) : alt.toLocaleString('en-CA') + ' ft')]; }
   reinspect(info) {
     const s = this.game.state; let r = null;
     try {
@@ -427,7 +427,7 @@ const cut = r && (r.ok || r.busy) ? this.game.strandText(r.cut) : ''; return (cu
   // ---- newspaper, welcome, tips
   showWelcome() {
     const sp = this.game.state.speed || 1; this.act('setSpeed', 0);
-    this.pushModal(close => { const el = welcome(this, v => { if (v.region && v.region !== (this.game.state.region || 'wcan')) this.ctx.newGame(v); else this.act('renameAirport', v.name, v.icao); this.setSetting('welcomed', true); if (this.ctx.started) this.ctx.started(); this.sound('chime'); this.act('setSpeed', sp); this.numbers(); close(); }); this.welcomeEl = el; el.shut = () => { this.act('setSpeed', this.game.state.speed || sp); close(); }; return el; }, true);
+    this.pushModal(close => { const el = welcome(this, v => { if (v.region && v.region !== (this.game.state.region || 'wcan') || v.start && v.start !== 'field') this.ctx.newGame(v); else this.act('renameAirport', v.name, v.icao); this.setSetting('welcomed', true); if (this.ctx.started) this.ctx.started(); this.sound('chime'); this.act('setSpeed', sp); this.numbers(); close(); }); this.welcomeEl = el; el.shut = () => { this.act('setSpeed', this.game.state.speed || sp); close(); }; return el; }, true);
   }
   closeWelcome() { if (this.modal && this.modal === this.welcomeEl) this.modal.shut(); }
   showPaper(e, must) {
