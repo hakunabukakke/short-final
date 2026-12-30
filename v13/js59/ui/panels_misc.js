@@ -62,6 +62,13 @@ export function regionPicker(cur, f) {
   const im = new Image(); im.onload = () => REGION_KEYS.forEach((k, i) => B[k].cv.getContext('2d').drawImage(im, i % 3 * 336, Math.floor(i / 3) * 208, 336, 208, 0, 0, 336, 208)); im.src = base + 'regions.webp';
   return { el, get: () => key };
 }
+// How to begin: from nothing, with a going concern, or on an empty plot with everything open.
+export const STARTS = { field: ['Private airfield', 'One short runway and $420,000. Earn your way up to a major hub.'], regional: ['Regional airport', 'A small airport that is ready for its first airline, and $1.5 million.'], free: ['Free build', 'An empty plot, all the land, every building and airplane open from the start.'] };
+export function startPicker() {
+  let key = 'field', purse = 250e6; const B = {}, money = chips([[50e6, '$50M'], [250e6, '$250M'], [-1, 'Endless']], () => purse, v => { purse = v; }, 'Money to start with'), more = h('div', { class: 'purse', hidden: true }, h('span', { text: 'Money' }), money), show_ = () => { for (const k in B) { cls(B[k], 'on', k === key); B[k].setAttribute('aria-checked', String(k === key)); } more.hidden = key !== 'free'; };
+  const el = h('div', { class: 'starts' }, h('h3', { class: 'sec', text: 'How to start' }), h('div', { class: 'slist', role: 'radiogroup', 'aria-label': 'How to start' }, Object.keys(STARTS).map(k => (B[k] = h('button', { type: 'button', role: 'radio', onclick: () => { key = k; show_(); } }, h('b', { text: STARTS[k][0] }), h('span', { text: STARTS[k][1] }))))), more); show_();
+  return { el, get: () => ({ start: key, purse }) };
+}
 export function settings(body, ui) {
   const S = ui.settings, st = ui.game.state;
   const vol = slider({ label: 'Sound', min: 0, max: 1, step: .05, value: S.volume, fmt: v => v ? Math.round(v * 100) + '%' : 'Off', input: v => ui.audio && ui.audio.setVolume(v), change: v => { ui.setSetting('volume', v); ui.sound('cash'); } });
@@ -71,9 +78,9 @@ export function settings(body, ui) {
   const f = nameFields(st, { name: st.name, icao: st.icao });
   const ren = btn('Rename airport', () => { if (!f.ok()) return ui.toast('ICAO codes have four letters', 'bad'); const v = f.get(); if (ui.act('renameAirport', v.name, v.icao).ok) ui.toast('Signs repainted', 'good'); });
   const n = nameFields({ name: REGIONS[st.region || 'wcan'].title, icao: REGIONS[st.region || 'wcan'].icao });
-  const rp = regionPicker(st.region, n);
-  const box = h('div', { class: 'newgame', hidden: true }, h('p', { class: 'warnline', text: 'This replaces your current airport and its save. It cannot be undone.' }), rp.el, h('div', { class: 'pair' }, n.el),
-    h('div', { class: 'row' }, btn('Start over', () => { if (!n.ok()) return ui.toast('ICAO codes have four letters', 'bad'); ui.wins.closeAll(); ui.ctx.newGame({ ...n.get(), region: rp.get() }); }, { cls: 'danger' }), btn('Keep playing', () => { box.hidden = true; ng.hidden = false; })));
+  const rp = regionPicker(st.region, n); const sp = startPicker();
+  const box = h('div', { class: 'newgame', hidden: true }, h('p', { class: 'warnline', text: 'This replaces your current airport and its save. It cannot be undone.' }), sp.el, rp.el, h('div', { class: 'pair' }, n.el),
+    h('div', { class: 'row' }, btn('Start over', () => { if (!n.ok()) return ui.toast('ICAO codes have four letters', 'bad'); ui.wins.closeAll(); ui.ctx.newGame({ ...n.get(), ...sp.get(), region: rp.get() }); }, { cls: 'danger' }), btn('Keep playing', () => { box.hidden = true; ng.hidden = false; })));
   const ng = btn('New game', () => { ng.hidden = true; box.hidden = false; box.scrollIntoView({ block: 'nearest' }); });
   const NOTE = { auto: 'Starts at High and steps down by itself if your phone cannot keep up.', high: 'As sharp as your screen. Uses the most battery.', medium: 'A little softer, easier on the phone.', low: 'For older phones, or a hot or nearly empty one. Softer picture, no glow at night, less memory.' };
   const gn = h('small', { class: 'mut' }), gfx = () => S.gfx in NOTE ? S.gfx : 'auto', gc = chips([['auto', 'Auto'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], gfx, v => { ui.setSetting('gfx', v); set(gn, NOTE[v]); }, 'Graphics'); set(gn, NOTE[gfx()]);
@@ -117,7 +124,7 @@ function moveAirport(ui) {
 }
 
 // ---- the paint shop: two rows of tins, straight onto the building
-const PARTS = { heliport: ['Hangar roof', 'Trim'], term_s: ['Roof', 'Walls'], term_m: ['Roof', 'Trim'], term_l: ['Roof', 'Trusses and trim'], term_lc: ['Roof', 'Trusses and trim'], term_c: ['Roof', 'Trim'], concourse_sc: ['Roof', 'Walls'], concourse_c: ['Vault', 'Trim'], deice: ['Masts', 'Tanks'], concourse_s: ['Roof', 'Walls'], concourse: ['Vault', 'Trim'], tower: ['Shaft', 'Cab trim'], tower_l: ['Shaft', 'Cab trim'], hangar: ['Roof', 'Doors'], base_m: ['Broad bands', 'Thin bands'], base_l: ['Broad bands', 'Thin bands'], lounge: ['Tail and band', 'Thin band'], warehouse: ['Roof', 'Stripe'], fuel: ['Canopy', 'Tank band'], fire: ['Walls', 'Tower roof'], snow: ['Shed', 'Salt dome'], fbo: ['Roof', 'Walls'], hotel: ['Walls', 'Window frames'], letters: ['Letters'], prop: ['Blade tips'], hill: ['Shade roof', 'Edge'], globe: ['Seas', 'Land'], heli: ['Helicopter', 'Tail'], wtower: ['Checks', 'And'], radar: ['Tower', 'Platform'], beacon: ['Bands', 'And'], flags: ['Main', 'Second'] };
+const PARTS = { heliport: ['Hangar roof', 'Trim'], term_s: ['Roof', 'Walls'], term_m: ['Roof', 'Trim'], term_l: ['Roof', 'Trusses and trim'], term_lc: ['Roof', 'Trusses and trim'], term_c: ['Roof', 'Trim'], concourse_sc: ['Roof', 'Walls'], concourse_c: ['Vault', 'Trim'], deice: ['Masts', 'Tanks'], concourse_s: ['Roof', 'Walls'], concourse: ['Vault', 'Trim'], tower: ['Shaft', 'Cab trim'], tower_l: ['Shaft', 'Cab trim'], hangar: ['Roof', 'Doors'], base_m: ['Broad bands', 'Thin bands'], base_l: ['Broad bands', 'Thin bands'], lounge: ['Tail and band', 'Thin band'], warehouse: ['Roof', 'Stripe'], fuel: ['Canopy', 'Tank band'], fire: ['Walls', 'Tower roof'], snow: ['Shed', 'Salt dome'], fbo: ['Roof', 'Walls'], hotel: ['Walls', 'Window frames'], corp: ['Tall fin', 'Trim'], letters: ['Letters'], prop: ['Blade tips'], hill: ['Shade roof', 'Edge'], globe: ['Seas', 'Land'], heli: ['Helicopter', 'Tail'], wtower: ['Checks', 'And'], radar: ['Tower', 'Platform'], beacon: ['Bands', 'And'], flags: ['Main', 'Second'] };
 function paintBox(ui, id) {
   const obj = () => ui.game.state.objects[id], o0 = obj(), parts = PARTS[o0.type] || ['Main', 'Trim'], C = (o0.c || ['', '']).slice(), rows = [], say = h('p', { class: 'mut', role: 'status', hidden: true });
   const put = all => { const r = ui.act('paint', id, C[0], C[1], all); if (r.ok) { ui.sound('click'); show(say, all); if (all) set(say, all === 'all' ? 'Done. Whatever you build next comes in these colours too.' : r.count === 1 ? 'You have only this one.' : `All ${r.count} painted.`); } mark(); };

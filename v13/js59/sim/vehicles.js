@@ -248,13 +248,13 @@ export function roadTrees(g) { // shortest-path trees from both ends of the high
   if (g._rt && g._rt.rev === g.state.mapRev) return g._rt; const { ground } = g.state, RL = graphOf(g).roads;
   const tree = s => { const p = new Int32Array(NN).fill(-2), q = [s]; p[s] = -1; for (let i = 0; i < q.length; i++) { const t = q[i], x = t % N, y = (t / N) | 0; for (let d = 0; d < 8; d++) { const nx = x + D8[d][0], ny = y + D8[d][1]; if (!inMap(nx, ny)) continue; const nt = idx(nx, ny); if (p[nt] !== -2 || !isRoad(ground[nt])) continue; if (ground[t] === G.ROAD && ground[nt] === G.ROAD ? !(RL[t] >> d & 1) : d & 1) continue; p[nt] = t; q.push(nt); } } return p; };
   const r = g._rt = { rev: g.state.mapRev, W: tree(idx(0, HWY_Y)), E: tree(idx(N - 1, HWY_Y)), spots: [] };
-  for (const id in g.state.objects) { const o = g.state.objects[id], k = g.kindOf(o); if (k !== 'term' && k !== 'lot' && k !== 'hotel' && k !== 'fbo' && k !== 'lounge') continue; if (!o.ok) continue; for (const t of g.touching(o, k === 'term' ? o.rot : -1)) if (r.W[t] !== -2) r.spots.push({ t, o: o.id, kerb: k === 'term' }); }
+  for (const id in g.state.objects) { const o = g.state.objects[id], k = g.kindOf(o); if (k !== 'term' && k !== 'lot' && k !== 'hotel' && k !== 'corp' && k !== 'fbo' && k !== 'lounge') continue; if (!o.ok) continue; for (const t of g.touching(o, k === 'term' ? o.rot : -1)) if (r.W[t] !== -2) r.spots.push({ t, o: o.id, kerb: k === 'term' }); }
   return r;
 }
 const lane = pts => beside(pts, .2); // keep right
 const chainOf = (tree, t) => { const o = []; for (let k = t; k >= 0; k = tree[k]) o.push(k); return o; }; // t -> highway end
 function newCar(g, kind, tiles, target) {
-  const B = graphOf(g).bow, pts = lane(corners(tiles.map(t => { const o = B.get(t); return o ? bowPoint(o, t % N + .5, Math.floor(t / N) + .5).slice(0, 2) : tileC(t); }))); const v = newV(g, kind, pts[0][0], pts[0][1], Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0]), Math.floor(rnd(g) * 8)); v.land = true; v.wp = corners(pts); v.target = target; return v;
+  const { bow: B, sweeps: W } = graphOf(g), pts = lane(corners(tiles.map(t => { const o = B.get(t), w = o && W.trim.get(o.id); return o ? bowPoint(o, t % N + .5, Math.floor(t / N) + .5, w ? w[0] + .02 : .02, w ? w[1] - .02 : .98).slice(0, 2) : W.at.get(t) || tileC(t); }))); const v = newV(g, kind, pts[0][0], pts[0][1], Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0]), Math.floor(rnd(g) * 8)); v.land = true; v.wp = corners(pts); v.target = target; return v;
 }
 // Through traffic, townsfolk, and people coming to and from the airport. More of them as the airport grows, few at night.
 export function spawnCars(g, dt) {

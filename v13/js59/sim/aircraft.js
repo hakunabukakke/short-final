@@ -27,6 +27,9 @@ import { leadTime, longFor, toHold, expects, direct, cleared, turnSpot } from '.
 
 export const TD = 5.2;                       // touchdown point, tiles past the threshold
 const SLOPE = .15, FAR = 46;
+// The view from above squeezes the map to half its height, so on a runway that goes straight up the screen the same few degrees look two and a half times as
+// crooked as on one along the grid. They are held to the same look on every runway.
+export const crabOf = (hd, a) => { const c = Math.cos(hd), s = Math.sin(hd), k = 1 / ((c - s) ** 2 + (c + s) ** 2 / 4); return a / Math.max(1, k / .8); };
 const wheelbase = t => Math.max(.2, LEN(t) * .45), sweep = t => Math.max(.2, LEN(t) * .52);
 const RAD = { S: .5, M: .75, L: .95 }, EXT = { S: .15, M: .35, L: .48 };
 const tileC = t => [(t % N) + .5, ((t / N) | 0) + .5];
@@ -427,7 +430,7 @@ export function tryApproach(g, ac) {
   const w = st.weather, gusty = Math.max(0, w.gust - 24) * .004 + (w.kind === 'storm' ? .06 : 0);
   ac.ga = !ac.emerg && st.stats.total.flights > 0 && chance(g, .003 + gusty) ? 1 : 0;
   // Crab into the wind, a few degrees at most.
-  const hd = rwAng(rw), wa = (w.windDir - 90) * Math.PI / 180; ac.crab = clamp(Math.sin(angDiff(hd, wa)) * w.windKt / 125, -.16, .16);
+  const hd = rwAng(rw), wa = (w.windDir - 90) * Math.PI / 180; ac.crab = crabOf(hd, clamp(Math.sin(angDiff(hd, wa)) * w.windKt / 125, -.16, .16));
   ac.hdg = hd + ac.crab; placeAir(rw, ac); return true;
 }
 // For the airshow: down, off the runway and straight into the line that waits short of the runway it will leave from. No stand comes into it.
@@ -715,8 +718,8 @@ export function stepAircraft(g, ac, dt) {
       const rw = st.objects[ac.runway]; if (!rw) { startGoAround(g, ac); break; }
       const vt = vTd(ac.type), d = TD - ac.u; ac.speed = vt + clamp((d - 2) / 14, 0, 1) * 1.4; if (ac.u >= -FAR) ac.visible = true; { const k = ac.u < -6 && (ac.slow || ac.u < -9 && rw.user !== ac.id && freeAt(g, rw, ac.id) > etaT(ac) - .15) ? SLOW : 1, v = ac.vk ?? 1; ac.vk = v + clamp(k - v, -.07 * dt, .07 * dt); if (rw.id && ac.vk > SLOW && k === 1 && ac.u < -9 && ac.u > -60 && crossesOf(g, rw).length && finalCheck(g, ac, rw, false)) ac.vk = Math.max(SLOW, ac.vk - .14 * dt); ac.speed *= ac.vk; } // a little slower for the one ahead, gently
       ac.u += ac.speed * dt; placeAir(rw, ac);
-      const base = rwAng(rw, ac.act), k = clamp((TD - ac.u) / 4.5, 0, 1);
-      ac.hdg = turnTo(ac.hdg, base + ac.crab * k, 1.2 * dt); ac.pitch = .045 + .085 * (1 - k); ac.bank = Math.sin(g.x.sim * 1.7 + ac.id) * .02 * Math.min(1, st.weather.gust / 20) * k;
+      const base = rwAng(rw, ac.act), k = clamp((TD - ac.u) / 4.5, 0, 1), kc = clamp((TD - 4.2 - ac.u) / 4, 0, 1); // straight by the time it is over the runway
+      ac.hdg = turnTo(ac.hdg, base + ac.crab * kc, 1.2 * dt); ac.pitch = .045 + .085 * (1 - k); ac.bank = Math.sin(g.x.sim * 1.7 + ac.id) * .02 * Math.min(1, st.weather.gust / 20) * k;
       const over = ac.u > -3.2 && ac.u < -1 && !ac.ga && crossesOf(g, rw).length > 0 && finalCheck(g, ac, rw, true); if (ac.u > -3.6 && ac.u < -1 && !ac.xk) { ac.xk = 1; if (!ac.emerg && !((ac.gas || 0) > 1) && runwayNeederAhead(g, ac, ac.claims, exitEnd(ac))) { g.debug.ga_exit = (g.debug.ga_exit || 0) + 1; ac.ga = 2; } } // nowhere to turn off: once more round
       if (ac.u > -3.2 && ac.u < -1 && (ac.ga || over || (rw.user && rw.user !== ac.id))) { if (over) g.debug.ga_cross = (g.debug.ga_cross || 0) + 1; else if (!ac.ga) { const u = acById(g, rw.user), k = 'ga_' + (u ? u.phase + (u.rb ? '_back' : '') : 'other'); g.debug[k] = (g.debug[k] || 0) + 1; } else g.debug.ga_wx = (g.debug.ga_wx || 0) + 1; startGoAround(g, ac); break; }
       if (ac.phase === 'approach' && ac.u > TD - 4.2) ac.phase = 'flare';

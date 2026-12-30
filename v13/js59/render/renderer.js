@@ -190,6 +190,12 @@ export class Renderer {
       const x0 = Math.min(...Q.map(q => q[0])), x1 = Math.max(...Q.map(q => q[0])), y0 = Math.min(...Q.map(q => q[1])), y1 = Math.max(...Q.map(q => q[1])); for (let y = Math.max(1, y0 - 1); y <= Math.min(N - 2, y1 + 1); y++) for (let x = Math.max(1, x0 - 1); x <= Math.min(N - 2, x1 + 1); x++) if (soft(x, y) && shut(x, y)) put(x, y);
     }
   }
+  // Squares that a runway or building at an angle covers only in part: with paving next to them, the paving carries on up to the edge. +1, so that plain concrete counts too
+  unders(st) {
+    const K = this.fill = new Uint8Array(N * N); let F = []; const slant = t => { const o = st.objects[st.occ[t]]; return !!o && (o.type === 'runway' ? o.axis > 1 : isSlant(o)) && !(ITEMS[o.type] && ITEMS[o.type].green); };
+    for (let step = 0; step < 2; step++) { const G_ = []; const from = step ? F : null; const at = (t, x, y) => { for (const [dx, dy] of DIR) { const a = x + dx, b = y + dy, i = b * N + a; if (a < 0 || b < 0 || a >= N || b >= N || K[i] || !st.occ[i] || st.ground[i] === G.APRON || !slant(i)) continue; K[i] = step ? K[t] : (st.look[t] === 2 || st.look[t] === 3 ? st.look[t] : 0) + 1; G_.push(i); } };
+      if (from) for (const t of from) at(t, t % N, t / N | 0); else for (let t = 0; t < N * N; t++) if (st.ground[t] === G.APRON) at(t, t % N, t / N | 0); F = G_; }
+  }
   // Around a curved building the slabs follow the wall. For each tile: true when it is paved all over, else the pieces to put on the grass
   curbs(st) {
     const K = this.curb = new Map(); for (const id in st.objects) { const o = st.objects[id]; if (!isArc(o)) continue; const seen = new Set(); for (const [x, y] of arcQuarters(o)) for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) {
@@ -198,7 +204,7 @@ export class Renderer {
   isRwy(st, x, y) { const o = st.objects[st.occ[y * N + x]]; return !!o && o.type === 'runway'; }
   rebuild(st, game) { const w = this.paver.wipes; this.lay(st, game); if (this.paver.full || this.paver.wipes !== w) { if (this.paver.full) this.paver.reset(); this.paver.full = false; this.lay(st, game); this.paver.full = false; } }   // the paint box ran out half way: once more from the start
   lay(st, game) {
-    const gr = this.gr = graphOf(game), pr = this.paver.roads(st, gr); this.nooks(st, gr); this.opens(st, gr); this.curbs(st); const turned = t => { const o = st.objects[st.occ[t]]; return !!o && isSlant(o); };
+    const gr = this.gr = graphOf(game), pr = this.paver.roads(st, gr); this.nooks(st, gr); this.opens(st, gr); this.curbs(st); this.unders(st); const turned = t => { const o = st.objects[st.occ[t]]; return !!o && isSlant(o); };
     const g = this.ground, S = this.stat, sh = this.gshadow, L = this.glowS; g.reset(); S.reset(); sh.reset(); L.reset(); this.poolS.reset(); this.ao.a = []; this.ao.dirty = true;
     const H = (x, y) => st.height[y * (N + 1) + x], own = (x, y) => { const px = Math.floor((x - BORDER) / PARCEL), py = Math.floor((y - BORDER) / PARCEL); return px >= 0 && py >= 0 && px < 5 && py < 5 && st.owned[py * 5 + px]; };
     const road = (x, y) => { if (x < 0 || y < 0 || x >= N || y >= N) return false; const t = st.ground[y * N + x]; return t === G.ROAD || t === G.HIGHWAY; };
@@ -211,7 +217,9 @@ export class Renderer {
       else if (t === G.FIELD) this.put(g, 'g_field_' + hash(Math.floor(x / 6), Math.floor(y / 5)) % 6, x, y, z, null, null, 6, un);
       else if (t === G.HIGHWAY) this.put(g, y > 0 && st.ground[i - N] === G.ROAD ? 'g_hwy_j' : 'g_hwy_0', x, y, z, null, null, 1, 0);
       else if (st.look[i] > 1) { const lk = st.look[i]; let m = 15; if (lk === 4) { m = 0; for (let k = 0; k < 4; k++) if (st.look[(y + DIR[k][1]) * N + x + DIR[k][0]] === 4) m |= 1 << k; this.put(g, 'g_grass_' + h % 8, x, y, z, null, null, 0, un); } this.put(g, this.paver.finish(lk, x, y, m), x, y, z, null, null, lk < 4 ? 1 : 0, un); }
-      else if (t === G.APRON || this.nook[i]) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0);
+      else if (this.fill[i] > 1) this.put(g, this.paver.finish(this.fill[i] - 1, x, y, 15), x, y, z, null, null, 1, un);
+      else if (t === G.APRON || this.nook[i] || this.fill[i]) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0);
+      else if (gr.bow.has(i) && DIR.some(([dx, dy]) => st.ground[(y + dy) * N + x + dx] === G.APRON)) { this.put(g, 'g_grass_' + h % 8, x, y, z, null, null, 0, un); const n = this.paver.curb(gr.bow.get(i), x, y, true); if (n) this.put(g, n, x, y, z, null, null, 1, un); }
       else if (this.curb.has(i) && t !== G.STAND && (t !== G.ROAD || gr.bow.has(i)) && t !== G.TAXI) { const m = this.curb.get(i); if (m === true) this.put(g, 'g_base', x, y, 0, null, null, 1, 0); else { this.put(g, t === G.APRON ? 'g_apron_' + h % 4 : 'g_grass_' + h % 8, x, y, z, null, null, t === G.APRON ? 1 : 0, un); for (const o of m) { const n = this.paver.curb(o, x, y); if (n) this.put(g, n, x, y, z, null, null, 1, un); } } }
       else if ((t === G.BUILDING || t === G.STAND) && turned(i)) { let ap = 0; for (let k = 0; k < 4; k++) if (st.ground[(y + DIR[k][1]) * N + x + DIR[k][0]] === G.APRON) ap++; if (ap) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0); else this.put(g, 'g_grass_' + h % 8, x, y, 0, null, null, 0, 0); }
       else if (t === G.BUILDING) { const o = st.objects[st.occ[i]], gn = o && (ITEMS[o.type].green || o.type === 'garamp'); if (o && ITEMS[o.type].still) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0); else this.put(g, gn ? 'g_grass_' + h % 8 : 'g_base', x, y, 0, null, null, gn ? 0 : 1, 0); }

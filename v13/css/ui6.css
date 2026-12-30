@@ -340,6 +340,12 @@
 [data-layout=land].sheet:not(.roomy) .schip > .ic { display: none; }
 
 /* choosing where in the world to build */
+.starts .sec { margin-top: 6px; }
+.slist { display: grid; gap: 6px; }
+.slist button { padding: 8px 10px; border: 2px solid; border-color: #f7f5ee #77736a #77736a #f7f5ee; background: #cfcbc1; font: inherit; color: #1a1a1a; cursor: pointer; text-align: left; display: grid; gap: 2px; min-height: 44px; }
+.slist span { font-size: 12.5px; line-height: 1.3; }
+.slist button.on { border-color: #173a6b; outline: 2px solid #ffd84a; background: #173a6b; color: #fff; }
+.purse { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .rgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .rgrid button { padding: 0; border: 2px solid; border-color: #f7f5ee #77736a #77736a #f7f5ee; background: #cfcbc1; font: inherit; color: #1a1a1a; cursor: pointer; display: flex; flex-direction: column; align-items: stretch; min-height: 44px; }
 .rgrid canvas { width: 100%; height: auto; display: block; }

@@ -7,7 +7,7 @@ import { startEmergency } from './incident.js';
 import { bring } from './flights.js';
 import { goalsTick, adviceTick } from './economy.js';
 
-export const FAST = [10, 20], PURSE = 50000000;
+export const FAST = [10, 20], PURSE = 50000000, FREE = 500000000; // FREE: what a free game that never runs out of money is kept at
 const no = reason => ({ ok: false, reason }), yes = (say, more) => ({ ok: true, say, ...more });
 const turn = (g, done) => { const st = g.state; for (let i = 0; i < 26; i++) { st.cal = (st.cal || 0) + 1; useCalendar(st.cal); if (done()) break; } const s = seasonOf(st.time), old = st.season; st.season = s; if (old && old.key !== s.key) g.emit({ type: 'season', key: s.key, name: s.name }); };
 const DO = {

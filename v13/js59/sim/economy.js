@@ -33,11 +33,16 @@ export function upkeepPerDay(g) {
 export function crowdStaff(g) { const b = clamp(g._paxDay - 2500, 0, 25000); return b * 14 + b * b * .0009; }
 export function staffPerDay(g) { const st = g.state; let c = 0; for (const k in st.upgrades) c += st.upgrades[k]; return 700 + c * 350 + (st.upgrades.crew || 0) * 900 + g._stands.length * 90 + g._paxDay * 1.1 + crowdStaff(g); }
 
+// Corporate offices: rent by the floor. Companies follow the traffic, and two towers share the same companies.
+const FLOOR = 2600;
+export function officesLet(g) { const L = (g._byKind.corp || []).filter(o => o.ok); return L.length ? Math.round(12 * clamp(.17 + .83 * g._paxDay / (2500 * L.length), 0, 1)) : 0; }
+export const officeRent = (g, o) => o.ok ? officesLet(g) * FLOOR : 0; // a day
+
 export function hourTick(g) {
   const st = g.state, x = g.x; spend(g, 'upkeep', upkeepPerDay(g) / 24); spend(g, 'staff', staffPerDay(g) / 24); if (st.loan > 0) spend(g, 'interest', st.loan * INTEREST / 24);
   if (!x.fuelTip && st.fuel.markup > .3) { x.fuelTip = 1; g.log('warn', 'Airlines have noticed your fuel price. At ' + Math.round(st.fuel.markup * 100) + '% over the market they buy less of it here, and they are less happy.'); }
   x.paxFlow *= .5; g._paxDay += (st.stats.today.pax / Math.max(.25, (st.time % 1440) / 1440) - g._paxDay) * .05; x.paxDay = g._paxDay;
-  const nh = (g._byKind.hangar || []).length, hr = Math.floor(st.time / 60) % 24; if (nh && (hr >= 22 || hr < 5)) earn(g, 'maintenance', nh * 420);
+  const nh = (g._byKind.hangar || []).length, hr = Math.floor(st.time / 60) % 24; if (nh && (hr >= 22 || hr < 5)) earn(g, 'maintenance', nh * 420); const cn = (g._byKind.corp || []).filter(o => o.ok).length; if (cn) earn(g, 'offices', Math.round(cn * officesLet(g) * FLOOR / 24));
   // Fuel market: a drifting price with the odd shock.
   const F = st.fuel; x.fuelMean += (900 - x.fuelMean) * .01 + rr(g, -6, 6); if (chance(g, .0045)) { const up = chance(g, .6); x.fuelMean *= up ? rr(g, 1.18, 1.42) : rr(g, .74, .86); x.fuelNews = up ? 'fuelUp' : 'fuelDown'; x.fuelNewsT = st.time + 240; }
   F.price = +clamp(F.price + (x.fuelMean - F.price) * .12 + rr(g, -7, 7), 480, 1900).toFixed(0) * 1; F.history.push(F.price); if (F.history.length > 48) F.history.shift(); if (x.fuelNews && st.time > x.fuelNewsT) { news(g, x.fuelNews, { price: F.price.toLocaleString('en-CA') }); x.fuelNews = null; }
@@ -54,7 +59,7 @@ export function buyFuel(g, q, quiet) {
 // something useful there: a private hangar, a stand for airliners, a fuel farm. Nothing goes wrong meanwhile and the clock in the game stands still.
 export const AWAY = { least: .25, most: 8, floor: [45000, 45000, 180000, 400000, 800000] }; // hours, hours, dollars a night by stage
 export function awayRate(g) { // dollars a real hour
-  const S = g.state.stats, own = d => (d.income || 0) - (d.grants || 0) - (d.away || 0) - (d.expense || 0), H = S.history.slice(-3), T = S.today; const day = H.length ? H.reduce((s, d) => s + own(d), 0) / H.length : T.incomeTotal - (T.income.grants || 0) - (T.income.away || 0) - T.expenseTotal; return Math.max(AWAY.floor[g.state.level] || 0, day) / AWAY.most;
+  const S = g.state.stats, own = d => (d.income || 0) - (d.grants || 0) - (d.away || 0) - (d.expense || 0), H = S.history.slice(-3), T = S.today; const day = H.length ? H.reduce((s, d) => s + own(d), 0) / H.length : T.incomeTotal - (T.income.grants || 0) - (T.income.away || 0) - T.expenseTotal; return Math.max(g.x.free && !g.state.contracts.length ? 0 : AWAY.floor[g.state.level] || 0, day) / AWAY.most;
 }
 export function awayPay(g, hours) {
   const h = Math.min(AWAY.most, +hours); if (!(h >= AWAY.least)) return null; const v = Math.round(awayRate(g) * h / 10) * 10; if (v < 50) return null; earn(g, 'away', v); return { hours: +hours, paid: h, amount: v, full: +hours > AWAY.most };
