@@ -40,7 +40,7 @@ export class Game {
       stats: { today: E.freshDay(), yesterday: null, total: { pax: 0, flights: 0, cargo: 0, onTime: 1, onT: 0, sch: 0 }, history: [], income: {}, expense: {}, construction: 0, best: 0 }, log: [], spotted: {}, goals: [], advice: [],
     };
     generateWorld(this.state); this.x.town = this.state.town; delete this.state.town; B.refresh(this); initWeather(this);
-    this.state.cal = 0; useCalendar(0); this.x.stages = 1; this.x.rw2 = 2; this.x.ga2 = 1; if (opts.start === 'field') { this.state.cash = 420000; this.state.rating = 42; } else this.state.level = 2; if (opts.starter !== false) this.starter(opts.start === 'field'); this.flags(); E.goalsTick(this); E.adviceTick(this); seedCars(this, 9); this.events.length = 0;
+    this.state.cal = 0; useCalendar(0); this.x.stages = 1; this.x.kerb = 1; this.x.rw2 = 2; this.x.ga2 = 1; if (opts.start === 'field') { this.state.cash = 420000; this.state.rating = 42; } else this.state.level = 2; if (opts.starter !== false) this.starter(opts.start === 'field'); this.flags(); E.goalsTick(this); E.adviceTick(this); seedCars(this, 9); this.events.length = 0;
   }
   classNeeds() { return E.classNeeds(this); }
   starter(field) {
@@ -52,7 +52,7 @@ export class Game {
     const o = F.makeOffer(this, 'PRL', 'dh8d', { perDay: 4, night: false, dest: (this.state.region === 'wcan' ? 'YXE' : (DESTS.filter(d => d.km > 250 && d.km < 1300)[1] || DESTS[0]).id), days: 30 }); o.num = 210; o.fee = Math.round(F.baseFee('dh8d') / 50) * 50; const c = F.addContract(this, o); const t = st.time; c.slots = [476, 660, 860, 1070]; c.due = c.slots.slice(); // first aircraft is on final seconds after the start
     void t; this.log('info', 'Welcome to ' + st.name + '. Prairie Link is already inbound.');
   }
-  static load(json) { return new Game({ __save: fromSave(json) }); }
+  static load(json) { const g = new Game({ __save: fromSave(json) }); if (!g.x.kerb) { g.x.kerb = 1; B.kerbOld(g); } return g; }
   save() { this.x.paxDay = this._paxDay; this.x.crowd = this._crowd; return toSave(this); }
 
   // ---- helpers used by the modules

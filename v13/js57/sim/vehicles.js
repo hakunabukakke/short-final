@@ -1,4 +1,5 @@
 // Service vehicles, landside traffic, ploughs and fire trucks.
+import { bowPoint } from './arc.js';
 import { quietAcross } from './cross.js';
 import { N, G, AIRCRAFT } from '../config.js';
 import { idx, inMap, clamp, turnTo, LEN, rnd, rr, chance, pick } from './util.js';
@@ -253,7 +254,7 @@ export function roadTrees(g) { // shortest-path trees from both ends of the high
 const lane = pts => beside(pts, .2); // keep right
 const chainOf = (tree, t) => { const o = []; for (let k = t; k >= 0; k = tree[k]) o.push(k); return o; }; // t -> highway end
 function newCar(g, kind, tiles, target) {
-  const pts = lane(corners(tiles.map(tileC))); const v = newV(g, kind, pts[0][0], pts[0][1], Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0]), Math.floor(rnd(g) * 8)); v.land = true; v.wp = corners(pts); v.target = target; return v;
+  const B = graphOf(g).bow, pts = lane(corners(tiles.map(t => { const o = B.get(t); return o ? bowPoint(o, t % N + .5, Math.floor(t / N) + .5).slice(0, 2) : tileC(t); }))); const v = newV(g, kind, pts[0][0], pts[0][1], Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0]), Math.floor(rnd(g) * 8)); v.land = true; v.wp = corners(pts); v.target = target; return v;
 }
 // Through traffic, townsfolk, and people coming to and from the airport. More of them as the airport grows, few at night.
 export function spawnCars(g, dt) {

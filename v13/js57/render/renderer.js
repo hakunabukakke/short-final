@@ -9,7 +9,7 @@ import { calLook } from '../sim/calendar.js';
 import { spotsOf } from '../sim/heli.js';
 import { graphOf, standEntry } from '../sim/graph.js';
 import { CURB } from './pave.js';
-import { ARC, isArc, insideArc, arcPoint, arcQuarters } from '../sim/arc.js';
+import { isArc, arcPoint, arcQuarters, onCurb, ARC } from '../sim/arc.js';
 import { isSlant, isEven, tailTiles, rwPoint, rwOrg, rwAlong, rwLat, AXIS, isDiag, centreOf, frameOf, quartersD, face8, D8 } from '../sim/geom.js';
 
 const STR = 44, GSTR = 32, D3 = 0.61237, TAU = Math.PI * 2;
@@ -19,7 +19,7 @@ const SUNX = SUN[0] / SUN[2], SUNY = SUN[1] / SUN[2];
 const STEP = 0.35;                                   // terrain step height in tiles
 const hash = (x, y) => { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return (h ^ (h >>> 16)) >>> 0; };
 const ROTOR = { r44: [5.03, 2, .75, 2], as50: [5.35, 3, .93, 2], ec35: [5.1, 4, 0, 0], a139: [6.9, 5, 1.35, 4], s92: [8.58, 4, 1.68, 4] }; // radius in metres and blades: main, tail
-const PROPS = { l188: 'G', cv58: 'G', cv44: 'D', at72: 'M', at42: 'M', at7f: 'M', pa28: 'T', pa46: 'T', tbm9: 'Q', b190: 'Q', sr22: 'T', p180: 'V', c208: 'S', be20: 'S', pa31: 'S', b350: 'Q', pc12: 'Q', dhc6: 'S', c172: 'T', l1049: 'C', sgt: 'G', dc3: 'D', dh8d: 'M', dh8f: 'M', dh7f: 'H', c295: 'M', c130: 'M', b377: 'L' };
+const PROPS = { dhc2: 'S', be58: 'T', sf34: 'D', cl41: 'G', lanc: 'D', l188: 'G', cv58: 'G', cv44: 'D', at72: 'M', at42: 'M', at7f: 'M', pa28: 'T', pa46: 'T', tbm9: 'Q', b190: 'Q', sr22: 'T', p180: 'V', c208: 'S', be20: 'S', pa31: 'S', b350: 'Q', pc12: 'Q', dhc6: 'S', c172: 'T', l1049: 'C', sgt: 'G', dc3: 'D', dh8d: 'M', dh8f: 'M', dh7f: 'H', c295: 'M', c130: 'M', b377: 'L' };
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, mod = (a, n) => ((a % n) + n) % n;
 const CELL = 64, RIM = 6;                              // the kept picture is painted in squares of this many pixels; blurred light needs a rim around them
 
@@ -41,9 +41,9 @@ const spot = o => (o.type === 'ramp_m' && o.w === 2 && !isDiag(o) ? 'g_ramp2_r' 
 // vehicles that share another one's looks
 const LOOK = { recov: 'pushback' };
 // where the burning engine is, in metres from the middle: forward, right, up
-const REAR = new Set(['c750', 'cl60', 'g280', 'glf4', 'glf5', 'ga7c', 'cl35', 'lj45', 'md83', 'c25b', 'crj9', 'glf6', 'c501', 'e50p', 'e55p', 'fa50', 'f900', 'fa7x', 'b722', 'sf50', 'hdjt', 'cf18', 'f16', 'f35a', 'ct14']);
+const REAR = new Set(['pc24', 'gl7t', 'e145', 'dc93', 'sr71', 'c750', 'cl60', 'g280', 'glf4', 'glf5', 'ga7c', 'cl35', 'lj45', 'md83', 'c25b', 'crj9', 'glf6', 'c501', 'e50p', 'e55p', 'fa50', 'f900', 'fa7x', 'b722', 'sf50', 'hdjt', 'cf18', 'f16', 'f35a', 'ct14']);
 function engineOf(type, A) { const L = AIRCRAFT[type].len; if (A.prop1 || A.prop0) { const p = [A.prop0, A.prop1, A.prop2, A.prop3].filter(Boolean).sort((a, b) => b[1] - a[1])[0]; return [p[0] - L * .04, p[1], p[2]]; } if (REAR.has(type)) return [-L * .3, L * .07, L * .1]; const n = A.nav_r || [0, L * .45, L * .08], r = Math.abs(n[1]) * .34; return [L * .04, r, Math.max(1.4, n[2] * .5)]; }
-const UNIT = [0, 1, 2, 3, 6, 11, 12, 13]; // where the picture pages sit; number four is the paver's
+const UNIT = [0, 1, 2, 3, 6, 11, 12, 13, 10, 15]; // where the picture pages sit; number four is the paver's
 export class Renderer {
   constructor(canvas) {
     this.cv = canvas; this.atlas = new Atlas();
@@ -164,7 +164,7 @@ export class Renderer {
   }
   // Grass squeezed in between concrete and a road or taxiway that runs past at 45 degrees: nobody would leave a triangle of lawn there
   nooks(st, gr) {
-    const K = this.nook = new Uint8Array(N * N); for (const [list, links] of [[gr.roadList, gr.roads], [gr.taxis, gr.links]]) for (const t of list) if (links[t] & 0xaa) for (const [dx, dy] of DIR) {
+    const K = this.nook = new Uint8Array(N * N); for (const [list, links] of [[gr.roadList, gr.roads], [gr.taxis, gr.links]]) for (const t of list) if (links[t] & 0xaa && !gr.bow.has(t)) for (const [dx, dy] of DIR) {
       const x = t % N + dx, y = (t / N | 0) + dy, i = y * N + x; if (x < 1 || y < 1 || x > N - 2 || y > N - 2 || K[i] || st.ground[i] !== G.GRASS || st.scen[i]) continue; let paved = 0, open = 0;
       for (const [ex, ey] of DIR) { const g = st.ground[(y + ey) * N + x + ex]; if (g === G.APRON || g === G.STAND || g === G.BUILDING) paved++; else if (g !== G.ROAD && g !== G.TAXI) open++; } if (paved && !open) K[i] = 1;
     }
@@ -193,7 +193,7 @@ export class Renderer {
   // Around a curved building the slabs follow the wall. For each tile: true when it is paved all over, else the pieces to put on the grass
   curbs(st) {
     const K = this.curb = new Map(); for (const id in st.objects) { const o = st.objects[id]; if (!isArc(o)) continue; const seen = new Set(); for (const [x, y] of arcQuarters(o)) for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) {
-      const a = x + i, b = y + j, t = b * N + a; if (a < 0 || b < 0 || a >= N || b >= N || seen.has(t)) continue; seen.add(t); if (K.get(t) === true) continue; let n = 0; for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1], [.5, 0], [0, .5], [1, .5], [.5, 1]]) if (insideArc(o, a + u, b + v, CURB)) n++; if (n === 8) K.set(t, true); else { const l = K.get(t) || []; l.push(o); K.set(t, l); } } }
+      const a = x + i, b = y + j, t = b * N + a; if (a < 0 || b < 0 || a >= N || b >= N || seen.has(t)) continue; seen.add(t); if (K.get(t) === true) continue; let n = 0; for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1], [.5, 0], [0, .5], [1, .5], [.5, 1]]) if (onCurb(o, a + u, b + v, CURB)) n++; if (n === 8) K.set(t, true); else { const l = K.get(t) || []; l.push(o); K.set(t, l); } } }
   }
   isRwy(st, x, y) { const o = st.objects[st.occ[y * N + x]]; return !!o && o.type === 'runway'; }
   rebuild(st, game) { const w = this.paver.wipes; this.lay(st, game); if (this.paver.full || this.paver.wipes !== w) { if (this.paver.full) this.paver.reset(); this.paver.full = false; this.lay(st, game); this.paver.full = false; } }   // the paint box ran out half way: once more from the start
@@ -212,11 +212,11 @@ export class Renderer {
       else if (t === G.HIGHWAY) this.put(g, y > 0 && st.ground[i - N] === G.ROAD ? 'g_hwy_j' : 'g_hwy_0', x, y, z, null, null, 1, 0);
       else if (st.look[i] > 1) { const lk = st.look[i]; let m = 15; if (lk === 4) { m = 0; for (let k = 0; k < 4; k++) if (st.look[(y + DIR[k][1]) * N + x + DIR[k][0]] === 4) m |= 1 << k; this.put(g, 'g_grass_' + h % 8, x, y, z, null, null, 0, un); } this.put(g, this.paver.finish(lk, x, y, m), x, y, z, null, null, lk < 4 ? 1 : 0, un); }
       else if (t === G.APRON || this.nook[i]) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0);
-      else if (this.curb.has(i) && t !== G.STAND && t !== G.ROAD && t !== G.TAXI) { const m = this.curb.get(i); if (m === true) this.put(g, 'g_base', x, y, 0, null, null, 1, 0); else { this.put(g, t === G.APRON ? 'g_apron_' + h % 4 : 'g_grass_' + h % 8, x, y, z, null, null, t === G.APRON ? 1 : 0, un); for (const o of m) { const n = this.paver.curb(o, x, y); if (n) this.put(g, n, x, y, z, null, null, 1, un); } } }
+      else if (this.curb.has(i) && t !== G.STAND && (t !== G.ROAD || gr.bow.has(i)) && t !== G.TAXI) { const m = this.curb.get(i); if (m === true) this.put(g, 'g_base', x, y, 0, null, null, 1, 0); else { this.put(g, t === G.APRON ? 'g_apron_' + h % 4 : 'g_grass_' + h % 8, x, y, z, null, null, t === G.APRON ? 1 : 0, un); for (const o of m) { const n = this.paver.curb(o, x, y); if (n) this.put(g, n, x, y, z, null, null, 1, un); } } }
       else if ((t === G.BUILDING || t === G.STAND) && turned(i)) { let ap = 0; for (let k = 0; k < 4; k++) if (st.ground[(y + DIR[k][1]) * N + x + DIR[k][0]] === G.APRON) ap++; if (ap) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0); else this.put(g, 'g_grass_' + h % 8, x, y, 0, null, null, 0, 0); }
       else if (t === G.BUILDING) { const o = st.objects[st.occ[i]], gn = o && (ITEMS[o.type].green || o.type === 'garamp'); if (o && ITEMS[o.type].still) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0); else this.put(g, gn ? 'g_grass_' + h % 8 : 'g_base', x, y, 0, null, null, gn ? 0 : 1, 0); }
       else if (t !== G.STAND) {
-        const m = t === G.ROAD || t === G.TAXI ? this.verge(st, x, y, t, turned) : null, k0 = m && m[0], full = k0 && m.every(k => k === k0) && k0 !== 't' && k0 !== 'k'; // concrete right up to the kerb wherever there is concrete next door
+        const m = t === G.ROAD && !gr.bow.has(i) || t === G.TAXI ? this.verge(st, x, y, t, turned) : null, k0 = m && m[0], full = k0 && m.every(k => k === k0) && k0 !== 't' && k0 !== 'k'; // concrete right up to the kerb wherever there is concrete next door
         if (full) this.put(g, k0 === 'b' ? 'g_base' : 'g_apron_' + h % 4, x, y, z, null, null, 1, un);
         else { this.put(g, 'g_grass_' + h % 8, x, y, z, null, null, 0, un); if (m) for (let o = 0; o < 8; o++) if (m[o]) this.put(g, 'g_wedge_' + m[o] + o, x, y, z, null, null, 1, un); }
         if (t === G.ROAD && !pr.only.has(i)) { let m = 0; for (let k = 0; k < 4; k++) if (gr.roads[i] >> k * 2 & 1 || roadTo(x, y, k) && st.ground[(y + DIR[k][1]) * N + x + DIR[k][0]] === G.HIGHWAY) m |= 1 << k; over.push(['g_road_' + m, x, y, un, 1]); }
@@ -389,7 +389,7 @@ export class Renderer {
     const IX = Math.floor(this.cam.x * K), IY = Math.floor(this.cam.y * K), cx = IX / K, cy = IY / K; this.vis = [this.cam.x - W / K / 2 - 200, this.cam.y - Hh / K / 2 - 200, this.cam.x + W / K / 2 + 200, this.cam.y + Hh / K / 2 + 260];
     this.dynamic(st, dt); const wx = st.weather, sunny = wx.kind === 'clear' || wx.kind === 'cloud' ? 1 : wx.kind === 'snow' ? .6 : .42; gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST);
     const common = p => { gl.useProgram(p.p); p.u.uCam && gl.uniform2f(p.u.uCam, cx, cy); p.u.uView && gl.uniform2f(p.u.uView, W, Hh); p.u.uK && gl.uniform1f(p.u.uK, K); p.u.uTime && gl.uniform1f(p.u.uTime, this.time); };
-    const texs = p => { for (let i = 0; i < 8; i++) { const n = UNIT[i]; gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, this.tex[i] || this.tex[0]); gl.uniform1i(p.u['uTex' + i], n); } if (p.u.uPal) { gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.palTex); gl.uniform1i(p.u.uPal, 4); } if (p.u.uNoise) { gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.noise); gl.uniform1i(p.u.uNoise, 5); } if (p.u.uTs) { gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D, this.tsTex); gl.uniform1i(p.u.uTs, 14); } };
+    const texs = p => { for (let i = 0; i < UNIT.length; i++) { const n = UNIT[i]; gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, this.tex[i] || this.tex[0]); gl.uniform1i(p.u['uTex' + i], n); } if (p.u.uPal) { gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.palTex); gl.uniform1i(p.u.uPal, 4); } if (p.u.uNoise) { gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.noise); gl.uniform1i(p.u.uNoise, 5); } if (p.u.uTs) { gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D, this.tsTex); gl.uniform1i(p.u.uTs, 14); } };
     const cloudAmt = { clear: .25, cloud: 1, overcast: 0, rain: 0, snow: 0, fog: 0, storm: 0 }[wx.kind] * (1 - this.night); const wr = (wx.windDir || 270) * Math.PI / 180; this.cl = this.cl || [0, 0]; const sp = (wx.windKt || 5) * dt * 1.6; const wxd = -Math.sin(wr), wyd = Math.cos(wr); this.cl[0] -= (wxd - wyd) * sp; this.cl[1] -= (wxd + wyd) * sp;
     this.wet = (this.wet || 0) + (((wx.kind === 'rain' || wx.kind === 'storm') ? 1 : 0) - (this.wet || 0)) * Math.min(1, dt * .15);
     this.season(st); if (!this.rwS) this.rwS = new Float32Array(48); for (let i = 0; i < this.rwL.length; i++) { const r = st.objects[this.rwL[i]], o = i * 4, b = r ? rwOrg(r)[0] * AXIS[r.axis].u[0] + rwOrg(r)[1] * AXIS[r.axis].u[1] : 0; this.rwS[o] = r ? Math.min(1.9, r.sn0 ?? r.snow ?? 0) + r.axis * 2 : 0; this.rwS[o + 1] = r && r.clr ? b + r.clr[0] - .15 : 9e3; this.rwS[o + 2] = r && r.clr ? b + r.clr[1] + .15 : -9e3; if (r) { const v = AXIS[r.axis].v, q = rwPoint(r, 0, 0); this.rwS[o + 3] = q[0] * v[0] + q[1] * v[1] + (r.clr ? r.clr[2] || 0 : 0) * 1000; } }
@@ -411,7 +411,7 @@ export class Renderer {
     this.moving(st, cx, cy, K, W, Hh);
     // the kept picture goes on the screen, depth and all
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.viewport(0, 0, W, Hh); gl.depthMask(true); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.disable(gl.BLEND);
-    { const O = this.P.over, u = O.u, l = (i, k) => k / Math.max(.05, T.look[i]), tx = (n, t, loc) => { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(loc, n); }; common(O); tx(7, T.t, u.uSrc); tx(9, T.d, u.uDp); tx(8, T.l, u.uLm); tx(10, this.lmM.t, u.uLd); tx(5, this.noise, u.uNoise); gl.uniform2i(u.uO, T.ox, T.oy); gl.uniform2i(u.uT, T.w, T.h); gl.uniform2f(u.uCloud, this.cl[0], this.cl[1]); gl.uniform1f(u.uCloudAmt, cloudAmt); gl.uniform1f(u.uMv, this.mv ? 1 : 0); gl.uniform3f(u.uShT, ...shT); gl.uniform3f(u.uAmb, ...amb); gl.uniform3f(u.uRat, l(0, amb[0]), l(1, amb[1]), l(2, amb[2])); gl.uniform3f(u.uTop, .40 * amb[0], .56 * amb[1], .70 * amb[2]); gl.uniform3f(u.uBot, .17 * amb[0], .27 * amb[1], .38 * amb[2]); gl.bindVertexArray(this.emptyVAO); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, null); }
+    { const O = this.P.over, u = O.u, l = (i, k) => k / Math.max(.05, T.look[i]), tx = (n, t, loc) => { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(loc, n); }; common(O); tx(7, T.t, u.uSrc); tx(9, T.d, u.uDp); tx(8, T.l, u.uLm); tx(10, this.lmM.t, u.uLd); tx(5, this.noise, u.uNoise); gl.uniform2i(u.uO, T.ox, T.oy); gl.uniform2i(u.uT, T.w, T.h); gl.uniform2f(u.uCloud, this.cl[0], this.cl[1]); gl.uniform1f(u.uCloudAmt, cloudAmt); gl.uniform1f(u.uMv, this.mv ? 1 : 0); gl.uniform3f(u.uShT, ...shT); gl.uniform3f(u.uAmb, ...amb); gl.uniform3f(u.uRat, l(0, amb[0]), l(1, amb[1]), l(2, amb[2])); gl.uniform3f(u.uTop, .40 * amb[0], .56 * amb[1], .70 * amb[2]); gl.uniform3f(u.uBot, .17 * amb[0], .27 * amb[1], .38 * amb[2]); gl.bindVertexArray(this.emptyVAO); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, this.tex[8] || this.tex[0]); /* a picture page lives in ten */ }
     if (fresh || this.glowOf !== T.at) { this.glowOf = T.at; const e = CELL / K; this.cutGlow(this.glowS, this.glowV, [(x0 / K) - e, -(y0 + Hh) / K - e, (x0 + W) / K + e, -y0 / K + e], K); }
     // what lies flat on the ground may only cover ground, never a building: only bare ground has the farthest depth
     gl.depthRange(1, 1); gl.depthFunc(gl.LEQUAL); gl.depthMask(false); if (this.ghostG.n) { lit(up ? this.P.g0 : this.P.g1); draw(this.ghostG); }
@@ -473,7 +473,7 @@ export class Renderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, a.f); gl.viewport(0, 0, w, h); gl.disable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     const hw = w / K, hh = h / K, box = [cx - hw, cy - hh, cx + hw, cy + hh]; if (this.night > .08) { com(this.P.glow); gl.colorMask(true, true, true, false); draw(still ? this.cutGlow(this.poolS, this.cutG, box, K) : this.poolD); }
     gl.colorMask(false, false, false, true); gl.blendEquation(gl.MAX); const o = this.ao; if (still && o.dirty) { gl.bindBuffer(gl.ARRAY_BUFFER, o.buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(o.a), gl.STATIC_DRAW); o.n = o.a.length / 6; o.dirty = false; } if (still && o.n) { com(this.P.ao); gl.bindVertexArray(o.vao); gl.drawArrays(gl.TRIANGLES, 0, o.n); }
-    const S = this.P.sh; com(S); for (let i = 0; i < 8; i++) { const n = UNIT[i]; gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, this.tex[i] || this.tex[0]); gl.uniform1i(S.u['uTex' + i], n); } draw(still ? this.cut(this.gshadow, this.cutS, box) : this.dshadow);
+    const S = this.P.sh; com(S); for (let i = 0; i < UNIT.length; i++) { const n = UNIT[i]; gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, this.tex[i] || this.tex[0]); gl.uniform1i(S.u['uTex' + i], n); } draw(still ? this.cut(this.gshadow, this.cutS, box) : this.dshadow);
     fn && fn(com); gl.blendEquation(gl.FUNC_ADD); gl.colorMask(true, true, true, true); gl.disable(gl.BLEND);
   }
   stillLight(T, X, Y, K, w, h, tx, ty) {

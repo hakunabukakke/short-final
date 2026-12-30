@@ -1,4 +1,5 @@
 // Taxi network: connectivity, runway connections, route search, smooth paths.
+import { hasBow } from './arc.js';
 import { N, G, AIRCRAFT, isHangar } from '../config.js';
 import { idx, inMap, clamp, LEN } from './util.js';
 import { D8, AXIS, dir8, turn8, rwOrg, rwAlong, rwLat, tilesOf, frameOf, face8, ang8, gaParts } from './geom.js';
@@ -60,6 +61,12 @@ function connsOf(rw, ground, links, lanes) {
   return list.sort((a, b) => a.p - b.p || a.t - b.t);
 }
 
+// The road of a curved terminal takes one road at a time: of a road that runs along beside it, only the link nearest its middle counts.
+function joinBows(L, bow) {
+  const out = []; for (const t of bow.keys()) for (let d = 0; d < 8; d++) if (L[t] >> d & 1) { const u = t + D8[d][0] + D8[d][1] * N; if (!bow.has(u)) out.push({ t, d, u }); }
+  while (out.length) { const G_ = [out.pop()]; for (let i = 0; i < G_.length; i++) for (let j = out.length - 1; j >= 0; j--) { const a = G_[i].u, b = out[j].u; if (Math.max(Math.abs(a % N - b % N), Math.abs(Math.floor(a / N) - Math.floor(b / N))) < 2) G_.push(out.splice(j, 1)[0]); }
+    if (G_.length < 2) continue; const cx = G_.reduce((s, q) => s + q.u % N, 0) / G_.length, cy = G_.reduce((s, q) => s + Math.floor(q.u / N), 0) / G_.length, far = q => Math.hypot(q.u % N - cx, Math.floor(q.u / N) - cy) + (q.d & 1 ? .4 : 0) + (q.t + q.d) * 1e-6; G_.sort((a, b) => far(a) - far(b)); for (const q of G_.slice(1)) { L[q.t] &= ~(1 << q.d); L[q.u] &= ~(1 << (q.d + 4 & 7)); } }
+}
 export function graphOf(g) {
   const st = g.state;
   if (g._graph && g._graph.rev === st.mapRev) return g._graph;
@@ -70,7 +77,8 @@ export function graphOf(g) {
   // A tile that touches the taxiways on both its sides, for a stand at 45 degrees: straight off the corner into the stand, instead of round the square.
   const nips = new Map(), plain = links.slice(); for (const id in objects) { const o = objects[id]; if (!o.size || !(o.rot > 3)) continue; const t = standEntry(o); if (t < 0 || ground[t] !== G.TAXI) continue; const f = face8(o.rot), b = (f + 4) & 7, x = t % N + D8[b][0], y = Math.floor(t / N) + D8[b][1]; if (!inMap(x, y) || ground[idx(x, y)] !== G.TAXI || plain[t] !== (1 << ((b + 1) & 7) | 1 << ((b + 7) & 7))) continue; nips.set(t, { n: idx(x, y), b, f, s: [idx(t % N, y), idx(x, Math.floor(t / N))] }); }
   for (const [t, q] of nips) { links[t] |= 1 << q.b; links[q.n] |= 1 << q.f; }
-  const gr = g._graph = { lanes, nips, plain, both: new Map(), rev: st.mapRev, comp: new Int32Array(NN), conns: {}, cross: new Map(), door: new Map(), strip: new Map(), links, corner, taxis, roads: roads.links, roadList: roads.list };
+  const bow = new Map(), bows = []; for (const id in objects) { const o = objects[id]; if (o.ka && hasBow(st, o)) { bows.push(o); for (const t of o.ka) bow.set(t, o); } } if (bows.length) joinBows(roads.links, bow);
+  const gr = g._graph = { bow, bows, lanes, nips, plain, both: new Map(), rev: st.mapRev, comp: new Int32Array(NN), conns: {}, cross: new Map(), door: new Map(), strip: new Map(), links, corner, taxis, roads: roads.links, roadList: roads.list };
   const rws = []; for (const id in objects) if (objects[id].type === 'runway') rws.push(objects[id]);
   if (rws.length > 1) { const seen = new Map(); for (const rw of rws) for (const [x, y] of tilesOf(rw)) { const t = idx(x, y), l = seen.get(t); if (!l) seen.set(t, [rw.id]); else { l.push(rw.id); gr.both.set(t, l); } } } // where runways cross
   for (const rw of rws) {

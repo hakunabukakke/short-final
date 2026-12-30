@@ -13,7 +13,7 @@ import { newAircraft, flyIn } from './flights.js';
 import { runwayFits } from './aircraft.js';
 
 const STARS = [ // in the order they land: type, registration, flight number
-  ['dc3', 'C-FDCT', 'HTG3'], ['c295', '295507', 'RESCUE7'], ['c130', '130608', 'HERKY8'], ['b377', 'N377CC', 'CLP377'], ['l1049', 'N1049T', 'TTS49'], ['comet', 'G-CMET', 'JET106'], ['cv88', 'N880SL', 'SKY880'], ['cv99', 'N990CC', 'COR990'], ['sgt', 'F-GPPY', 'OUT5'], ['c17', '177702', 'MOOSE2'], ['conc', 'G-BMTS', 'MCH2'], ['a225', 'UR-MRIA', 'DRM225']];
+  ['dc3', 'C-FDCT', 'HTG3'], ['lanc', 'C-GLNC', 'BMR10'], ['cl41', '271', 'TANKER71'], ['c295', '295507', 'RESCUE7'], ['c130', '130608', 'HERKY8'], ['b377', 'N377CC', 'CLP377'], ['l1049', 'N1049T', 'TTS49'], ['comet', 'G-CMET', 'JET106'], ['b703', 'N707SX', 'STR707'], ['sr71', '61-7972', 'HABU72'], ['cv88', 'N880SL', 'SKY880'], ['cv99', 'N990CC', 'COR990'], ['sgt', 'F-GPPY', 'OUT5'], ['c17', '177702', 'MOOSE2'], ['conc', 'G-BMTS', 'MCH2'], ['a225', 'UR-MRIA', 'DRM225']];
 const GAP = 34, MOST = 10;                                                  // minutes between two arrivals; how many at most
 export const hushed = g => !!g.x.hush;
 const parked = a => a.phase === 'turnaround' || a.phase === 'stored', air = a => a.phase === 'inbound' || a.phase === 'hold' || a.phase === 'approach' || a.phase === 'flare' || a.phase === 'goaround' || a.phase === 'rollout';

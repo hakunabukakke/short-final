@@ -16,10 +16,10 @@ void main(){
   vec2 q = (p-uCam)*uK/uView*2.0; gl_Position = vec4(q.x, -q.y, 0.0, 1.0);
 }`;
 
-const TEXEL = `uvec4 texel(int page, ivec2 p){ vec4 t; if(page==0) t=texelFetch(uTex0,p,0); else if(page==1) t=texelFetch(uTex1,p,0); else if(page==2) t=texelFetch(uTex2,p,0); else if(page==3) t=texelFetch(uTex3,p,0); else if(page==4) t=texelFetch(uTex4,p,0); else if(page==5) t=texelFetch(uTex5,p,0); else if(page==6) t=texelFetch(uTex6,p,0); else t=texelFetch(uTex7,p,0); return uvec4(t*255.0+0.5); }
+const TEXEL = `uvec4 texel(int page, ivec2 p){ vec4 t; if(page==0) t=texelFetch(uTex0,p,0); else if(page==1) t=texelFetch(uTex1,p,0); else if(page==2) t=texelFetch(uTex2,p,0); else if(page==3) t=texelFetch(uTex3,p,0); else if(page==4) t=texelFetch(uTex4,p,0); else if(page==5) t=texelFetch(uTex5,p,0); else if(page==6) t=texelFetch(uTex6,p,0); else if(page==7) t=texelFetch(uTex7,p,0); else if(page==8) t=texelFetch(uTex8,p,0); else t=texelFetch(uTex9,p,0); return uvec4(t*255.0+0.5); }
 bool none(int page, uvec4 t){ return page==4 ? t.a==0u : t.r==0u; }`;
 const COMMON = `
-uniform highp sampler2D uTex0, uTex1, uTex2, uTex3, uTex4, uTex5, uTex6, uTex7; uniform sampler2D uPal; uniform sampler2D uNoise; uniform sampler2D uLm, uLd; uniform float uTwo; uniform vec2 uLo, uLs;
+uniform highp sampler2D uTex0, uTex1, uTex2, uTex3, uTex4, uTex5, uTex6, uTex7, uTex8, uTex9; uniform sampler2D uPal; uniform sampler2D uNoise; uniform sampler2D uLm, uLd; uniform float uTwo; uniform vec2 uLo, uLs;
 uniform vec3 uAmb, uShT; uniform float uNight, uSnow, uWet, uTime; uniform vec2 uCloud, uView; uniform float uCloudAmt; uniform vec4 uSea, uLand; uniform vec4 uRw[12]; uniform highp sampler2D uTs;
 ${TEXEL}
 float bayer(ivec2 p){ vec2 a=vec2(p&3); vec2 h=floor(a*0.5); return fract(h.x*0.5+h.y*h.y*0.75)*0.25+fract(a.x*0.5+a.y*a.y*0.75); }
@@ -82,7 +82,7 @@ void main(){
 export const SHADOWSPR_FS = `#version 300 es
 precision highp float; precision highp int;
 in vec2 vUV; flat in vec4 vRect; flat in vec3 vDep; flat in vec4 vC1, vC2; flat in ivec4 vMisc; in vec2 vWorld;
-uniform highp sampler2D uTex0,uTex1,uTex2,uTex3,uTex4,uTex5,uTex6,uTex7; out vec4 o;
+uniform highp sampler2D uTex0,uTex1,uTex2,uTex3,uTex4,uTex5,uTex6,uTex7,uTex8,uTex9; out vec4 o;
 ${TEXEL}
 void main(){ uvec4 t=texel(vMisc.x, ivec2(vRect.xy)+clamp(ivec2(floor(vUV)),ivec2(0),ivec2(vRect.zw)-1)); if(t.r==0u) discard; o=vec4(1.0); }`;
 

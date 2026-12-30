@@ -5,6 +5,10 @@ import { sidesSheet, whenSides } from './icons.js';
 
 // d fuselage depth, gh ground clearance, th tail tip height (m)
 const SPEC = {
+  dhc2: { d: 1.8, gh: 1, th: 2.8, tail: 'c', wing: 'high', eng: 'nose', win: 3 }, be58: { d: 1.5, gh: .75, th: 3, tail: 'c', wing: 'low', eng: 'prop', ex: .72, win: 3 }, pc24: { d: 2.2, gh: .8, th: 5.4, tail: 't', wing: 'low', eng: 'rear', win: 6, winglet: true }, gl7t: { d: 2.75, gh: 1.05, th: 8.2, tail: 't', wing: 'low', eng: 'rear', win: 14, winglet: true },
+  sf34: { d: 2.4, gh: 1, th: 7, tail: 'c', wing: 'low', eng: 'prop', ex: .7, win: 11 }, e145: { d: 2.3, gh: .95, th: 6.8, tail: 't', wing: 'low', eng: 'rear', win: 18 }, e295: { d: 3.35, gh: 1.25, th: 10.9, tail: 'c', wing: 'low', eng: 'jet', ex: [.62], win: 28 }, a319: { d: 4.1, gh: 1.6, th: 11.8, tail: 'c', wing: 'low', eng: 'jet', ex: [.6], win: 18 }, dc93: { d: 3.6, gh: 1.15, th: 8.4, tail: 't', wing: 'low', eng: 'rear', win: 24 },
+  b767: { d: 5.4, gh: 1.9, th: 15.8, tail: 'c', wing: 'low', eng: 'jet', ex: [.6], win: 30 }, a346: { d: 5.6, gh: 2.1, th: 17.3, tail: 'c', wing: 'low', eng: 'jet', ex: [.62, .48], win: 40 }, b77f: { d: 6.2, gh: 2.2, th: 18.6, tail: 'c', wing: 'low', eng: 'jet', ex: [.6], win: 0 }, b703: { d: 4.2, gh: 1.8, th: 12.9, tail: 'c', wing: 'low', eng: 'jet', ex: [.62, .5], win: 30 },
+  lanc: { d: 2.1, gh: 2, th: 6.2, tail: 'c', wing: 'low', eng: 'prop', ex: .7, win: 0 }, cl41: { d: 3, gh: .7, th: 9, tail: 'c', wing: 'high', eng: 'prop', ex: .7, win: 3 }, sr71: { d: 1.4, gh: 1.8, th: 5.6, tail: 'c', wing: 'low', eng: 'rear', win: 0 },
   c208: { d: 1.9, gh: 1.1, th: 4.5, tail: 'c', wing: 'high', eng: 'nose', win: 6 },
   be20: { d: 1.8, gh: 1.0, th: 4.5, tail: 't', wing: 'low', eng: 'prop', ex: .56, win: 6 },
   b350: { d: 1.8, gh: 1.0, th: 4.4, tail: 't', wing: 'low', eng: 'prop', ex: .56, win: 8, winglet: true },

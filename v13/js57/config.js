@@ -79,6 +79,22 @@ export const AIRCRAFT = {
   glf5:  { name: 'G550', cls: 'Long range jet', len: 29.39, span: 28.5, stand: 'M', rwy: 40, pax: 14, cargo: 1, turn: 70, fuel: 12, taxi: 1.88, range: 12500, price: 7e6, engines: 'jet', lvl: 2 },
   ga7c:  { name: 'G700', cls: 'Long range jet', len: 33.48, span: 31.4, stand: 'M', rwy: 42, pax: 16, cargo: 1.2, turn: 72, fuel: 13, taxi: 1.88, range: 14300, price: 11e6, engines: 'jet', lvl: 2 },
   at42:  { name: 'ATR 42-600', cls: 'Regional', len: 22.67, span: 24.6, stand: 'M', rwy: 26, pax: 48, cargo: 1.5, turn: 45, fuel: 1.8, taxi: 1.75, range: 1300, price: 2.2e6, engines: 'prop', lvl: 2 },
+  dhc2:  { name: 'DHC-2 Beaver', cls: 'Bush plane', len: 9.22, span: 14.6, stand: 'S', rwy: 20, pax: 6, cargo: 0.5, turn: 35, fuel: 0.3, taxi: 1.7, range: 730, price: 0.4e6, engines: 'prop', lvl: 1 },
+  be58:  { name: 'Baron 58', cls: 'Piston twin', len: 9.09, span: 11.5, stand: 'S', rwy: 20, pax: 5, cargo: 0.3, turn: 35, fuel: 0.4, taxi: 1.88, range: 2700, price: 0.6e6, engines: 'prop', lvl: 1 },
+  pc24:  { name: 'PC-24', cls: 'Light jet', len: 16.85, span: 17, stand: 'S', rwy: 20, pax: 8, cargo: 0.8, turn: 50, fuel: 1.8, taxi: 2, range: 3700, price: 2.6e6, engines: 'jet', lvl: 1 },
+  gl7t:  { name: 'Global 7500', cls: 'Long range jet', len: 33.9, span: 31.7, stand: 'M', rwy: 39, pax: 17, cargo: 1.2, turn: 72, fuel: 14, taxi: 1.88, range: 14200, price: 12e6, engines: 'jet', lvl: 2 },
+  sf34:  { name: 'Saab 340', cls: 'Regional', len: 19.73, span: 21.4, stand: 'M', rwy: 29, pax: 34, cargo: 1.2, turn: 42, fuel: 1.3, taxi: 1.75, range: 1700, price: 1.5e6, engines: 'prop', lvl: 2 },
+  e145:  { name: 'ERJ-145', cls: 'Regional jet', len: 29.87, span: 20, stand: 'M', rwy: 50, pax: 50, cargo: 1.8, turn: 50, fuel: 3.4, taxi: 1.88, range: 2800, price: 3.2e6, engines: 'jet', lvl: 2 },
+  e295:  { name: 'E195-E2', cls: 'Narrow body', len: 41.5, span: 35.1, stand: 'M', rwy: 44, pax: 132, cargo: 4.5, turn: 62, fuel: 7.5, taxi: 1.88, range: 4800, price: 8.2e6, engines: 'jet', lvl: 3 },
+  a319:  { name: 'A319', cls: 'Narrow body', len: 33.84, span: 35.8, stand: 'M', rwy: 41, pax: 138, cargo: 4.5, turn: 62, fuel: 9, taxi: 1.88, range: 6300, price: 7e6, engines: 'jet', lvl: 3 },
+  dc93:  { name: 'DC-9', cls: 'Narrow body', len: 36.37, span: 28.5, stand: 'M', rwy: 47, pax: 105, cargo: 4.5, turn: 60, fuel: 9.5, taxi: 1.85, range: 2800, price: 2.4e6, engines: 'jet', lvl: 3 },
+  b767:  { name: '767-300ER', cls: 'Wide body', len: 54.94, span: 47.6, stand: 'L', rwy: 54, pax: 218, cargo: 14, turn: 105, fuel: 38, taxi: 1.7, range: 11000, price: 14e6, engines: 'jet', lvl: 3 },
+  a346:  { name: 'A340-600', cls: 'Wide body', len: 75.36, span: 63.5, stand: 'L', rwy: 70, pax: 360, cargo: 22, turn: 140, fuel: 95, taxi: 1.5, range: 14400, price: 24e6, engines: 'jet', lvl: 4 },
+  b77f:  { name: '777F', cls: 'Freighter', len: 63.73, span: 64.8, stand: 'L', rwy: 63, pax: 0, cargo: 100, turn: 130, fuel: 72, taxi: 1.55, range: 9200, price: 33e6, engines: 'jet', lvl: 4, freighter: true },
+  b703:  { name: '707-320', cls: 'Classic', len: 46.61, span: 44.4, stand: 'L', rwy: 68, pax: 147, cargo: 8, turn: 85, fuel: 34, taxi: 1.8, range: 9900, price: 0, engines: 'jet', lvl: 3, special: true },
+  lanc:  { name: 'Avro Lancaster', cls: 'Warbird', len: 21.18, span: 31.1, stand: 'M', rwy: 32, pax: 8, cargo: 0, turn: 80, fuel: 4, taxi: 1.4, range: 4000, price: 0, engines: 'prop', lvl: 2, special: true },
+  cl41:  { name: 'CL-415', cls: 'Water bomber', len: 19.82, span: 28.6, stand: 'M', rwy: 20, pax: 2, cargo: 0, turn: 45, fuel: 3.5, taxi: 1.7, range: 2400, price: 0, engines: 'prop', lvl: 1, special: true, mil: true },
+  sr71:  { name: 'SR-71 Blackbird', cls: 'Reconnaissance', len: 32.74, span: 16.9, stand: 'M', rwy: 37, pax: 2, cargo: 0, turn: 75, fuel: 36, taxi: 1.7, range: 5400, price: 0, engines: 'jet', lvl: 3, special: true, mil: true },
   at7f:  { name: 'ATR 72-600F', cls: 'Freighter', len: 27.17, span: 27.1, stand: 'M', rwy: 29, pax: 0, cargo: 8.5, turn: 58, fuel: 2.4, taxi: 1.75, range: 1500, price: 2.9e6, engines: 'prop', lvl: 2, freighter: true },
   at72:  { name: 'ATR 72-600',       cls: 'Regional',      len: 27.2, span: 27.1, stand: 'M', rwy: 29, pax: 70,  cargo: 2,   turn: 52, fuel: 2.4, taxi: 1.75, range: 1500,  price: 2.9e6,  engines: 'prop', lvl: 2 },
   b732:  { name: '737-200',          cls: 'Narrow body',   len: 30.5, span: 28.4, stand: 'M', rwy: 41, pax: 112, cargo: 5,   turn: 60, fuel: 10,  taxi: 1.85, range: 3500,  price: 2.6e6,  engines: 'jet',  lvl: 3 },
@@ -115,7 +131,8 @@ const PERF = { c172: [62, 740, 1000], pa31: [88, 1400, 1500], c208: [75, 950, 14
   c501: [105, 1850, 2500], e55p: [110, 2000, 2550], c25b: [108, 2000, 2550], ct14: [100, 1800, 1900], dc3: [78, 1400, 1700], dh7f: [83, 1250, 1600], c295: [95, 1500, 1900], c130: [115, 1700, 2600], dh8d: [118, 2500, 3100], dh8f: [118, 2500, 3100],
   rj85: [118, 2500, 3500], rj1h: [121, 2700, 3800], fa50: [112, 2200, 3400], f900: [112, 2300, 3600], fa7x: [108, 2200, 3800], glf6: [115, 2600, 4200],
   c750: [118, 2600, 4000], cl35: [112, 2200, 3700], lj45: [115, 2100, 3400], p180: [105, 1900, 2600], sr22: [77, 1100, 1300], b190: [108, 1900, 2800], at72: [112, 2200, 3300], l188: [120, 2700, 3400], cv44: [98, 2100, 2700], cv58: [104, 2200, 2900],
-  pa28: [66, 900, 1100], pa46: [78, 1050, 1350], tbm9: [85, 1250, 1600], cl60: [118, 2500, 4200], g280: [115, 2200, 3600], glf4: [119, 2500, 4000], glf5: [113, 2400, 4300], ga7c: [116, 2500, 4500], at42: [104, 1900, 2700], at7f: [112, 2200, 3300] };
+  pa28: [66, 900, 1100], pa46: [78, 1050, 1350], tbm9: [85, 1250, 1600], cl60: [118, 2500, 4200], g280: [115, 2200, 3600], glf4: [119, 2500, 4000], glf5: [113, 2400, 4300], ga7c: [116, 2500, 4500], at42: [104, 1900, 2700], at7f: [112, 2200, 3300],
+  dhc2: [55, 700, 850], be58: [84, 1450, 1900], pc24: [94, 1750, 2400], gl7t: [109, 2500, 4700], sf34: [105, 2000, 3200], cl41: [88, 1500, 2300], lanc: [92, 2100, 3000], sr71: [155, 3600, 4400] };
 const HIGH = 1.1; // rwy is the published takeoff length at sea level plus a tenth, for a field some 1,500 ft up. How they roll goes by the sea level figure.
 export const vTd = t => PERF[t] ? 2.2 + PERF[t][0] * .045 : 5.8 + AIRCRAFT[t].rwy / HIGH * .062;       // tiles a second at touchdown
 export const vRot = t => vTd(t) + .6;
@@ -149,8 +166,8 @@ export const ITEMS = {
   concourse:{ name: 'National concourse',  cat: 'terminal', tool: 'place', diag: true, w: 3, h: 2, rots: 2, cost: 280000,  upkeep: 520,  lvl: 2, cap: 60, concourse: true, desc: 'Extends a terminal so more stands can have a jet bridge. Must touch a terminal or another concourse. Straight and angled ones join where their corners meet.' },
   concourse_c:{ name: 'Curved national concourse', cat: 'terminal', tool: 'place', arc: true, w: 5, h: 5, rots: 8, cost: 460000,  upkeep: 820,  lvl: 2, cap: 95, concourse: true, desc: 'An eighth of a circle. One end meets a straight wing, the other an angled one, so two of them turn a corner in one sweep. Gates go along both sides, and other concourses can run into it.' },
   concourse_sc:{ name: 'Curved regional concourse', cat: 'terminal', tool: 'place', arc: true, w: 5, h: 5, rots: 8, cost: 260000, upkeep: 500, lvl: 2, cap: 62, concourse: true, desc: 'The brick wing in an eighth of a circle. One end meets a straight wing, the other an angled one. Gates go along both sides.' },
-  term_c:   { name: 'Curved national terminal', cat: 'terminal', tool: 'place', arc: true, w: 7, h: 7, rots: 8, cost: 3000000, upkeep: 4700, lvl: 2, cap: 580, terminal: true, desc: 'An eighth of a circle, 580 passengers an hour. The road goes to the inside of the curve, the gates and concourses to the outside. Two of them make a quarter circle.' },
-  term_lc:  { name: 'Curved international terminal', cat: 'terminal', tool: 'place', arc: true, w: 9, h: 9, rots: 8, cost: 11500000, upkeep: 11500, lvl: 3, cap: 1500, terminal: true, desc: 'An eighth of a circle, 1,500 passengers an hour, with customs. The road goes to the inside of the curve, the gates and concourses to the outside.' },
+  term_c:   { name: 'Curved national terminal', cat: 'terminal', tool: 'place', arc: true, w: 7, h: 7, rots: 8, cost: 3000000, upkeep: 4700, lvl: 2, cap: 580, terminal: true, desc: 'An eighth of a circle, 580 passengers an hour. Its own road comes with it, along the inside of the curve: join yours to it anywhere. Gates and concourses go on the outside. Two of them make a quarter circle.' },
+  term_lc:  { name: 'Curved international terminal', cat: 'terminal', tool: 'place', arc: true, w: 9, h: 9, rots: 8, cost: 11500000, upkeep: 11500, lvl: 3, cap: 1500, terminal: true, desc: 'An eighth of a circle, 1,500 passengers an hour, with customs. Its own road comes with it, along the inside of the curve: join yours to it anywhere. Gates and concourses go on the outside.' },
   tower:    { name: 'Control tower',       cat: 'services', tool: 'place', w: 1, h: 1, rots: 1, cost: 350000,  upkeep: 700,  lvl: 2, desc: 'Runs the traffic. Up to 11 aircraft can move at once instead of 2, and landings follow each other closely. Each extra tower adds 4.' },
   tower_l:  { name: 'Area control tower',  cat: 'services', tool: 'place', w: 2, h: 2, rots: 1, cost: 2400000, upkeep: 2200, lvl: 3, desc: 'For a big, busy field. 14 more aircraft can move at once, and its ground radar keeps landings close together even in fog.' },
   fuel:     { name: 'Fuel farm',           cat: 'services', tool: 'place', w: 2, h: 2, rots: 1, cost: 300000,  upkeep: 400,  lvl: 1, tonnes: 150, desc: 'Stores 150 tonnes of the fuel you sell to aircraft. Fuel trucks start here, so keep it near the stands.' },
@@ -192,10 +209,10 @@ export const ITEMS = {
 };
 // Airplanes that stand there for show: they never move, need no taxiway and cost nobody any time. The light ones can be had at once,
 // the others once one of them has landed here. An object of this kind keeps rot 0 and has hd, the way the nose points in steps of 45 degrees.
-export const SHOW = [['Light airplanes', ['c172', 'pa28', 'sr22', 'pa46', 'pa31', 'c208', 'tbm9', 'pc12', 'be20', 'b350', 'dhc6', 'p180', 'b190']], ['Private jets', ['sf50', 'hdjt', 'e50p', 'c501', 'c25b', 'e55p', 'lj45', 'fa50', 'f900', 'g280', 'cl35', 'cl60', 'c750', 'fa7x', 'glf4', 'glf5', 'glf6', 'ga7c']],
-  ['Regional', ['at42', 'dh8d', 'at72', 'cv58', 'rj85', 'rj1h', 'e175', 'crj9']], ['Airliners', ['b732', 'b738', 'b38m', 'a20n', 'bcs3', 'a321', 'md83', 'b722', 'b752']], ['Wide bodies', ['l101', 'dc10', 'a339', 'a359', 'b789', 'b77w', 'b744', 'b748', 'a388']],
-  ['Freighters', ['dh7f', 'dh8f', 'at7f', 'l188', 'b73f', 'b75f', 'b763', 'md11']], ['Classics', ['dc3', 'cv44', 'l1049', 'b377', 'comet', 'cv88', 'cv99', 'sgt', 'conc', 'a225']], ['Military', ['ct14', 'cf18', 'f16', 'f35a', 'c295', 'c130', 'c17']]];
-const OPEN = new Set(['c172', 'pa28', 'sr22', 'pa31', 'c208', 'pc12', 'be20']);
+export const SHOW = [['Light airplanes', ['c172', 'pa28', 'sr22', 'pa46', 'dhc2', 'be58', 'pa31', 'c208', 'tbm9', 'pc12', 'be20', 'b350', 'dhc6', 'p180', 'b190']], ['Private jets', ['sf50', 'hdjt', 'e50p', 'c501', 'c25b', 'pc24', 'e55p', 'lj45', 'fa50', 'f900', 'g280', 'cl35', 'cl60', 'c750', 'fa7x', 'glf4', 'glf5', 'glf6', 'ga7c', 'gl7t']],
+  ['Regional', ['sf34', 'at42', 'dh8d', 'at72', 'cv58', 'e145', 'rj85', 'rj1h', 'e175', 'crj9']], ['Airliners', ['dc93', 'a319', 'e295', 'b732', 'b738', 'b38m', 'a20n', 'bcs3', 'a321', 'md83', 'b722', 'b752']], ['Wide bodies', ['b767', 'l101', 'dc10', 'a346', 'a339', 'a359', 'b789', 'b77w', 'b744', 'b748', 'a388']],
+  ['Freighters', ['dh7f', 'dh8f', 'at7f', 'l188', 'b73f', 'b75f', 'b763', 'b77f', 'md11']], ['Classics', ['dc3', 'lanc', 'cv44', 'l1049', 'b377', 'comet', 'b703', 'cv88', 'cv99', 'sgt', 'conc', 'a225']], ['Military and rescue', ['ct14', 'cf18', 'f16', 'f35a', 'sr71', 'cl41', 'c295', 'c130', 'c17']]];
+const OPEN = new Set(['c172', 'pa28', 'sr22', 'pa31', 'c208', 'pc12', 'be20', 'dhc2']);
 for (const [, l] of SHOW) for (const t of l) { const T = AIRCRAFT[t], n = Math.max(1, Math.ceil(Math.max(T.len, T.span) / 18 - .13)), S = T.special ? 2 : 1;
   ITEMS['pk_' + t] = { name: T.name, cat: 'decor', menu: 'parked', tool: 'place', still: t, open: OPEN.has(t), w: n, h: n, rots: 8, cost: S * [12000, 45000, 90000, 160000, 220000][n - 1], upkeep: S * [4, 8, 14, 22, 30][n - 1], lvl: 1, charm: [.12, .2, .3, .4, .5][n - 1] * S, desc: T.cls + ', parked for good. For looks only: it needs no taxiway, you can turn it any way you like, and it takes any colour.' }; }
 // What a tile looks like beyond what it is: number in state.look, and the ground it belongs to.
@@ -233,19 +250,19 @@ export const UPGRADES = {
 
 // Fictional airlines that offer contracts. c1 = main tail/body colour, c2 = accent. style is used by copy only.
 export const AIRLINES = {
-  PRL: { name: 'Prairie Link',     call: 'PRAIRIE',   c1: '#1f7a4d', c2: '#f2c230', lvl: 1, types: ['c208', 'pa31', 'be20', 'b350', 'dhc6', 'dh8d', 'rj85', 'b190', 'at42', 'at72', 'b732', 'cv58'] },
-  CHK: { name: 'Chinook Air',      call: 'CHINOOK',   c1: '#c8322b', c2: '#f4f1e8', lvl: 2, types: ['dh8d', 'e175', 'crj9', 'rj85', 'rj1h', 'at42', 'at72', 'b732'] },
-  FOX: { name: 'Fox Charter',      call: 'FOXTROT',   c1: '#e0752a', c2: '#2b2f38', lvl: 1, types: ['be20', 'b350', 'c25b', 'pc12', 'e50p', 'e55p', 'sf50', 'hdjt', 'lj45', 'p180', 'sr22', 'cv44', 'pa46', 'tbm9'] },
+  PRL: { name: 'Prairie Link',     call: 'PRAIRIE',   c1: '#1f7a4d', c2: '#f2c230', lvl: 1, types: ['c208', 'pa31', 'be20', 'b350', 'dhc6', 'dh8d', 'rj85', 'b190', 'at42', 'at72', 'b732', 'cv58', 'dhc2', 'be58', 'sf34'] },
+  CHK: { name: 'Chinook Air',      call: 'CHINOOK',   c1: '#c8322b', c2: '#f4f1e8', lvl: 2, types: ['dh8d', 'e175', 'crj9', 'rj85', 'rj1h', 'at42', 'at72', 'b732', 'sf34', 'e145'] },
+  FOX: { name: 'Fox Charter',      call: 'FOXTROT',   c1: '#e0752a', c2: '#2b2f38', lvl: 1, types: ['be20', 'b350', 'c25b', 'pc12', 'e50p', 'e55p', 'sf50', 'hdjt', 'lj45', 'p180', 'sr22', 'cv44', 'pa46', 'tbm9', 'pc24', 'be58', 'dhc2'] },
   NOR: { name: 'Norlandair Cargo', call: 'NORLAND',   c1: '#23456e', c2: '#9fd3e6', lvl: 1, types: ['c208', 'dh7f', 'dh8f', 'b73f', 'b763', 'l188'] },
-  MPL: { name: 'Mapleway',         call: 'MAPLEWAY',  c1: '#b3202e', c2: '#2a2a2e', lvl: 2, types: ['e175', 'bcs3', 'b738', 'a321', 'a20n', 'a339'] },
-  BOR: { name: 'Borealis',         call: 'BOREALIS',  c1: '#12666b', c2: '#8fe0b0', lvl: 3, types: ['b738', 'a321', 'b789', 'b38m', 'a359'] },
-  SUN: { name: 'Sunhopper',        call: 'SUNHOP',    c1: '#f0a818', c2: '#d4452a', lvl: 3, types: ['b738', 'a20n', 'b752', 'md83'] },
+  MPL: { name: 'Mapleway',         call: 'MAPLEWAY',  c1: '#b3202e', c2: '#2a2a2e', lvl: 2, types: ['e175', 'bcs3', 'b738', 'a321', 'a20n', 'a339', 'e145', 'e295', 'a319', 'b767'] },
+  BOR: { name: 'Borealis',         call: 'BOREALIS',  c1: '#12666b', c2: '#8fe0b0', lvl: 3, types: ['b738', 'a321', 'b789', 'b38m', 'a359', 'e295'] },
+  SUN: { name: 'Sunhopper',        call: 'SUNHOP',    c1: '#f0a818', c2: '#d4452a', lvl: 3, types: ['b738', 'a20n', 'b752', 'md83', 'a319', 'dc93'] },
   TRL: { name: 'Trillium Air',     call: 'TRILLIUM',  c1: '#6a2748', c2: '#e9dcc0', lvl: 3, types: ['b722', 'dc10', 'l101'] }, // three petals, three engines
-  LON: { name: 'Lonestar Pacific', call: 'LONESTAR',  c1: '#27408f', c2: '#c9ced8', lvl: 3, types: ['a321', 'b789', 'b77w', 'b752', 'b38m', 'md83'] },
-  HBX: { name: 'Hudson Express',   call: 'HUDSON',    c1: '#4c2a78', c2: '#f08a24', lvl: 3, types: ['b73f', 'b75f', 'b763', 'md11'], cargo: true },
-  ALB: { name: 'Albion',           call: 'ALBION',    c1: '#16264d', c2: '#c33a3a', lvl: 3, types: ['b789', 'b744', 'a388', 'a359', 'b748', 'rj1h'] },
+  LON: { name: 'Lonestar Pacific', call: 'LONESTAR',  c1: '#27408f', c2: '#c9ced8', lvl: 3, types: ['a321', 'b789', 'b77w', 'b752', 'b38m', 'md83', 'dc93', 'b767'] },
+  HBX: { name: 'Hudson Express',   call: 'HUDSON',    c1: '#4c2a78', c2: '#f08a24', lvl: 3, types: ['b73f', 'b75f', 'b763', 'md11', 'b77f'], cargo: true },
+  ALB: { name: 'Albion',           call: 'ALBION',    c1: '#16264d', c2: '#c33a3a', lvl: 3, types: ['b789', 'b744', 'a388', 'a359', 'b748', 'rj1h', 'a346', 'a319'] },
   SAK: { name: 'Sakura Orient',    call: 'SAKURA',    c1: '#d0577e', c2: '#f5e9ee', lvl: 3, types: ['b789', 'b77w', 'b744', 'a359'] },
-  TIT: { name: 'Titan Freight',    call: 'TITAN',     c1: '#30343b', c2: '#e8c02c', lvl: 4, types: ['b75f', 'b763', 'b744', 'md11'], cargo: true },
+  TIT: { name: 'Titan Freight',    call: 'TITAN',     c1: '#30343b', c2: '#e8c02c', lvl: 4, types: ['b75f', 'b763', 'b744', 'md11', 'b77f'], cargo: true },
 };
 // Specialty aircraft. Reach every need and the type joins your airline's market for good, with a premium on its fares.
 // need keys: flights, pax, cargo (tonnes handled), rating, level, runway (tiles), spotted (types logged), own (flights by your own airline), visits (times this type has called here)
@@ -255,6 +272,7 @@ export const SPECIALS = {
   b377:  { price: 6e6,   fare: 1.7, need: { visits: 2, spotted: 11, pax: 15000 },                   blurb: 'Two decks, four big radials and a lounge downstairs.' },
   l1049: { price: 6.5e6, fare: 1.7, need: { visits: 2, own: 30, rating: 56 },                       blurb: 'Three fins, one dolphin back, no straight lines.' },
   comet: { price: 9e6,   fare: 2.0, need: { visits: 2, pax: 20000, runway: 46 },                   blurb: 'The first jet anybody could buy a ticket for.' },
+  b703:  { price: 16e6,  fare: 2.1, need: { visits: 2, pax: 100000, runway: 68 },                  blurb: 'The one that made the ocean smaller.' },
   cv88:  { price: 12e6,  fare: 2.0, need: { visits: 2, pax: 60000, runway: 54 },                   blurb: 'The fastest way to lose money on an airliner, and the prettiest.' },
   cv99:  { price: 14e6,  fare: 2.1, need: { visits: 2, rating: 60, runway: 58 },                   blurb: 'Four spikes behind the wing, and in a hurry since 1961.' },
   sgt:   { price: 11e6,  fare: 1.3, need: { visits: 1, cargo: 3000, level: 3 },                     blurb: 'A Stratocruiser that swallowed a hangar.' },
@@ -272,12 +290,16 @@ export const MILITARY = {
   c295: { name: 'Royal Canadian Air Force', c1: '#c4252b', c2: '#e9e4d6', reg: [295501, 295516] },
   c130: { name: 'Royal Canadian Air Force', us: 'US Air Force', c1: '#5f676d', c2: '#c9ced2', reg: [130601, 130617], usreg: ['04-31', '07-46', '08-31'] },
   c17:  { name: 'Royal Canadian Air Force', us: 'US Air Force', c1: '#5f676d', c2: '#c9ced2', reg: [177701, 177705], usreg: ['03-31', '05-51', '08-81'] },
+  cl41: { name: 'Wildfire Service', c1: '#e6b41c', c2: '#c3241f', reg: [240, 299] },
+  sr71: { name: 'US Air Force', us: 'US Air Force', c1: '#24272c', c2: '#8f2a26', usreg: ['61-79'] },
   f16:  { name: 'US Air Force', us: 'US Air Force', c1: '#5f676d', c2: '#c9ced2', usreg: ['88-04', '90-07', '91-03'] },
   f35a: { name: 'US Air Force', us: 'US Air Force', c1: '#6a7278', c2: '#aeb5ba', usreg: ['17-52', '19-54', '20-55'] },
 };
 export const SPECIAL_OPERATORS = {
   l1049:{ name: 'Triple Tail Society', call: 'CONNIE', c1: '#a3262a', c2: '#e6dfcc' },
   comet:{ name: 'First Jet Society', call: 'JETAGE', c1: '#1b2f5b', c2: '#c9a24a' },
+  b703: { name: 'Stratoliner Club', call: 'STRATO', c1: '#b3262c', c2: '#1b2f5b' },
+  lanc: { name: 'Bomber Heritage', call: 'BOMBER', c1: '#46553a', c2: '#6a5a41' },
   cv88: { name: 'Skylark Jet Museum', call: 'SKYLARK', c1: '#b8862b', c2: '#7a1f2b' },
   cv99: { name: 'Coronado Club', call: 'CORONADO', c1: '#b3262c', c2: '#1d2f5c' },
   sgt:  { name: 'Outsize Freight', call: 'GUPPY', c1: '#2f5f8f', c2: '#e0a92e' },

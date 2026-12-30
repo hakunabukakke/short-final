@@ -276,7 +276,7 @@ function departEntry(rw, act, type, c, R) {
 // ---- runway suitability ------------------------------------------------------------------------
 export function runwayFits(rw, type) { return fitsLen(rw, type) && !rw.closed; }
 // The big business jets. Whoever owns one, it belongs on a private ramp and brings its own stairs: a jet bridge is not for it.
-export const bizJet = type => type === 'fa50' || type === 'f900' || type === 'fa7x' || type === 'glf6' || type === 'c750' || type === 'cl35' || type === 'cl60' || type === 'g280' || type === 'glf4' || type === 'glf5' || type === 'ga7c';
+export const bizJet = type => type === 'fa50' || type === 'f900' || type === 'fa7x' || type === 'glf6' || type === 'c750' || type === 'cl35' || type === 'cl60' || type === 'g280' || type === 'glf4' || type === 'glf5' || type === 'ga7c' || type === 'gl7t';
 export const privType = type => { const T = AIRCRAFT[type]; return bizJet(type) || T.stand === 'S' && !T.freighter && !T.mil; };
 // The ramps beside the airline's own lounge are the company's: its business jets and small aircraft go there, and nobody else, as long as it has any. A large ramp stays open, the military needs it.
 export const LOUNGE_REACH = 7;

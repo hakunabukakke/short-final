@@ -1,7 +1,7 @@
 // Taxiway pavement and signs are painted here, while the game runs, instead of being baked: with eight headings, slanting
 // runways and exits at every angle there are far too many shapes for ready-made tiles. All pavement around a tile is one
 // distance field, so whatever meets joins with proper fillets. The result goes into an extra atlas page as plain colour; alpha is 1 + the night glow code, 0 where there is nothing.
-import { arcAt, insideArc } from '../sim/arc.js';
+import { arcAt, bowR, bowPoint, onCurb } from '../sim/arc.js';
 import { N, G } from '../config.js';
 import { isEven, tailPoint, tailTiles, frameOf, D8, AXIS, turn8, dir8, rwOrg, rwLat, rwAlong, face8, gaParts } from '../sim/geom.js';
 import { standEntry } from '../sim/graph.js';
@@ -82,7 +82,7 @@ export class Paver {
   // a tile to show on the build card
   sample(id) { return id === 'taxi_g' ? this.tile([[0, 0, M / 2, M, M / 2, HW]], [[0, 0, M / 2, M, M / 2, HW]], 0, 0, false, 1) : this.finish({ tarmac: 2, brick: 3, flowers: 4, lawn: 5 }[id], 0, 0, id === 'flowers' ? 0 : 15); }
   // the slabs round a curved building, for one tile
-  curb(o, x, y) { const d = this.base || (this.base = this.slab('b', 'g_base')); return this.art(['C', o.type, o.rot, x - o.ax, y - o.ay].join(), (a, b) => { const u = a / M, v = b / M; if (!insideArc(o, x + u, y + v, CURB)) return null; const i = Math.max(0, Math.min(95, Math.floor((u - v) * 48 + 48))), j = Math.max(0, Math.min(47, Math.floor((u + v) * 24))), q = (j * 96 + i) * 4, p = arcAt(o, x + u, y + v), k = (CURB - .035) / p.d, e = p.f > -k && p.f < 1 + k ? 1 : .8; return d && d[q + 3] > 100 ? [d[q] / 255 * e, d[q + 1] / 255 * e, d[q + 2] / 255 * e] : [.5 * e, .49 * e, .45 * e]; }); }
+  curb(o, x, y) { const d = this.base || (this.base = this.slab('b', 'g_base')); return this.art(['C', o.type, o.rot, x - o.ax, y - o.ay, o.ka ? 1 : 0].join(), (a, b) => { const u = a / M, v = b / M; if (!onCurb(o, x + u, y + v, CURB)) return null; const i = Math.max(0, Math.min(95, Math.floor((u - v) * 48 + 48))), j = Math.max(0, Math.min(47, Math.floor((u + v) * 24))), q = (j * 96 + i) * 4, p = arcAt(o, x + u, y + v), k = (CURB - .035) / p.d, e = p.f > -k && p.f < 1 + k ? 1 : .8; return d && d[q + 3] > 100 ? [d[q] / 255 * e, d[q + 1] / 255 * e, d[q + 2] / 255 * e] : [.5 * e, .49 * e, .45 * e]; }); }
   // the airport's code, each letter two tiles square; rot 0 reads along x, 1 along -y
   letters(o, code, col) {
     const out = [], c = hexf(col), w = o.rot & 1 ? 2 : 8, h = o.rot & 1 ? 8 : 2; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
@@ -200,12 +200,19 @@ export class Paver {
     run(true);
   }
 
+  // Where a road joins the one of a curved terminal: straight on from an end of it, or square to it anywhere else.
+  bowArms(S, o, t, a, bow) {
+    const x = t % N + .5, y = ((t / N) | 0) + .5; for (const d of a) { if (bow.has(t + D8[d][0] + D8[d][1] * N)) continue; const E = [x + D8[d][0] / 2, y + D8[d][1] / 2]; let p = bowPoint(o, ...E, 0, 1), on = false; for (const q of [0, 1]) if (t === o.ka[q ? o.ka.length - 1 : 0] || t === o.ka[q ? 0 : o.ka.length - 1]) { const b = (o.rot + q) * Math.PI / 4, s = q ? 1 : -1, l = Math.hypot(...D8[d]); if (Math.abs(p[2] - q) < .3 && (-Math.sin(b) * s * D8[d][0] + Math.cos(b) * s * D8[d][1]) / l > .6) { p = bowPoint(o, o.ax + Math.cos(b), o.ay + Math.sin(b), 0, 1); on = true; } }
+      S.strip(p[0], p[1], ...E, on); }
+  }
   // Roads: only the tiles where something runs at 45 degrees are painted here, the rest keep their ready-made tiles.
   roads(st, gr) {
-    const P = new Map(), L = new Map(), S = shapes(P, L, RHW), only = new Set(), out = [], links = gr.roads; for (const t of gr.roadList) if (links[t] & 0xaa) { const x = t % N, y = (t / N) | 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const u = (y + j) * N + x + i; if (x + i < 0 || y + j < 0 || x + i >= N || y + j >= N) continue; if (!i && !j || i && j && links[t] >> D8.findIndex(d => d[0] === i && d[1] === j) & 1) only.add(u); else if (i && j) continue; else for (const d of [1, 3, 5, 7]) if (links[t] >> d & 1 && (D8[d][0] === i && !j || D8[d][1] === j && !i)) only.add(u); } }
+    const P = new Map(), L = new Map(), S = shapes(P, L, RHW), only = new Set(), out = [], links = gr.roads, bow = gr.bow || new Map(), HW_ = RHW / M + .1; for (const o of gr.bows || []) { const r = bowR(o); for (let y = Math.max(0, Math.floor(o.ay - r - 1)); y <= Math.min(N - 1, o.ay + r + 1); y++) for (let x = Math.max(0, Math.floor(o.ax - r - 1)); x <= Math.min(N - 1, o.ax + r + 1); x++) { let hit = false; for (const [i, j] of [[.05, .05], [.95, .05], [.05, .95], [.95, .95], [.5, .5], [.5, .05], [.05, .5], [.95, .5], [.5, .95]]) { const p = bowPoint(o, x + i, y + j, 0, 1); if (Math.hypot(p[0] - x - i, p[1] - y - j) < HW_ + .12) { hit = true; break; } } if (hit) only.add(y * N + x); } for (const t of o.ka) only.add(t); }
+    for (const t of gr.roadList) if (links[t] & 0xaa) { const x = t % N, y = (t / N) | 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const u = (y + j) * N + x + i; if (x + i < 0 || y + j < 0 || x + i >= N || y + j >= N) continue; if (!i && !j || i && j && links[t] >> D8.findIndex(d => d[0] === i && d[1] === j) & 1) only.add(u); else if (i && j) continue; else for (const d of [1, 3, 5, 7]) if (links[t] >> d & 1 && (D8[d][0] === i && !j || D8[d][1] === j && !i)) only.add(u); } }
     if (!only.size) return { tiles: out, only }; const near = t => { const x = t % N, y = (t / N) | 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (only.has((y + j) * N + x + i)) return true; return false; };
     const R = (x, y) => x >= 0 && y >= 0 && x < N && y < N && st.ground[y * N + x] === G.ROAD;
-    for (const t of gr.roadList) { if (!near(t)) continue; const x = t % N, y = (t / N) | 0, a = []; for (let d = 0; d < 8; d++) if (links[t] >> d & 1 || !(d & 1) && y + D8[d][1] < N && st.ground[(y + D8[d][1]) * N + x + D8[d][0]] === G.HIGHWAY) a.push(d); if (a.length) joint(S, x + .5, y + .5, a); if (R(x + 1, y) && R(x, y + 1) && R(x + 1, y + 1)) S.add(P, [2, (x + 1) * M, (y + 1) * M, 9, RHW], x, y, x + 1.9, y + 1.9); }
+    for (const t of gr.roadList) { if (!near(t)) continue; const x = t % N, y = (t / N) | 0, a = []; for (let d = 0; d < 8; d++) if (links[t] >> d & 1 || !(d & 1) && y + D8[d][1] < N && st.ground[(y + D8[d][1]) * N + x + D8[d][0]] === G.HIGHWAY) a.push(d); if (bow.has(t)) { this.bowArms(S, bow.get(t), t, a, bow); continue; } if (a.length) joint(S, x + .5, y + .5, a); if (![t + 1, t + N, t + N + 1].some(u => bow.has(u)) && R(x + 1, y) && R(x, y + 1) && R(x + 1, y + 1)) S.add(P, [2, (x + 1) * M, (y + 1) * M, 9, RHW], x, y, x + 1.9, y + 1.9); }
+    for (const o of gr.bows || []) { const r = bowR(o), a = (o.rot + .5) * Math.PI / 4, p = [1, o.ax * M, o.ay * M, r * M, Math.atan2(Math.sin(a), Math.cos(a)), Math.PI / 8, RHW]; S.add(P, p, o.ax - r - 1, o.ay - r - 1, o.ax + r + 1, o.ay + r + 1); S.add(L, p, o.ax - r - 1, o.ay - r - 1, o.ax + r + 1, o.ay + r + 1); }
     this.paint(st, P, L, out, only); return { tiles: out, only: new Set([...only].filter(t => st.ground[t] === G.ROAD)) };
   }
 

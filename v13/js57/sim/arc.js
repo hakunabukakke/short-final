@@ -36,3 +36,10 @@ export function arcOutline(o, n = 10) { const out = []; for (let i = 0; i <= n; 
 export const arcMiddle = o => arcPoint(o, .5, .5);
 // both ends, as pieces of wall: [from, to, the way it faces]
 export const arcEnds = o => [0, 1].map(q => { const a = (o.rot + q) * Math.PI / 4, s = q ? 1 : -1; return [arcPoint(o, q, 0), arcPoint(o, q, 1), [-Math.sin(a) * s, Math.cos(a) * s]]; });
+// The road that belongs to a curved terminal: an arc of its own, right against the pavement on the inside of the curve. o.ka: the tiles it counts as.
+export const BOW = .72;
+export const bowR = o => (radii(o.type, o.rot, .5)[0]) - BOW;
+export function bowPoint(o, x, y, lo = .02, hi = .98) { const q = Math.max(lo, Math.min(hi, arcAt(o, x, y).q)), a = (o.rot + q) * Math.PI / 4, r = bowR(o); return [o.ax + Math.cos(a) * r, o.ay + Math.sin(a) * r, q, a]; }
+export const hasBow = (st, o) => !!o.ka && isArc(o) && o.ka.every(t => st.ground[t] === 2);
+// Is this point on the pavement round a curved building, m wide? Where it has its own road, all the way to that road and no further.
+export function onCurb(o, x, y, m) { if (!o.ka) return insideArc(o, x, y, m); const r = Math.hypot(x - o.ax, y - o.ay); if (r < bowR(o)) return false; if (insideArc(o, x, y, m)) return true; const q = arcAt(o, x, y).q; return q > 0 && q < 1 && insideArc(o, x, y, .75) && r < bowR(o) + .6; }

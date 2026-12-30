@@ -12,7 +12,7 @@ export const FOUND_COST = 400000;
 export const awayMin = km => Math.round(40 + km * .095);        // out, turn at the other end and back, compressed
 const premium = type => SPECIALS[type] ? SPECIALS[type].fare : 1;               // people pay extra for a proper aeroplane
 export const priceOf = type => SPECIALS[type] ? SPECIALS[type].price : AIRCRAFT[type].price;
-const small = type => { const T = AIRCRAFT[type]; return !T.freighter && T.pax < 12 || !!CHARTER[type]; }, CHARTER = { fa50: 3.4, f900: 4.2, fa7x: 5.2, glf6: 6.2, cl60: 4.4, g280: 4.2, glf4: 4.8, glf5: 5.8, ga7c: 6.8 }; // the big business jets are hired whole, by the hour: a seat costs what the aircraft does
+const small = type => { const T = AIRCRAFT[type]; return !T.freighter && T.pax < 12 || !!CHARTER[type]; }, CHARTER = { fa50: 3.4, f900: 4.2, fa7x: 5.2, glf6: 6.2, cl60: 4.4, g280: 4.2, glf4: 4.8, glf5: 5.8, ga7c: 6.8, gl7t: 7 }; // the big business jets are hired whole, by the hour: a seat costs what the aircraft does
 export const ticket = (km, type) => premium(type) * (95 + km * .155) * (CHARTER[type] || (small(type) ? 2.4 : 1));
 const freightRate = km => 1350 + km * .62;                        // dollars a tonne
 const freightLoad = fare => clamp(1.12 - .42 * fare, .12, .9);     // shippers count every dollar: how full it flies
