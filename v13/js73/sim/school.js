@@ -52,12 +52,9 @@ export function startCircuit(g, ac, rw) {
   for (const r of g._rws) if (r !== rw) { const p = rwPoint(r, r.len / 2), q = -(p[0] - x) * s + (p[1] - y) * c; if (Math.abs(angDiff(rwAng(r), rwAng(rw))) < .3) L += q < 0 ? 1 : -1; } const m = -(48 - x) * s + (48 - y) * c; if (Math.abs(m) > 14) L += m > 0 ? .5 : -.5;
   ac.phase = 'goaround'; ac.runway = 0; ac.cw = { l: 1, h: +h.toFixed(4), x: +x.toFixed(2), y: +y.toFixed(2), d: L > 0 ? 1 : -1, m: +(rw.len * .55).toFixed(1) }; ac.hd = h; ac.hold = null;
 }
-// More airliners on their way in than there are runways for a circuit to slip in between.
-const crowded = (g, ac) => { let n = 0; for (const a of g.state.aircraft) if (a !== ac && !a.gone && !a.sch && (a.phase === 'hold' && a.why !== 'stand' && a.why !== 'wx' || a.phase === 'inbound' && a.readyT < g.x.sim + 7 || a.phase === 'approach' && a.u < -26)) n++; return n > g._rws.length; };
 export function stepCircuit(g, ac, dt, vc, turnTo) {
   const w = ac.cw, c = Math.cos(w.h), s = Math.sin(w.h), dx = ac.x - w.x, dy = ac.y - w.y, along = dx * c + dy * s, across = (-dx * s + dy * c) * w.d; if (w.l === 1 && along > 5 && ac.z > 1.8) w.l = 2; else if (w.l === 2 && across > 8.5) w.l = 3;
-  if (w.l === 3 && !w.o && (w.n || 0) < 3 && along < w.m && along > w.m - 4 && ac.z > 3.4) { w.m -= 8; if (crowded(g, ac)) { w.o = Math.PI * 2; w.n = (w.n || 0) + 1; } } // abeam, and others are about to land: once round, away from the runway
-  if (w.o > 0) { const q = .8 * dt; w.o -= q; ac.speed += clamp(vc - ac.speed, -.8 * dt, .8 * dt); ac.bank += clamp(-w.d * .5 - ac.bank, -.9 * dt, .9 * dt); ac.hdg = turnTo(ac.hdg, ac.hdg - w.d * q, q); ac.x += Math.cos(ac.hdg) * ac.speed * dt; ac.y += Math.sin(ac.hdg) * ac.speed * dt; ac.hd = ac.hdg; ac.cl = 0; ac.pitch += clamp(-ac.pitch, -.15 * dt, .15 * dt); ac.hold = 'Orbiting on the downwind'; if (w.o <= 0) { w.o = 0; ac.hold = null; if (crowded(g, ac) && w.n < 3) { w.o = Math.PI * 2; w.n++; } } return; }
+  delete w.o; // no circles: when others are about to land it simply flies the downwind further, off the picture, and takes its turn there
   const to = w.h + w.d * [0, 0, Math.PI / 2, Math.PI][w.l], d = angDiff(ac.hdg, to), k = clamp(d * 1.6, -1, 1); ac.speed += clamp(vc - ac.speed, -.8 * dt, .8 * dt); ac.bank = ac.bank + clamp(k * .42 - ac.bank, -.7 * dt, .7 * dt); ac.hdg = turnTo(ac.hdg, to, Math.abs(ac.bank) * 1.25 * dt);
   const up = clamp((4.6 - ac.z) * .5, 0, 1); ac.cl = clamp(.15 * up, ac.cl - .12 * dt, ac.cl + .12 * dt); ac.x += Math.cos(ac.hdg) * ac.speed * dt; ac.y += Math.sin(ac.hdg) * ac.speed * dt; ac.z += ac.speed * ac.cl * dt; ac.pitch += clamp(.1 * up - ac.pitch, -.15 * dt, .15 * dt); ac.hd = ac.hdg;
 }

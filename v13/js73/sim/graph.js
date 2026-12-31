@@ -198,7 +198,7 @@ function search(g, starts, goals, size, avoid, own) {
       if (gr.nips.size && gr.nips.has(t) && prev[k] >= 0 && !(prev[k] >> 3 & 1)) continue; // that bit of ramp is for its own stand, nobody cuts the corner over it
       for (let m = 0; m < 8; m++) {
         const tn = turn8(dir, m); if (tn > 3) continue; let c = kk + STEP[m] + TURN[tn] * tc, nt;
-        if (!(lk >> m & 1)) { const cr = gr.cross.get(t * 8 + m); if (!cr || cr.rw === avoid) continue; nt = cr.to; c += 11; }
+        if (!(lk >> m & 1)) { const cr = gr.cross.get(t * 8 + m); if (!cr || cr.rw === avoid) continue; nt = cr.to; c += 11 + Math.min(26, 4.5 * ((g._depLoad && g._depLoad.get(cr.rw) || 0) + (g._arrLoad && g._arrLoad.get(cr.rw) || 0))); } // across a busy runway: only when there is no other way worth taking
         else { nt = idx(x + D8[m][0], y + D8[m][1]); if (gr.strip.has(nt)) c += 2.5; }
         if (!shut(nt)) relax(nt * 16 + m, c + busy(Q, nt, m, c));
       }

@@ -131,6 +131,7 @@ export class Game {
   closedList() { return X.closedList(this); }
   openAll() { const r = X.openAll(this); this.after(); return r; }
   mood(c) { return X.moodOf(this, c); }
+  answerContract(id, yes) { return F.answerContract(this, id, yes); }
   letRunOut(id, on) { return F.letRunOut(this, id, on); }
   cancelContract(id) { return F.cancelContract(this, id); }
   buyFuel(t) { return E.buyFuel(this, t); }

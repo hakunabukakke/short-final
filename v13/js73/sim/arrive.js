@@ -17,7 +17,7 @@ const AC = .15, VX = 7, TX = (VX - VT) / (2 * AC), DX = VT * TX + AC * TX * TX;
 const inKm = T => T <= TX ? VT * T + AC * T * T : DX + (T - TX) * VX, inT = d => d <= DX ? (Math.sqrt(VT * VT + 4 * AC * d) - VT) / (2 * AC) : TX + (d - DX) / VX; // km still to fly T seconds before the turn, and back
 export const vApp = t => vTd(t) + 1.4;                                     // tiles a second on final
 export const bearingOf = (g, a) => { const c = CITY[a.from], h = regionOf(g.state.region).home; return c ? bearing(h, [c[1], c[2]]) : (a.id * 2.4) % TAU; };
-export const postOf = (g, a) => { const b = ((bearingOf(g, a) % TAU) + TAU) % TAU; return Math.floor(b / (Math.PI / 2)) % 4; };
+export const postOf = (g, a) => { if (a.hp !== undefined) return a.hp; const b = ((bearingOf(g, a) % TAU) + TAU) % TAU; return Math.floor(b / (Math.PI / 2)) % 4; };
 export const kmOf = (x, y) => [(x - 48) * TILE, (y - 48) * TILE];
 const rwKm = (rw, p) => { const [x, y] = rwPoint(rw, p); return kmOf(x, y); };
 
@@ -62,7 +62,7 @@ const inFrame = (f, s) => [...f.to(s), s[2] - Math.atan2(f.d[1], f.d[0])], at = 
 const total = (q, X) => at(q, X).len + X - FAF;
 function nearest(q) { let b = IFK, l = 1e9; for (let X = FAF + .4, to = Math.max(IFK, 12 - q[0]); X <= to; X += 1) { const v = total(q, X) + Math.max(0, IFK - X) * .5; if (v < l - 1e-6) { l = v; b = X; } } for (const d of [.5, .25]) for (const X of [b - d, b + d]) if (X >= FAF + .4) { const v = total(q, X) + Math.max(0, IFK - X) * .5; if (v < l - 1e-6) { l = v; b = X; } } return [b, total(q, b)]; }
 const viaDown = q => q[0] > 6;                                              // still beside the field or behind it: the downwind first
-const downAt = (f, s) => f.at(3, s * SIDE);
+const downAt = (f, s, w = SIDE) => f.at(3, s * w);
 const wayLeft = (f, p, s) => { const q = inFrame(f, p); if (!viaDown(q)) return nearest(q)[1]; const A = [3, s * SIDE], d = Math.hypot(q[0] - 3, q[1] - A[1]); return d + nearest([3, A[1], Math.PI])[1]; };
 const sideOf = (f, p) => f.to(p)[1] >= 0 ? 1 : -1;
 export const spotNow = (g, a, rw) => { const n = a.nv; if (n) return [n.x, n.y]; if (a.readyT - g.x.sim > 40) return fixAt(postOf(g, a)); const p = enRoute(g, a, rw, rw.active); return p ? p.p : fixAt(postOf(g, a)); };
@@ -88,7 +88,7 @@ export function navigate(g, dt) {
 function step(g, a, n, f, T, l) {
   let s = [n.x, n.y, n.h]; if (!n.st) { const F = fixAt(postOf(g, a)); if (Math.hypot(F[0] - n.x, F[1] - n.y) < 5) n.st = 1; else s = steer(s, F, l, 6); }
   if (n.st) {
-    const q = inFrame(f, s); if (viaDown(q) && !a.dct) s = steer(s, downAt(f, n.s), l, 4.5); else {
+    const q = inFrame(f, s); if (viaDown(q) && !a.dct) s = steer(s, downAt(f, n.s, n.w), l, n.w ? 2.2 : 4.5); else {
       const [X0, L0] = nearest(q); const C = Math.abs(q[1]), out = Math.cos(q[2]); if (T > 0 && (L0 <= TAIL || C < 8.5 && out < .3)) { a.readyT = g.x.sim; T = 0; } const late = Math.max(0, -T);
       if (n.br ? C < 5 || out > -.7 && C < 11 : late > .8 && C < 4.5 && L0 < 19 && out > -.3) { n.br ||= Math.abs(q[1]) > .6 ? Math.sign(q[1]) : n.s; s = steer(s, f.at(q[0] - 16, n.br * 7), l, 3); n.x = s[0]; n.y = s[1]; n.h = Math.atan2(Math.sin(s[2]), Math.cos(s[2])); return; } n.br = 0; // lined up and still not cleared: once round to the downwind
       const W = Math.max(15.5, L0 + (T > 0 ? 0 : Math.max(C < 8.5 ? 4 : 1.5, Math.min(9, (23 - L0) * 1.6))), (T > 0 ? inKm(T) + TAIL : L0) + Math.max(0, a.over || 0) * VT * .9); let X = X0; // how long the way should be
@@ -114,7 +114,7 @@ export function cleared(g, a, rw) { const s = stateOf(g, a, rw, rw.active); dele
 // How far round the turn it is when a share x of the time has gone, slowing evenly to its approach speed.
 const fast = l => Math.min(6, VT + Math.max(0, l - 14) * .07);                // cleared from far out it keeps its speed up for longer
 export const turned = (type, x, l) => { const v = vApp(type) * TILE, u = fast(l); return (u * x - (u - v) * x * x / 2) / ((u + v) / 2); };
-export const longFor = () => 10;                                             // seconds worth flying further for; longer than that is a hold
+export const longFor = (g, a) => AIRCRAFT[a.type].stand === 'S' && AIRCRAFT[a.type].engines !== 'jet' ? 24 : 10;                                             // seconds worth flying further for; longer than that is a hold
 // Before the clearance: far out, on the way in, or holding. rw: the runway it expects. o: seconds from now.
 export function enRoute(g, a, rw, act, o = 0) {
   const sim = g.x.sim + o, i = postOf(g, a), n = a.nv; if (a.phase === 'inbound' && n && rw) return { p: [n.x + Math.cos(n.h) * n.v * o, n.y + Math.sin(n.h) * n.v * o], alt: Math.min(34000, 4000 + inKm(Math.max(0, a.readyT - sim)) * 110), k: 'in', i, direct: a.dct ? 1 : 0 };
@@ -142,6 +142,13 @@ export const FT = 200;                                                      // f
 // Into the hold, from wherever it is.
 // orb: a little one that flies by eye goes on along the downwind for a bit and then round and round, away from the final, instead of back to a corner post.
 export function orbit(g, a, rw, leg = 3) { const h = a.hfrom; if (!h || !rw) { delete a.orb; return; } const f = frame(rw, rw.active), y = f.to(h)[1] < 0 ? -1 : 1, o = [f.n[0] * y, f.n[1] * y]; a.orb = [leg, Math.cos(h[2]) * o[1] - Math.sin(h[2]) * o[0] >= 0 ? 1 : -1]; a.hold = 'Orbiting on the downwind'; }
-export function toHold(g, a, rw, orb) { const s = stateOf(g, a, rw, rw ? rw.active : 0); a.hfrom = s ? s.map(v => +v.toFixed(3)) : null; delete a.nv; a.phase = 'hold'; a.hsT = g.x.sim; delete a.orb; if (orb) orbit(g, a, rw); }
+export function toHold(g, a, rw, orb) { const s = stateOf(g, a, rw, rw ? rw.active : 0); a.hfrom = s ? s.map(v => +v.toFixed(3)) : null; delete a.nv; a.phase = 'hold'; a.hsT = g.x.sim; delete a.orb; if (s && !orb) nearPost(a, s); if (orb) orbit(g, a, rw); }
+// The hold is at the corner post that is nearest to where it is going, not at the one it came in over.
+function nearPost(a, s) { let b = 0, l = 1e9; for (let i = 0; i < 4; i++) { const F = fixAt(i), d = Math.hypot(F[0] - s[0] - Math.cos(s[2]) * 9, F[1] - s[1] - Math.sin(s[2]) * 9); if (d < l) { l = d; b = i; } } a.hp = b; }
+// Off the picture on the crosswind or the downwind leg, after a touch and go or a missed approach: it joins the others on their way in, on the downwind, and takes its turn there.
+export function rejoin(g, a) {
+  const rw = expects(g, a), h = a.hfrom; if (!rw || !h || g.x.closed) return false; const act = rw.active, f = frame(rw, act), [u, y] = f.to(h), w = Math.max(3, Math.min(SIDE, Math.abs(y))), s = Math.abs(y) > 1 ? (y > 0 ? 1 : -1) : sideOf(f, fixAt(postOf(g, a)));
+  a.phase = 'inbound'; a.nv = { x: +h[0].toFixed(3), y: +h[1].toFixed(3), h: h[2], st: 1, s, e: rwDir(rw, act), v: VO, w: +w.toFixed(2) }; a.readyT = +(g.x.sim + inT(Math.max(0, wayLeft(f, h, s) - TAIL))).toFixed(3); a.hold = null; a.why = null; for (const k of ['hfrom', 'hsT', 'orb', 'chk', 'met', 'ease', 'slot', 'slotR', 'over', 'dct', 'hp']) delete a[k]; return true;
+}
 // The runway somebody still on the way in is making for.
 export function expects(g, a) { const l = g._rws.filter(r => fitsLen(r, a.type) && !r.closed && (r.use !== 'dep' || g.x.both === 'a')), sp = g.x.split; if (a.slotR) { const r = l.find(r => r.id === a.slotR); if (r) return r; } return l.find(r => sp && r.id === sp.arr) || l.sort((p, q) => p.id - q.id)[0]; }

@@ -3,7 +3,7 @@
 // distance field, so whatever meets joins with proper fillets. The result goes into an extra atlas page as plain colour; alpha is 1 + the night glow code, 0 where there is nothing.
 import { arcAt, bowR, bowRuns, bowPoint, onCurb } from '../sim/arc.js';
 import { N, G } from '../config.js';
-import { isEven, tailPoint, tailTiles, frameOf, D8, AXIS, turn8, dir8, rwOrg, rwLat, rwAlong, face8, gaParts, gaLen, quartersD } from '../sim/geom.js';
+import { isEven, tailPoint, tailTiles, frameOf, D8, AXIS, turn8, dir8, rwOrg, rwLat, rwAlong, rwPoint, face8, gaParts, gaLen, quartersD } from '../sim/geom.js';
 import { standEntry } from '../sim/graph.js';
 
 const M = 18, HW = 7.6, SH = 1.15, S2 = Math.SQRT1_2, W = 2048, TW = 98, TH = 50, OX = 49, OY = 1;      // metres per tile, half width, shoulder; tile slots are 98 x 50
@@ -127,8 +127,9 @@ export class Paver {
       for (let u = -1; u <= 4; u++) for (const v of [-1.1, 0, 1.1]) { const x = o[0] + A.u[0] * (q + u * s) + A.v[0] * v, y = o[1] + A.u[1] * (q + u * s) + A.v[1] * v, p = rwAlong(r, x, y); if (p > -.2 && p < r.len + .2 && Math.abs(rwLat(r, x, y)) < 1.2) return true; } } return false;
   }
   // Where two runways cross there is one sheet of asphalt: a, painted last, would run its shoulder and edge line across b. Gives [sprite, x, y] to lay on top.
+  tone() { return this.rwTone || (this.rwTone = (() => { const c = this.atlas.toCanvas('g_rwy_0_c0'); if (!c) return [.25, .25, .27]; const w = c.width, h = c.height, d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data, S = this.atlas.sprites.g_rwy_0_c0, t = [0, 0, 0]; let n = 0; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const X = (i - S.ox) / 48, Y = (j - S.oy) / 24, v = Math.abs((Y - X) / 2 - 1.5) * M; if (v < 9 || v > 13 || d[(j * w + i) * 4 + 3] < 200) continue; n++; for (let k = 0; k < 3; k++) t[k] += d[(j * w + i) * 4 + k] / 255; } return n ? t.map(v => v / n) : [.25, .25, .27]; })()); }
   crossing(a, b) {
-    const out = [], q = this.rwTone || (this.rwTone = (() => { const c = this.atlas.toCanvas('g_rwy_0_c0'); if (!c) return [.25, .25, .27]; const w = c.width, h = c.height, d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data, S = this.atlas.sprites.g_rwy_0_c0, t = [0, 0, 0]; let n = 0; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const X = (i - S.ox) / 48, Y = (j - S.oy) / 24, v = Math.abs((Y - X) / 2 - 1.5) * M; if (v < 9 || v > 13 || d[(j * w + i) * 4 + 3] < 200) continue; n++; for (let k = 0; k < 3; k++) t[k] += d[(j * w + i) * 4 + k] / 255; } return n ? t.map(v => v / n) : [.25, .25, .27]; })());
+    const out = [], q = this.tone();
     const oa = rwOrg(a), ob = rwOrg(b), A = AXIS[a.axis], B = AXIS[b.axis], sin = A.u[0] * B.u[1] - A.u[1] * B.u[0], p = ((ob[0] - oa[0]) * B.u[1] - (ob[1] - oa[1]) * B.u[0]) / sin, cx = oa[0] + A.u[0] * p, cy = oa[1] + A.u[1] * p, R = 1.8 / Math.abs(sin) + 1.2, f = v => (v * M).toFixed(1);
     for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
       if (x < 0 || y < 0 || x >= N || y >= N || Math.abs(rwLat(a, x + .5, y + .5)) > 1.7 || Math.abs(rwLat(b, x + .5, y + .5)) > 1.7) continue; const fr = (r, o) => [f(o[0] - x), f(o[1] - y), r.axis, f(r.len)];
@@ -144,6 +145,12 @@ export class Paver {
       const c = document.createElement('canvas'); c.width = 170; c.height = 100; const g = c.getContext('2d', { willReadFrequently: true }); g.strokeStyle = '#fff'; g.lineWidth = 13; g.lineJoin = 'miter'; [...txt].forEach((ch, i) => { g.save(); g.translate(8 + i * 90, 6); g.beginPath(); STROKES[ch](g); g.stroke(); g.restore(); }); const m = g.getImageData(0, 0, 170, 100).data; D = (u, v) => { const x = Math.round((v + .85) * 100), y = Math.round((.45 - u) * 100 / .9); return x >= 0 && y >= 0 && x < 170 && y < 100 && m[(y * 170 + x) * 4 + 3] > 120; }; this.dig.set(txt, D);
     }
     return this.art(['N', txt, cx.toFixed(3), cy.toFixed(3), U[0].toFixed(2), U[1].toFixed(2)].join(), (a, b, T) => { const x = a / M - cx, y = b / M - cy; if (!D(x * U[0] + y * U[1], x * R[0] + y * R[1])) return null; const w = .78 + .12 * T.at(a / M, b / M); return [w * .87, w * .86, w * .80]; });
+  }
+  // The bit of runway o before a displaced threshold, v tiles of it in sight before another runway runs across: a white arrow up to it, and a line along the edge. e: which end
+  arrow(o, e, v) {
+    const out = [], A = AXIS[o.axis].u, s = e ? -1 : 1, U = [A[0] * s, A[1] * s], T0 = this.tone(), z = rwPoint(o, e ? o.len : 0), h = Math.min(.42, v * .4), t = v - .16, m = [z[0] + U[0] * v / 2, z[1] + U[1] * v / 2];
+    for (let y = Math.floor(m[1] - 1.9); y <= m[1] + 1.9; y++) for (let x = Math.floor(m[0] - 1.9); x <= m[0] + 1.9; x++) { const cx = z[0] - x, cy = z[1] - y, n = this.art(['A', cx.toFixed(3), cy.toFixed(3), U[0].toFixed(2), U[1].toFixed(2), v.toFixed(2)].join(), (a, b, T) => { const X = a / M - cx, Y = b / M - cy, u = X * U[0] + Y * U[1], c = Math.abs(Y * U[0] - X * U[1]); if (u < 0 || u > v) return null; const g = T.at(a / M, b / M), w = .78 + .12 * g;
+      if (u < .045 && c < .8 || u > .2 && u < t && (u > t - h ? c < (t - u) / h * .2 : c < .045)) return [w * .87, w * .86, w * .80]; return c < .09 ? T0.map(q => q * (.94 + .12 * g)) : null; }); if (n) out.push([n, x, y]); } return out;
   }
   reset() { this.wipes = (this.wipes || 0) + 1; this.slots.clear(); this.nt = 0; this.sx = 0; this.sy = 0; this.data.fill(0); this.stale = true; this.dirty = []; for (const k in this.atlas.sprites) if (k.startsWith('pv_') || k.startsWith('sg_')) delete this.atlas.sprites[k]; this.ramps(); this.wedges(); }
   // tiles fill the page from the top, signs from the bottom

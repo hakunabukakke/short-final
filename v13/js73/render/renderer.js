@@ -339,6 +339,7 @@ export class Renderer {
       if (i === 0) t = 'thr_lo'; else if (j === 0) t = 'thr_hi'; else if (i === 1) { if (own0) t = base[0]; else this.later.push([0, k]); } else if (j === 1) { if (own1) t = base[1]; else this.later.push([1, n - 1 - k]); } else if (hid(k, k + 1) || i < 3 && off[0] > 0 || j < 3 && off[1] > 0 ? !(i === 2 && sfx[0] || j === 2 && sfx[1]) : false) ; else if (i === 2 && sfx[0]) t = 'l' + sfx[0] + '_lo'; else if (j === 2 && sfx[1]) t = 'l' + sfx[1] + '_hi'; else if (n >= 16 && (k === 4 || k === 7)) t = 'tdz_lo'; else if (n >= 16 && (e === 4 || e === 7)) t = 'tdz_hi'; else if (k === 6) t = 'aim_lo'; else if (e === 6) t = 'aim_hi';
       if (o.axis) this.put(g, p + t, o.x, o.y + k, 0, null, null, md, 0); else this.put(g, p + t, o.x + k, o.y, 0, null, null, md, 0);
     }
+    for (const e of [0, 1]) if (off[e] > 0) { const v = Math.min(...un.map(([p, q]) => e ? L0 - q : p)) + .64; if (v > .4) for (const [t, x, y] of this.paver.arrow(o, e, v)) this.put(g, t, x, y, 0, null, null, md, 0); } // the threshold is displaced past a crossing
     for (const [e, k] of this.later) this.digits(o, e, nm[e].slice(0, 2), k - 1, g, md);
   }
   // a number no ready-made picture has, painted digit by digit: e the end it is read from, k how far in from it
@@ -415,7 +416,7 @@ export class Renderer {
 
   frame(game, dt) {
     if (!this.ok || !game) return; const gl = this.gl, st = game.state; this.time += dt; this.simT = game.x.sim; this.resize();
-    this.orders = game.x.orders; const tint = (st.paintRev || 0) + st.icao + (st.own ? st.own.c1 + st.own.c2 : ''); if (st.mapRev !== this.rev || this.revOf !== game || this.tint !== tint) { this.tint = tint; this.own = st.own; this.rebuild(st, game); this.revOf = game; }
+    this.orders = game.x.orders; this.fair = game.x.show && game.x.show.T; const tint = (st.paintRev || 0) + st.icao + (st.own ? st.own.c1 + st.own.c2 : ''); if (st.mapRev !== this.rev || this.revOf !== game || this.tint !== tint) { this.tint = tint; this.own = st.own; this.rebuild(st, game); this.revOf = game; }
     const amb = this.light(st), s = this.cam.s, v = this.view, budget = (this.touch ? 2.1e6 : 5.5e6) * this.q, r = s >= 1 ? 1 : Math.min(1, Math.sqrt(budget / (v.w * v.h))), K = s >= 1 ? 1 : s * r, direct = K === s, sc = s / K, up = K >= 1;
     // K = scene pixels per art pixel. The scene is drawn small and enlarged with crisp edges whenever that is cheaper.
     const size = x => direct ? x + (x & 1) : Math.ceil((Math.ceil(x / sc) + 3) / 16) * 16; this.target(size(v.w), size(v.h)); const W = this.fw, Hh = this.fh; this.K = K;
@@ -585,6 +586,7 @@ export class Renderer {
       const c = Math.cos(a.hdg), s = Math.sin(a.hdg), g = this.lean > 1 ? .5 : .26, L = Math.min(a.run, 34), col = a.sm.map((q, i) => q * Math.min(1, this.amb[i])); for (let d = .45 + a.run % g; d < L; d += d < 6 ? g / 2 : g) { const x = a.x - c * d, y = a.y - s * d; if (!this.seen(x, y, a.z)) continue; const k = d / 34; this.glow(this.partB, x, y, a.z + .04 - k * .25, 8 + k * 24, col, (this.lean > 1 ? .95 : .8) * Math.min(1, .45 + d) * Math.pow(1 - k, 1.3), 3, 0, .4); } }
     const CAR = this.CAR || (this.CAR = ['#c23b32', '#e8e6df', '#2f5f9e', '#3a3d42', '#9aa1a8', '#d9a62e', '#3f7a52', '#7a3f2c'].map(hexU8));
     this.iceTrucks(st, D, Sh, nt); this.trains(st, D);
+    { const W = this.fair; if (W && W.length && this.ready('tents_r0')) for (const [t, n, k] of W) { const x = t % N + .5, y = ((t / N) | 0) + .5; if (this.seen(x, y, 0)) this.put(D, n + '_r' + (k ? 0 : 1), x, y, 0, null, null, 0, 0); } } // the fair at the airshow
     for (const v of st.vehicles) { if (!this.seen(v.x, v.y, 0) || this.rigged.has(v.id)) continue; const h = ((Math.round(v.hdg / TAU * 16) % 16) + 16) % 16, n = 'v_' + (LOOK[v.kind] || v.kind) + '@' + h; const tn = angDiff(h * TAU / 16, v.hdg); this.put(D, n, v.x, v.y, 0, CAR[(v.c || 0) & 7], null, 0, 0, 0, tn, 4); if (v.inc || v.kind === 'amb') { const f = (t * 3.2 + v.id * .37) % 1, k = v.kind === 'recov' || v.kind === 'pushback' ? 0 : 1, q = f < .5 ? 1 : -1; this.glow(GL, v.x - Math.sin(v.hdg) * .07 * q, v.y + Math.cos(v.hdg) * .07 * q, .24, k ? 9 : 7, k ? (q > 0 ? [255, 40, 30] : [70, 120, 255]) : [255, 170, 40], f % .5 < .3 ? 1 : .1, 0, 0, .3); } this.put(Sh, n + '~s', v.x, v.y, 0, null, null, 0, 0, 0, tn); if (nt > .3) { const x = v.x + Math.cos(v.hdg) * .42, y = v.y + Math.sin(v.hdg) * .42; this.glow(this.poolD, x, y, .03, 20, [255, 236, 190], .7 * nt, 2, 10); } if (v.busy && !v.inc && v.kind !== 'amb' && v.kind !== 'car' && v.kind !== 'taxi' && v.kind !== 'van' && (t * 2 + v.id * .3) % 1 < .25) this.glow(GL, v.x, v.y, .22, 6, [255, 170, 40], .9, 0, 0, .3); }
     for (const id in st.objects) {
       const o = st.objects[id];

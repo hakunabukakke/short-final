@@ -64,17 +64,31 @@ export function openOffer(ui, id) {
     };
   } });
 }
+// Contracts that are complete: do they get another term? Comes up by itself, one card for each airline that asks.
+export const asking = ui => (ui.game.state.contracts || []).filter(c => c.ask);
+export function openRenew(ui) {
+  if (!asking(ui).length) return; ui.wins.show('renew', { title: 'Renew the contract?', icon: 'contracts', width: 440, fresh: true, build(body) {
+    const list = h('div', { class: 'cards' }), all = btn('Renew them all', () => { for (const c of asking(ui)) ui.game.answerContract(c.id, true); ui.toast('All of them stay', 'good'); ui.wins.done('renew'); }, { cls: 'primary' }), foot = h('div', { class: 'row wrap end' }, all);
+    const say = (id, yes) => { const c = asking(ui).find(c => c.id === id), a = c && airlineOf(c.airline); if (c && ui.act('answerContract', id, yes).ok) ui.toast(yes ? a.name + ' stays for ' + AGAIN + ' more days' : a.name + ' says goodbye', yes ? 'good' : 'warn'); up(); };
+    body.append(list, foot, h('p', { class: 'mut', text: 'They keep flying until you answer. If you say nothing by midnight, they stay.' }));
+    function up() {
+      const L = asking(ui); if (!L.length) return ui.wins.done('renew'); show(foot, L.length > 1);
+      keyed(list, L, c => c.id, c => { const a = airlineOf(c.airline), dl = h('dl', { class: 'kv' }); kv(dl, [['Bonus paid', money(c.ask.bonus)], ['New term', plural(AGAIN, 'day')], ['New fee', money(c.fee) + ' a turn' + (c.fee === c.ask.fee ? '' : ', was ' + money(c.ask.fee))], ['Worth', money(c.fee * c.perDay) + ' a day'], ['Flying', facts(c)], ['Happiness', Math.round(c.happy) + '%']]); return h('article', { class: 'card' }, deal(c, a), dl, h('div', { class: 'row wrap end' }, btn('Let them go', () => say(c.id, false)), btn('Renew', () => say(c.id, true), { cls: 'primary' }))); }, () => {});
+    }
+    return up;
+  } });
+}
 export function openContract(ui, id) {
   const get = () => (ui.game.state.contracts || []).find(o => o.id === id), c = get(); if (!c) return; const a = airlineOf(c.airline);
   ui.wins.show('contract', { title: a.name, icon: 'contracts', width: 440, fresh: true, build(body) {
-    const hb = bar('hap'), ob = bar('ont'), hv = h('span', { class: 'num' }), ov = h('span', { class: 'num' }), dl = h('dl', { class: 'kv' }), mh = h('h3', { class: 'sec', text: 'What they think, today and yesterday' }), mo = h('div', { class: 'why' }), rn = btn('', () => { ui.act('letRunOut', id, !(get() || {}).last); ui.refresh(); }, { cls: 'wide' });
+    const hb = bar('hap'), ob = bar('ont'), hv = h('span', { class: 'num' }), ov = h('span', { class: 'num' }), dl = h('dl', { class: 'kv' }), mh = h('h3', { class: 'sec', text: 'What they think, today and yesterday' }), mo = h('div', { class: 'why' }), rn = btn('', () => { const c = get() || {}; if (c.ask) ui.act('answerContract', id, false); else ui.act('letRunOut', id, !c.last); ui.refresh(); }, { cls: 'wide' });
     body.append(deal(c, a), hero(c.type, a), h('div', { class: 'meters' }, h('span', { text: 'Happiness' }), hb, hv, h('span', { text: 'On time' }), ob, ov), mh, mo, dl, rn,
       h('div', { class: 'row wrap end' }, askBtn('End it now', () => `End the ${a.name} contract early? The penalty is ${money(ui.game.breakFee(id))} and you lose the bonus. Letting it run out costs nothing.`, 'End contract', () => { if (ui.act('cancelContract', id).ok) ui.wins.done('contract'); }, { cls: 'quiet' })));
     return () => {
       const c = get(); if (!c) return ui.wins.done('contract'); hb.set(c.happy / 100); ob.set(c.onTime); set(hv, Math.round(c.happy)); set(ov, pct(c.onTime)); cls(hb, 'low', c.happy < 40); cls(ob, 'low', c.onTime < .6);
-      kv(dl, [['Fee', money(c.fee) + ' a turn'], ['Flying', facts(c)], ['Arrives', (c.slots || []).map(clock).join(', ')], ['Turns flown', num(c.flown || 0)], ['Earned with them', c.earned ? money(c.earned) : null], ['Here since', c.began ? 'Day ' + dayOf(c.began) + (c.renewed ? ', renewed ' + (c.renewed === 1 ? 'once' : c.renewed + ' times') : '') : null], ['Cancelled', c.cancelled ? num(c.cancelled) : null], ['Days left', c.daysLeft != null ? num(Math.max(0, Math.ceil(c.daysLeft))) : null], ['Bonus when completed', money(bonusOf(c)) + (c.happy < FAIR ? `, full ${money(bonusFull(c))} from ${FAIR} happiness` : '')], ['Penalty if it ends early', money(penaltyOf(c))], ['After that', c.last ? 'They leave' : c.happy >= 45 ? `Renews for ${AGAIN} days` : 'Too unhappy to renew']].filter(r => r[1]));
+      kv(dl, [['Fee', money(c.fee) + ' a turn'], ['Flying', facts(c)], ['Arrives', (c.slots || []).map(clock).join(', ')], ['Turns flown', num(c.flown || 0)], ['Earned with them', c.earned ? money(c.earned) : null], ['Here since', c.began ? 'Day ' + dayOf(c.began) + (c.renewed ? ', renewed ' + (c.renewed === 1 ? 'once' : c.renewed + ' times') : '') : null], ['Cancelled', c.cancelled ? num(c.cancelled) : null], ['Days left', c.daysLeft != null ? num(Math.max(0, Math.ceil(c.daysLeft))) : null], ['Bonus when completed', money(bonusOf(c)) + (c.happy < FAIR ? `, full ${money(bonusFull(c))} from ${FAIR} happiness` : '')], ['Penalty if it ends early', money(penaltyOf(c))], ['After that', c.last ? 'They leave' : c.happy >= 45 ? `They ask for ${AGAIN} more days` : 'Too unhappy to renew']].filter(r => r[1]));
       const M = ui.game.mood(c); show(mh, M.length); show(mo, M.length); keyed(mo, M, m => m.k, m => { const v = h('span', { class: 'num' }), t = h('small', { class: 'mut' }), n = h('div', {}, h('div', { class: 'moodl' }, h('span', { class: 'grow', text: m.name }), v), t); n.v = v; n.t = t; return n; }, (n, m) => { set(n.v, (m.v > 0 ? '+' : '\u2212') + Math.abs(m.v).toFixed(1)); cls(n.v, 'neg', m.v < 0); set(n.t, m.hint || ''); show(n.t, m.hint); });
-      set(rn.lastChild, c.last ? 'Renew after all' : 'Let it run out');
+      set(rn.lastChild, c.ask ? 'Do not renew' : c.last ? 'Ask me when it ends' : 'Let it run out');
     };
   } });
 }

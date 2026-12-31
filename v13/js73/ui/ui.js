@@ -15,6 +15,7 @@ import { airline } from './panels_airline.js';
 import { settings, help, menu, works, inspect } from './panels_misc.js';
 import { dev } from './panels_dev.js';
 import { paper, welcome, TIPS } from './news.js';
+import { openRenew } from './panels_detail.js';
 
 const SHORT = { // what it is for, in one breath; shown on the build cards. The full description is in config
   taxi: 'Lets aircraft roll between the runway and the stands', runway: 'For landing and taking off. Longer takes bigger aircraft', apron: 'Plain concrete. Trucks drive faster on it',
@@ -440,7 +441,13 @@ const cut = r && (r.ok || r.busy) ? this.game.strandText(r.cut) : ''; return (cu
     if (this.modal || !this.queue.length || this.placement) return; const make = this.queue.shift();
     const el = make(() => { el.remove(); this.modal = null; cls(this.root, 'modal', false); cls(this.root, 'welcoming', false); this.numbers(); }); this.modal = el; cls(this.root, 'modal', true); cls(this.root, 'welcoming', el === this.welcomeEl); this.modalRoot.append(el); if (el.fit) el.fit();
   }
+  // A contract has run its term and the airline would like to stay: ask, as soon as nothing else is open. Once for each; closed without an answer it does not come back.
+  renewals() {
+    const L = this.game.state.contracts.filter(c => c.ask); if (!L.length || this.modal || this.queue.length || this.wins.open.size || this.trayCat || this.tool.current || this.placement) return;
+    const S = this.rnSeen || (this.rnSeen = new Set()), k = c => c.id + ':' + Math.round(c.ends); if (L.every(c => S.has(k(c)))) return; for (const c of L) S.add(k(c)); this.sound('paper'); openRenew(this);
+  }
   tips() {
+    this.renewals();
     if (this.tip && !this.coach.hidden && !this.tip.when(this.game.state, this, this.real)) show(this.coach, false); // the moment has passed
     if (!this.settings.tips || this.modal || !this.coach.hidden || this.wins.open.size || this.trayCat || this.tool.current || this.real < (this.tipAt || 0)) return;
     const seen = this.settings.tipsSeen || [], s = this.game.state, t = TIPS.find(t => !seen.includes(t.id) && t.when(s, this, this.real)); if (!t) return;
