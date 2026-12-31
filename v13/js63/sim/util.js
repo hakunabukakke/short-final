@@ -80,5 +80,5 @@ export function unpackArr(s, T, len) {
 export const fitsLen = (rw, type) => effLen(rw) >= AIRCRAFT[type].rwy || !!rw.old && rw.old.includes(type);
 // Two spots of a GA ramp make room for one light jet: with somebody that wide on one of them, the other stays empty.
 const WIDE = t => AIRCRAFT[t].span > 13.2;
-export function roomFor(g, s, type) { if (!s.par) return true; const m = g._stands.find(q => q.par === s.par && q.k === (s.k ^ 1)), a = m && m.aircraft && g._ac.get(m.aircraft); return !a || !WIDE(type) && !WIDE(a.type); }
+export function roomFor(g, s, type) { if (!s.par || s.rot > 3) return true; const m = g._stands.find(q => q.par === s.par && q.k === (s.k ^ 1)), a = m && m.aircraft && g._ac.get(m.aircraft); return !a || !WIDE(type) && !WIDE(a.type); }
 export const effLen = rw => Math.max(rw.len, rw.legacy || 0);

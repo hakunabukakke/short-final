@@ -47,7 +47,7 @@ async function boot() {
   const local = store.get(KEY); app.bootAt = +store.get(KEY + '.at') || 0; let game = null, fresh = false;
   for (const s of [snap, local]) { if (!s || game) continue; try { const o = typeof s === 'string' ? JSON.parse(s) : s; game = Game.load(o); if (o.held) game.setSpeed(o.held); } catch (e) { console.warn('save not readable', e); } }
   if (!game) { game = new Game({ seed: (Math.random() * 1e9) | 0, name: 'Short Final', icao: 'CYSF', starter: true, start: 'field' }); fresh = true; }
-  for (const o of Object.values(game.state.objects)) if (/^(concourse_lc?|apm)$/.test(o.type)) app.renderer.ready(o.type);
+  for (const o of Object.values(game.state.objects)) if (app.renderer.late(o)) app.renderer.ready(o.type + '_r' + (o.rot || 0));
   if (game.state.aircraft.some(a => !app.renderer.ready(a.type))) { msg.textContent = 'Fetching the big ones'; await Promise.race([app.renderer.rest.then(() => Promise.all(game.state.aircraft.map(a => { const s = app.renderer.atlas.sprites[a.type + '@0']; return s && app.renderer.atlas.want(s.page); }))), new Promise(r => setTimeout(r, 9000))]); }
   app.game = game; app.fresh = fresh; app.tool = new ToolState(app); if (hot && hot.snapshot) hot.snapshot(() => ({ save: app.fresh ? null : app.game.save() }));
   app.ui = new UI($('ui'), {

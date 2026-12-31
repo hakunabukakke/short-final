@@ -31,7 +31,7 @@ export function touching(o, rot) {
 
 // Quarters of tiles covered by buildings that are turned 45 degrees, per game state: tile -> mask. skip: leave one building out.
 const TAKEN = new WeakMap(), takenOf = st => TAKEN.get(st) || new Map();
-function takeQuarters(st, skip) { const m = new Map(); for (const id in st.objects) { const o = st.objects[id]; if (o.id === skip) continue; if (isSlant(o)) { for (const [x, y, q] of quartersD(o)) if (inMap(x, y)) m.set(idx(x, y), (m.get(idx(x, y)) || 0) | q); } else if (o.cut) for (const t of o.cut) m.set(t, 15); } TAKEN.set(st, m); return m; }
+function takeQuarters(st, skip) { const m = new Map(); for (const id in st.objects) { const o = st.objects[id]; if (o.id === skip || o.par) continue; if (isSlant(o)) { for (const [x, y, q] of quartersD(o)) if (inMap(x, y)) m.set(idx(x, y), (m.get(idx(x, y)) || 0) | q); } else if (o.cut) for (const t of o.cut) m.set(t, 15); } TAKEN.set(st, m); return m; }
 // Straight and angled wings that share a corner are joined there, as long as nothing else stands in the wedge between them.
 let MV = 0; // the one that is being moved: where it stands now does not count
 const wings = (g, o) => [...(g._byKind.term || []), ...(g._byKind.concourse || [])].filter(p => p !== o && p.id !== o.id && p.id !== MV);
@@ -74,7 +74,7 @@ function ramps(g) {
   const st = g.state, O = st.objects; let any = false; for (const id in O) { const o = O[id]; if (o.type === 'garamp') any = true; else if (o.par && !(O[o.par] && O[o.par].type === 'garamp')) delete O[id]; } if (!any) return;
   for (const id in O) {
     const o = O[id]; if (o.type !== 'garamp') continue; const P = gaParts(o), kids = kidsOf(g, o), lay = ([x, y], k, id) => { const t = idx(x, y); st.ground[t] = k; st.occ[t] = id; st.scen[t] = 0; st.look[t] = 0; }; for (const p of [...P.in, ...P.out]) lay(p, G.TAXI, o.id); if (P.isle) lay(P.isle, G.BUILDING, o.id);
-    P.spots.forEach(([x, y], k) => { let s = kids.find(q => q.k === k); if (!s) { const i = newId(g); s = O[i] = { id: i, type: 'gaspot', par: o.id, k, x, y, w: 1, h: 1, rot: 0, builtAt: o.builtAt, paid: 0, size: 'S', kind: 'ga', gate: false, linked: false, aircraft: 0, bridge: 0, code: '' }; } s.x = x; s.y = y; s.rot = P.face / 2; if (o.shut) s.shut = 1; else delete s.shut; lay([x, y], G.STAND, s.id); });
+    P.spots.forEach(([x, y], k) => { let s = kids.find(q => q.k === k); if (!s) { const i = newId(g); s = O[i] = { id: i, type: 'gaspot', par: o.id, k, x, y, w: 1, h: 1, rot: 0, builtAt: o.builtAt, paid: 0, size: 'S', kind: 'ga', gate: false, linked: false, aircraft: 0, bridge: 0, code: '' }; } s.x = x; s.y = y; s.rot = P.face & 1 ? 4 + (P.face - 1) / 2 : P.face / 2; if (P.face & 1) Object.assign(s, { da: x + y, db: y - x - 1, dA: 2, dB: 2 }); else { delete s.da; delete s.db; delete s.dA; delete s.dB; } if (o.shut) s.shut = 1; else delete s.shut; lay([x, y], G.STAND, s.id); });
   }
 }
 
@@ -103,7 +103,7 @@ export function trimRamps(g) {
 export function refresh(g) {
   ramps(g); const st = g.state, { ground, occ, objects } = st, K = {}, add = (k, o) => (K[k] || (K[k] = [])).push(o); g._rws = []; g._stands = [];
   for (const id in objects) { const o = objects[id], I = ITEMS[o.type]; if (o.type === 'runway') g._rws.push(o); else if (I.size) g._stands.push(o); else { add(o.type, o); const k = kindOf(o); if (k !== o.type) add(k, o); add('any', o); } }
-  g._byKind = K; g._graph = null; g._q4 = takeQuarters(st); g._wall = new Set(); for (const o of K.any || []) if (isSlant(o)) for (const [x, y] of quartersD(o)) if (inMap(x, y) && occ[idx(x, y)] !== o.id) g._wall.add(idx(x, y));
+  g._byKind = K; g._graph = null; g._q4 = takeQuarters(st); g._wall = new Set(); for (const o of K.any || []) if (isSlant(o) && !o.par) for (const [x, y] of quartersD(o)) if (inMap(x, y) && occ[idx(x, y)] !== o.id) g._wall.add(idx(x, y));
   // Roads joined to the highway
   const RL = graphOf(g).roads;
   if (st.shutT) { st.shutT = st.shutT.filter(t => ground[t] === G.TAXI); if (!st.shutT.length) st.shutT = undefined; } if (!g.x.orders || !g.x.orders.length) g._rsv = rsv(g);
@@ -297,10 +297,18 @@ const laySpur = (st, s) => { if (s.road) { for (const t of s.clr) st.scen[t] = 0
 function planTurned(g, item, I, x, y, rot, free) {
   const [A, B] = sizeD(item, rot), ac = x + y + 1, bc = y - x, k = rot & 3; let best = null, bs = 1e9;
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-    const o = boxD(item, rot, Math.round(ac - A / 2) + i, Math.round(bc - B / 2) + j); if (I.size && !((k & 1 ? A : B) & 1)) { const ea = k === 0 ? o.da - 1 : k === 2 ? o.da + A + 1 : o.da + A / 2, eb = k === 1 ? o.db - 1 : k === 3 ? o.db + B + 1 : o.db + B / 2; if ((ea - 1 - eb) & 1) continue; }
+    const o = boxD(item, rot, Math.round(ac - A / 2) + i, Math.round(bc - B / 2) + j); if (I.size && !((k & 1 ? A : B) & 1)) { const ea = k === 0 ? o.da - 1 : k === 2 ? o.da + A + 1 : o.da + A / 2, eb = k === 1 ? o.db - 1 : k === 3 ? o.db + B + 1 : o.db + B / 2; if ((ea - 1 - eb) & 1) continue; } if ((item === 'garamp' || I.lane) && !((o.da - o.db) & 1)) continue; // their lanes run through the middles of tiles
     const r = turnedAt(g, item, I, o, free), d = Math.hypot(o.da + A / 2 - ac, o.db + B / 2 - bc), s = d - (r.ok ? 3 : 0) - (r.preview.connects ? 1.2 - (r.preview.spur ? .1 * r.preview.spur.n : 0) : 0) - (r.preview.gate ? 1.2 : 0) - (r.preview.flush ? .8 : 0) - (r.preview.link ? .9 : 0) - (r.preview.line ? .5 : 0); if (s < bs - 1e-9) { bs = s; best = r; }
   } return best;
 }
+// Does a GA ramp or a de-ice bay meet the taxiway where its lanes come out?
+function lanesOn(g, item, I, o, preview) {
+  const st = g.state;
+  if (item === 'garamp') { const P = gaParts(o), b = (P.d + 4) & 7, C = graphOf(g), T = ([a, c]) => { const e = [a + D8[b][0], c + D8[b][1]]; return inMap(...e) && st.ground[idx(...e)] === G.TAXI && !C.lanes.has(idx(...e)) && !!C.hasRw[C.comp[idx(...e)]]; }; preview.connects = T(P.in[0]) && T(P.out[0]); preview.why = preview.connects ? null : 'The long open side needs a taxiway at both of its ends'; }
+  if (I.lane) { const l = laneOf(o), [p, , q] = l, d = [l[1][0] - l[0][0], l[1][1] - l[0][1]], T = (a, b) => inMap(a, b) && st.ground[idx(a, b)] === G.TAXI; preview.connects = T(p[0] - d[0], p[1] - d[1]) && T(q[0] + d[0], q[1] + d[1]); }
+}
+// buildings that work only beside a road
+const BYROAD = new Set(['hotel', 'corp', 'fbo', 'lounge']);
 function planArc(g, item, I, x, y, rot, free) {
   const [mx, my] = arcPoint({ type: item, rot, ax: 0, ay: 0 }, .5, .5), ex = x + .5 - mx, ey = y + .5 - my, x0 = Math.round(ex), y0 = Math.round(ey); let best = null, bs = 1e9;
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const r = turnedAt(g, item, I, arcBox(item, rot, x0 + i, y0 + j), free), s = Math.hypot(x0 + i - ex, y0 + j - ey) - (r.ok ? 3 : 0) - (r.preview.link ? 2.5 : 0); if (s < bs - 1e-9) { bs = s; best = r; } } return best;
@@ -313,9 +321,11 @@ function turnedAt(g, item, I, o, free) {
     const two = t >= 0 && ((q & m) || v === G.STAND) && (!why || /^There is/.test(why)) && !((C.get(t) || 0) & m) && !(isDiag(st.objects[st.occ[t]] || o) && !(q & m)); if (two) why = sharesTile(g, o, a, b, m) ? null : why || 'There is a stand in the way';
     tiles.push({ x: a, y: b, ok: !why, why }); if (why) continue; if (two && st.occ[t]) { if (own) cut.push(t); continue; } if (own) put.push(t); else if (st.scen[t]) clr.push(t); cost += clearCost(st.scen[t]);
   }
+  if (I.lane) for (const [a, b] of laneOf(o)) { const t = inMap(a, b) ? idx(a, b) : -1; if (t >= 0 && st.ground[t] === G.TAXI && !st.occ[t] && (free || ownedAt(st, a, b))) { tiles.push({ x: a, y: b, ok: true }); continue; } const why = t < 0 ? 'Off the map' : freeTile(st, a, b, free); tiles.push({ x: a, y: b, ok: !why, why }); if (!why) { clr.push(t); cost += clearCost(st.scen[t]); } }
   let reason = sum(tiles); const preview = {}, wall = p => p && isDiag(p) && sharesWall(o, p);
   if (I.size) { setTail(o, t => st.ground[t] === G.TAXI, N); const e = standEntry(o); preview.gate = isGate(st, o, I.kind); preview.nogate = preview.gate ? null : noGate(st, o, I.kind); preview.connects = e >= 0 && st.ground[e] === G.TAXI && !!graphOf(g).hasRw[graphOf(g).comp[e]]; preview.entry = e >= 0 ? { x: e % N, y: Math.floor(e / N) } : null; preview.flush = g._stands.some(s => wall(s) && s.rot === o.rot && (o.rot & 1 ? s.db === o.db : s.da === o.da)); }
   if (I.terminal || I.concourse) for (const p of wings(g, o)) { const L = linkOf(st, o, p); if (L) { preview.link = L; break; } }
+  if (!I.size && (I.spaces || BYROAD.has(item))) preview.connects = touching(o, -1).some(t => isRoad(st.ground[t])); if (item === 'lounge') preview.ramps = g._stands.filter(s => s.kind === 'ga' && rampW(s) < 3 && Math.hypot(centreOf(s)[0] - centreOf(o)[0], centreOf(s)[1] - centreOf(o)[1]) <= 7).length; lanesOn(g, item, I, o, preview);
   if (I.size) ; else if (I.terminal) { preview.connects = touching(o, o.rot).some(t => isRoad(st.ground[t])); preview.flush = [...(g._byKind.concourse || []), ...g._stands].some(wall); }
   else if (I.concourse) { const L = [...(g._byKind.term || []), ...(g._byKind.concourse || [])]; preview.flush = L.some(wall); preview.line = L.some(p => wall(p) && (p.db === o.db && p.dB === o.dB || p.da === o.da && p.dA === o.dA)); preview.connects = preview.flush || !!preview.link || touching(o, -1).some(t => { const p = st.objects[st.occ[t]], J = p && !isArc(p) && !isArc(o) && ITEMS[p.type]; return J && (J.terminal || J.concourse); }); if (!reason && !preview.connects && !I.train) reason = 'A concourse must touch a terminal, another concourse or a train station'; if (I.train && !preview.connects) preview.why = (g._trains || []).some(q => q.ok) ? 'Trains run here from your other stations. Build concourses onto it' : 'Put one station against a terminal too, so that trains can run here'; }
   return addSpur(g, { ok: !reason, reason, cost, tiles: strip(tiles), x: o.x, y: o.y, w: o.w, h: o.h, da: o.da, db: o.db, dA: o.dA, dB: o.dB, ax: o.ax, ay: o.ay, preview, put, clr, cut: cut.length ? cut : undefined, count: 1 }, o, free);
@@ -338,8 +348,7 @@ function planAt(g, item, I, x, y, rot, free) {
   if (I.size) { setTail(o, t => st.ground[t] === G.TAXI, N); const e = standEntry(o); preview.gate = isGate(st, o, I.kind); preview.nogate = preview.gate ? null : noGate(st, o, I.kind); preview.connects = e >= 0 && st.ground[e] === G.TAXI && !!graphOf(g).hasRw[graphOf(g).comp[e]]; preview.entry = e >= 0 ? { x: e % N, y: Math.floor(e / N) } : null; }
   else if (I.terminal) preview.connects = touching(o, rot).some(t => isRoad(st.ground[t])); else if (I.spaces || item === 'hotel' || item === 'corp' || item === 'fbo' || item === 'lounge') preview.connects = touching(o, -1).some(t => isRoad(st.ground[t])); if (item === 'lounge') preview.ramps = g._stands.filter(s => s.kind === 'ga' && rampW(s) < 3 && Math.hypot(centreOf(s)[0] - o.x - o.w / 2, centreOf(s)[1] - o.y - o.h / 2) <= 7).length;
   if (I.terminal || I.concourse) for (const p of wings(g, o)) { const L = linkOf(st, o, p); if (L) { preview.link = L; break; } }
-  if (item === 'garamp') { const P = gaParts(o), b = (P.d + 4) & 7, C = graphOf(g), T = ([a, c]) => { const e = [a + D8[b][0], c + D8[b][1]]; return inMap(...e) && st.ground[idx(...e)] === G.TAXI && !C.lanes.has(idx(...e)) && !!C.hasRw[C.comp[idx(...e)]]; }; preview.connects = T(P.in[0]) && T(P.out[0]); preview.why = preview.connects ? null : 'The long open side needs a taxiway at both of its ends'; }
-  if (I.lane) { const [p, , q] = laneOf(o), d = rot & 1 ? [0, 1] : [1, 0], T = (a, b) => inMap(a, b) && st.ground[idx(a, b)] === G.TAXI; preview.connects = T(p[0] - d[0], p[1] - d[1]) && T(q[0] + d[0], q[1] + d[1]); }
+  lanesOn(g, item, I, o, preview);
   if (I.concourse) { preview.connects = !!preview.link || touching(o, -1).some(t => { const q = st.objects[st.occ[t]], J = q && !isArc(q) && ITEMS[q.type]; return J && (J.terminal || J.concourse); }); if (!reason && !preview.connects && !I.train) reason = 'A concourse must touch a terminal, another concourse or a train station'; if (I.train && !preview.connects) preview.why = (g._trains || []).some(q => q.ok) ? 'Trains run here from your other stations. Build concourses onto it' : 'Put one station against a terminal too, so that trains can run here'; }
   return addSpur(g, { ok: !reason, reason, cost, tiles: strip(tiles), x: x0, y: y0, w, h, preview, put, cut: cut.length ? cut : undefined, count: 1 }, o, free);
 }

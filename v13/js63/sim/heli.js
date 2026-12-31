@@ -2,7 +2,7 @@
 // They fly in along a line of their own that keeps off the runways and over low ground, hover, set down on a pad and leave the same way.
 // Phases: h_wait (still to come), h_in, h_down, turnaround (on the pad), h_up, h_out, away (out with sightseers, the pad is kept).
 import { AIRCRAFT, DESTS, ITEMS, N } from '../config.js';
-import { AXIS, rwOrg } from './geom.js';
+import { AXIS, rwOrg, centreOf, onPlan } from './geom.js';
 import { TAU, clamp, rr, ri, pick, chance, turnTo, angDiff, pad2 } from './util.js';
 import { earn, addRating, useFuel } from './economy.js';
 import { news } from './news.js';
@@ -16,8 +16,7 @@ const list = g => g.state.helis || (g.state.helis = []);
 export const padsOf = g => { const out = []; for (const id in g.state.objects) { const o = g.state.objects[id]; if (ITEMS[o.type].pads) out.push(o); } return out; };
 // The middles of the spots, in tiles. As drawn in tools/bake/models_pad.py, turned with the building.
 export function spotsOf(o) {
-  if (o.type === 'pad') return [[o.x + 1, o.y + 1]]; const W = 5, D = 3, r = o.rot & 3;
-  return [16.5, 45, 73.5].map(a => { const x = a / 18, y = 37 / 18, [p, q] = r === 0 ? [x, y] : r === 1 ? [D - y, x] : r === 2 ? [W - x, D - y] : [y, W - x]; return [o.x + p, o.y + q]; });
+  return o.type === 'pad' ? [centreOf(o)] : [16.5, 45, 73.5].map(a => onPlan(o, 5, 3, a / 18, 37 / 18));
 }
 const at = (g, a) => { const o = g.state.objects[a.pad]; return o && ITEMS[o.type].pads ? spotsOf(o)[a.spot] : null; };
 const HOME = new Set(['h_wait', 'h_in', 'h_down', 'turnaround', 'h_up', 'away']), keeps = a => HOME.has(a.phase) || a.phase === 'h_out' && a.hops > 0; // whose pad it is: sightseers come back to theirs
