@@ -61,9 +61,9 @@ async function boot() {
   app.renderer.onThunder = () => setTimeout(() => app.audio.play('thunder'), 700);
   app.area = new Area(app, $('area')); app.start(game, true); bindInput(app, cv); $('load').remove(); document.body.classList.add('on');
   let last = performance.now(), slow = 1, frames = 0, touched = last; for (const e of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'wheel', 'keydown', 'resize', 'orientationchange']) addEventListener(e, () => { touched = performance.now(); }, { capture: true, passive: true });
-  // How many pictures a second are worth the battery: all of them under a finger, half while watching, a few when nothing moves.
+  // How many pictures a second are worth the battery: all of them under a finger, half while watching, all again while something fast is in sight, a few when nothing moves.
   app.pace = now => {
-    if (now - touched < 1100 || app.fling || app.area && app.area.fling || app.ping) return app.renderer.lean > 1 ? 40 : 60; const st = app.game.state, w = st.weather.kind, u = app.ui; if (st.speed || u.board && u.board.el.isConnected) return 30; return !app.area.on && (w === 'rain' || w === 'snow' || w === 'storm') ? 20 : 8;
+    if (now - touched < 1100 || app.fling || app.area && app.area.fling || app.ping) return app.renderer.lean > 1 ? 40 : 60; const st = app.game.state; if (st.speed && !app.area.on && app.renderer.time - (app.renderer.fast ?? -9) < .4) return 60; /* somebody lands or takes off in sight */ const w = st.weather.kind, u = app.ui; if (st.speed || u.board && u.board.el.isConnected) return 30; return !app.area.on && (w === 'rain' || w === 'snow' || w === 'storm') ? 20 : 8;
   };
   const loop = now => {
     requestAnimationFrame(loop); if (document.hidden) return; const fps = app.pace(now), real = (now - last) / 1000; if (real < 1 / fps - .004) return; last = now; const dt = Math.min(real, .1);

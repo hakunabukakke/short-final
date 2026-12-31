@@ -5,7 +5,7 @@
 // further on can still be re-ordered: an arrival is slotted in ahead of departures that have not got there yet, and they wait
 // wherever they happen to be. A runway is only given to someone who can leave it without waiting for an aircraft that itself
 // still needs a runway.
-import { N, AIRCRAFT, G, rwyFt, vRot, vTd, landRoll, takeRoll, isHangar } from '../config.js';
+import { N, AIRCRAFT, G, rwyFt, vRot, vTd, landRoll, takeRoll, isHangar, TAIL } from '../config.js';
 export { vRot, vTd, landRoll };
 import { clamp, angDiff, turnTo, LEN, chance, rnd, SIZE_N, effLen, fitsLen, roomFor } from './util.js';
 import { lookingAhead, graphOf, standEntry, standLinked, parkPoint, route, compilePath, pointAt, bodyAt, speedAt, corners, annotate, endsOf, rwPoint, rwDir, rwAng, rwAlong, qToP, standAng, ahead, noseAt } from './graph.js';
@@ -265,12 +265,11 @@ function landingExits(g, rw, act, type, R) {
   return list;
 }
 // Departure: how to get from a connection to the line-up point. mid: partway down the runway, which is only for when there is a queue, or no other way.
-function departEntry(rw, act, type, c, R) {
+function departEntry(rw, act, type, c, R, full) { // full: not from partway, but back along the runway to its end
   const L = LEN(type), need = AIRCRAFT[type].rwy, q = act ? rw.len - c.p : c.p, Q = (k, l = 0, r) => { const a = rwPoint(rw, qToP(rw, k, act), l); return [a[0], a[1], r]; };
   if (c.end && q < 0) { const line = 1.2 + L / 2; return { cost: 1, pts: c.lat ? [Q(1.6, 0, 1.2), Q(2.8 + L * .3)] : [Q(line)], line: c.lat ? 2.8 + L * .3 : line }; }
   const direct = q + R + .7 + L * .3;
-  const few = q <= 8.5 && rw.len - q >= need + 1; // everybody takes the whole runway; a few tiles from the end nobody asks it to go back for them
-  if (!c.end && (q <= 3.7 || rw.len - q >= need + 1)) return { cost: few && q > 3.7 ? 1.5 + (q - 3.7) * 3 : 1.5, mid: q > 3.7 && !few ? q : 0, pts: [Q(q, 0, R), Q(direct)], line: direct };
+  if (!c.end && (q <= 3.7 || !full && rw.len - q >= need + 1)) return { cost: 1.5, q, mid: q > 3.7 ? q : 0, pts: [Q(q, 0, R), Q(direct)], line: direct };
   const line = 4.0 + .7 + L * .3, side = c.end ? 1 : latSide(rw, c), sg = act ? -1 : 1, u = uTurn(rw, act ? rw.len : 0, sg, side, 1);
   let pts; if (c.end) pts = [...(c.lat ? [Q(rw.len - 1.7, 0, 1.2)] : []), ...u, Q(line)];
   else pts = q >= 5.4 ? [Q(q, 0, R), ...u, Q(line)] : [Q(q, side * .75, .7), ...u.slice(2), Q(line)];
@@ -494,9 +493,12 @@ const forUse = (g, rws, want) => { const no = want === 'arr' ? 'dep' : 'arr', l 
 // while its own kind alone is piling up.
 export const lean = (g, rw, want) => { const r = roleOf(g, rw); return !r || r === want ? 0 : g.x.both === want[0] ? 4 : g.x.pack ? 40 : 14; };
 // Every way onto these runways, as goals for the route search. bestE: the best line-up from a taxiway tile, arriving that way.
+// Who departs from where. Two or three squares from the threshold is the full length (`mid` is 0). From further along everybody taxies to the end, and backtracks on
+// the runway where no taxiway goes there. Only trainers and light twins take an intersection, and only with a line at the runway or with nobody about at all.
+const LIGHT = new Set(['c172', 'pa28', 'sr22', 'be58', 'pa31']);
 function lineUps(g, ac, rws, round = false) {
   const R = RAD[AIRCRAFT[ac.type].stand], goals = new Map(), gr = graphOf(g), info = new Map();
-  for (const rw of rws) { const big = AIRCRAFT[ac.type].engines === 'jet' || AIRCRAFT[ac.type].stand !== 'S', busy = (g._depLoad.get(rw.id) || 0) > 2, load = queueCost(g, rw) + lean(g, rw, 'dep') + (l => l > 9 ? 130 : Math.min(24, l * 3))(windLoss(g, rw, ac.type)), E = gr.conns[rw.id].map(c => [c, departEntry(rw, rw.active, ac.type, c, R)]), plain = !round && E.some(([, e]) => !e.back && !(big && !busy && e.mid)); for (const [c, e] of E) { if (plain && e.back) continue; e.cost += load + (e.mid ? 130 + e.mid * 3 : 0); e.rw = rw; e.c = c; const l = info.get(c.t); if (l) l.push(e); else info.set(c.t, [e]); } }
+  for (const rw of rws) { const n = g._depLoad.get(rw.id) || 0, free = LIGHT.has(ac.type) && (n > 2 || !n && !g._arrLoad.get(rw.id)), load = queueCost(g, rw) + lean(g, rw, 'dep') + (l => l > 9 ? 130 : Math.min(24, l * 3))(windLoss(g, rw, ac.type)), E = gr.conns[rw.id].map(c => [c, departEntry(rw, rw.active, ac.type, c, R, !free)]), plain = !round && E.some(([, e]) => !e.back); for (const [c, e] of E) { if (plain && e.back) continue; e.cost += load + (e.mid ? 6 : 0); e.rw = rw; e.c = c; const l = info.get(c.t); if (l) l.push(e); else info.set(c.t, [e]); } }
   const bestE = (t, dir) => { let b = null; for (const e of info.get(t)) if (turn8(dir, e.c.dir) !== 0 && (!b || e.cost < b.cost)) b = e; return b; };
   for (const t of info.keys()) goals.set(t, dir => { const b = bestE(t, dir); return b ? b.cost + (turn8(dir, b.c.dir) === 1 ? 4 : 0) : -1; });
   return { goals, bestE };
@@ -721,7 +723,7 @@ export function stepAircraft(g, ac, dt) {
       const vt = vTd(ac.type), d = TD - ac.u; ac.speed = vt + clamp((d - 2) / 14, 0, 1) * 1.4; if (ac.u >= -FAR) ac.visible = true; { const k = ac.u < -6 && (ac.slow || ac.u < -9 && rw.user !== ac.id && freeAt(g, rw, ac.id) > etaT(ac) - .15) ? SLOW : 1, v = ac.vk ?? 1; ac.vk = v + clamp(k - v, -.07 * dt, .07 * dt); if (rw.id && ac.vk > SLOW && k === 1 && ac.u < -9 && ac.u > -60 && crossesOf(g, rw).length && finalCheck(g, ac, rw, false)) ac.vk = Math.max(SLOW, ac.vk - .14 * dt); ac.speed *= ac.vk; } // a little slower for the one ahead, gently
       ac.u += ac.speed * dt; placeAir(rw, ac);
       const base = rwAng(rw, ac.act), k = clamp((TD - ac.u) / 4.5, 0, 1), kc = clamp((TD - 4.2 - ac.u) / 4, 0, 1); // straight by the time it is over the runway
-      ac.hdg = turnTo(ac.hdg, base + ac.crab * kc, 1.2 * dt); ac.pitch = .045 + .085 * (1 - k); ac.bank = Math.sin(g.x.sim * 1.7 + ac.id) * .02 * Math.min(1, st.weather.gust / 20) * k;
+      ac.hdg = turnTo(ac.hdg, base + ac.crab * kc, 1.2 * dt); if (TAIL[ac.type]) { ac.pitch = .05 - .025 * (1 - k); ac.tu = 1; } else ac.pitch = .045 + .085 * (1 - k); /* a tail wheel airplane does not flare: on to the main wheels, level */ ac.bank = Math.sin(g.x.sim * 1.7 + ac.id) * .02 * Math.min(1, st.weather.gust / 20) * k;
       const over = ac.u > -3.2 && ac.u < -1 && !ac.ga && crossesOf(g, rw).length > 0 && finalCheck(g, ac, rw, true); if (ac.u > -3.6 && ac.u < -1 && !ac.xk) { ac.xk = 1; if (!ac.emerg && !((ac.gas || 0) > 1) && runwayNeederAhead(g, ac, ac.claims, exitEnd(ac))) { g.debug.ga_exit = (g.debug.ga_exit || 0) + 1; ac.ga = 2; } } // nowhere to turn off: once more round
       if (ac.u > -3.2 && ac.u < -1 && (ac.ga || over || (rw.user && rw.user !== ac.id))) { if (over) g.debug.ga_cross = (g.debug.ga_cross || 0) + 1; else if (!ac.ga) { const u = acById(g, rw.user), k = 'ga_' + (u ? u.phase + (u.rb ? '_back' : '') : 'other'); g.debug[k] = (g.debug[k] || 0) + 1; } else g.debug.ga_wx = (g.debug.ga_wx || 0) + 1; startGoAround(g, ac); break; }
       if (ac.phase === 'approach' && ac.u > TD - 4.2) ac.phase = 'flare';
@@ -733,7 +735,7 @@ export function stepAircraft(g, ac, dt) {
       break;
     }
     case 'rollout': case 'taxi_in': case 'parking': {
-      ac.pitch = Math.max(0, ac.pitch - .14 * dt); ac.bank = 0;
+      ac.pitch = Math.max(0, ac.pitch - .14 * dt); ac.bank = 0; if (ac.tu && (ac.phase !== 'rollout' || ac.speed < vTd(ac.type) * .6)) ac.tu = Math.max(0, ac.tu - .75 * dt); // the tail comes down when the speed is off
       const done = rollAlong(g, ac, dt), c = pathOf(g, ac), stand = st.objects[ac.stand];
       if (ac.phase === 'rollout' && ac.zr > 0) { if (ac.out) { ac.phase = 'taxi_out'; ac.dep = true; ac.runway = ac.out.rw; ac.line = ac.out.line; ac.act = st.objects[ac.out.rw] ? st.objects[ac.out.rw].active : 0; ac.t = 0; delete ac.out; break; } ac.phase = 'taxi_in'; }
       else if (ac.phase === 'taxi_in' && stand && ac.s > c.len - frameOf(stand).n * .75) ac.phase = 'parking';
@@ -754,7 +756,8 @@ export function stepAircraft(g, ac, dt) {
       const a = vr * vr / (2 * Math.max(3, Math.min(takeRoll(ac.type), rw ? rw.len - 4 : 99) - .5)) * Math.min(1, .25 + ac.t / .7);
       ac.speed = ac.phase === 'takeoff' ? ac.speed + a * dt : Math.min(vr + 3, ac.speed + 1.1 * dt);
       ac.u += ac.speed * dt; const p = rw && ac.phase === 'takeoff' ? rwPoint(rw, qToP(rw, ac.u, ac.act)) : [ac.x + Math.cos(ac.hdg) * ac.speed * dt, ac.y + Math.sin(ac.hdg) * ac.speed * dt]; ac.x = p[0]; ac.y = p[1];
-      if (ac.speed > vr * .86) ac.pitch = Math.min(.19, ac.pitch + .3 * dt);
+      if (TAIL[ac.type] && ac.phase === 'takeoff') { if (ac.speed > vr * .38) ac.tu = Math.min(1, (ac.tu || 0) + .9 * dt); if (ac.speed > vr * .9) ac.pitch = Math.min(.06, ac.pitch + .15 * dt); } // tail up first, then it flies off level
+      else if (ac.speed > vr * .86) ac.pitch = Math.min(.19, ac.pitch + (TAIL[ac.type] ? .12 : .3) * dt);
       if (ac.phase === 'takeoff' && ac.speed >= vr) { ac.phase = 'climb'; ac.cl = 0; ac.gu = 0; onAirborne(g, ac); }
       if (ac.phase === 'climb') {
         ac.cl = Math.min(.2, ac.cl + .13 * dt); ac.z += ac.speed * ac.cl * dt; ac.gu += dt; if (ac.gu > .8) ac.gear = Math.max(0, ac.gear - .7 * dt);

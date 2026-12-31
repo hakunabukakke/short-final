@@ -333,3 +333,6 @@ export const TIME = {
   minPerSec: 2,          // game minutes per real second at speed 1 (a day is 12 real minutes)
   speeds: [0, 1, 2, 4],
 };
+
+// Airplanes on a tail wheel, and how steeply they sit on it (radians, as modelled in tools/bake).
+export const TAIL = { dc3: .192, dhc2: .188, lanc: .205 };

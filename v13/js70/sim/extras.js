@@ -72,8 +72,10 @@ export function mark(g, c, k, d) { // what moved an airline's mood: today's and 
 }
 export function moodOf(g, c) { const day = Math.floor(g.state.time / 1440), M = c.mood, a = M && M.d === day ? M.a : {}, b = M && M.d === day ? M.b : M && M.d === day - 1 ? M.a : {}, out = []; for (const k in NOTE) { const v = (a[k] || 0) + (b[k] || 0); if (Math.abs(v) >= .1) out.push({ k, name: NOTE[k], v: +v.toFixed(1), hint: v < 0 ? HINT[k] : null }); } return out.sort((p, q) => p.v - q.v); }
 export function past(g, c, why) { const L = g.state.past || (g.state.past = []); L.unshift({ airline: c.airline, type: c.type, dest: c.dest, from: c.began || Math.floor((c.ends - 1440 * 20)), to: Math.floor(g.state.time), flown: c.flown || 0, earned: Math.round(c.earned || 0), happy: Math.round(c.happy), why }); if (L.length > 20) L.length = 20; }
-export const renewFee = c => Math.round(c.fee * (1 + (c.happy - 55) / 500) / 50) * 50, SOON = 5;
-export function renew(g, id) {
-  const c = g.state.contracts.find(c => c.id === id); if (!c) return { ok: false, reason: 'That contract has ended' }; if (c.daysLeft > SOON) return { ok: false, reason: 'They talk about it in the last ' + SOON + ' days' }; if (c.happy < 45) return { ok: false, reason: AIRLINES[c.airline].name + ' is not happy enough to sign again' };
-  c.fee = renewFee(c); c.ends += 20 * 1440; c.daysLeft = Math.max(0, Math.ceil((c.ends - g.state.time) / 1440)); c.renewed = (c.renewed || 0) + 1; g.log('good', AIRLINES[c.airline].name + ' renewed for 20 days at ' + money(c.fee) + ' a turn.'); return { ok: true, fee: c.fee };
-}
+export const renewFee = c => Math.round(c.fee * (1 + (c.happy - 55) / 500) / 50) * 50;
+// How long: days for a new one, days for another term. Older saves had 14 to 30 days, `terms` shortens those.
+export const TERM = [3, 7], AGAIN = 5, FAIR = 60;
+const h100 = v => Math.max(100, Math.round(v / 100) * 100), worth = (c, d) => c.fee * c.perDay * d;
+export const bonusFull = c => h100(worth(c, Math.min(TERM[1], c.term || c.daysLeft || AGAIN)) * .15), bonusOf = c => c.happy >= FAIR ? bonusFull(c) : h100(bonusFull(c) / 2);
+export const penaltyOf = c => h100(Math.max(c.fee * 2, worth(c, Math.min(TERM[1], c.daysLeft || 0)) * .25));
+export function terms(g) { const st = g.state; for (const c of st.contracts) if (!c.term) { const left = (c.ends - st.time) / 1440; if (left > TERM[1]) { c.daysLeft = TERM[0] + c.id % (TERM[1] - TERM[0] + 1); c.ends = st.time + c.daysLeft * 1440; } c.term = Math.max(TERM[0], Math.ceil(c.daysLeft)); } for (const o of st.offers) if (o.daysLeft > TERM[1]) o.daysLeft = TERM[0] + o.id % (TERM[1] - TERM[0] + 1); }

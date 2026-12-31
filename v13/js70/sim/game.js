@@ -50,10 +50,10 @@ export class Game {
     for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; o.paid = o.type === 'runway' ? Math.round(I.cost * o.len) : I.cost; o.paid = Math.round(o.paid * .25); } // the county paid for these, and wants most of it back
     for (const s of this._stands) s.code = ''; this.x.letters = {}; st.fuel.tonnes = field ? 25 : 60; st.mapRev = 1; B.refresh(this);
     if (field) { this.x.nextGA = st.time + 6; this.x.nextOffer = st.time + 300; this.log('info', 'Welcome to ' + st.name + '. A short runway, two empty hangars and all the time in the world.'); return; }
-    const o = F.makeOffer(this, 'PRL', 'dh8d', { perDay: 4, night: false, dest: (this.state.region === 'wcan' ? 'YXE' : (DESTS.filter(d => d.km > 250 && d.km < 1300)[1] || DESTS[0]).id), days: 30 }); o.num = 210; o.fee = Math.round(F.baseFee('dh8d') / 50) * 50; const c = F.addContract(this, o); const t = st.time; c.slots = [476, 660, 860, 1070]; c.due = c.slots.slice(); // first aircraft is on final seconds after the start
+    const o = F.makeOffer(this, 'PRL', 'dh8d', { perDay: 4, night: false, dest: (this.state.region === 'wcan' ? 'YXE' : (DESTS.filter(d => d.km > 250 && d.km < 1300)[1] || DESTS[0]).id), days: 7 }); o.num = 210; o.fee = Math.round(F.baseFee('dh8d') / 50) * 50; const c = F.addContract(this, o); const t = st.time; c.slots = [476, 660, 860, 1070]; c.due = c.slots.slice(); // first aircraft is on final seconds after the start
     void t; this.log('info', 'Welcome to ' + st.name + '. Prairie Link is already inbound.');
   }
-  static load(json) { const g = new Game({ __save: fromSave(json) }); if (!g.x.kerb) { g.x.kerb = 1; B.kerbOld(g); } B.squareUp(g); return g; }
+  static load(json) { const g = new Game({ __save: fromSave(json) }); if (!g.x.kerb) { g.x.kerb = 1; B.kerbOld(g); } B.squareUp(g); X.terms(g); return g; }
   save() { this.x.paxDay = this._paxDay; this.x.crowd = this._crowd; return toSave(this); }
 
   // ---- helpers used by the modules
@@ -131,7 +131,7 @@ export class Game {
   closedList() { return X.closedList(this); }
   openAll() { const r = X.openAll(this); this.after(); return r; }
   mood(c) { return X.moodOf(this, c); }
-  renewContract(id) { return X.renew(this, id); }
+  letRunOut(id, on) { return F.letRunOut(this, id, on); }
   cancelContract(id) { return F.cancelContract(this, id); }
   buyFuel(t) { return E.buyFuel(this, t); }
   setFuelMarkup(v) { v = +v; if (!(v === v)) return { ok: false, reason: 'Bad value' }; this.state.fuel.markup = clamp(v, 0, 1); return { ok: true }; }
