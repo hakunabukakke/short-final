@@ -339,6 +339,7 @@ export class Renderer {
       if (i === 0) t = 'thr_lo'; else if (j === 0) t = 'thr_hi'; else if (i === 1) { if (own0) t = base[0]; else this.later.push([0, k]); } else if (j === 1) { if (own1) t = base[1]; else this.later.push([1, n - 1 - k]); } else if (hid(k, k + 1) || i < 3 && off[0] > 0 || j < 3 && off[1] > 0 ? !(i === 2 && sfx[0] || j === 2 && sfx[1]) : false) ; else if (i === 2 && sfx[0]) t = 'l' + sfx[0] + '_lo'; else if (j === 2 && sfx[1]) t = 'l' + sfx[1] + '_hi'; else if (n >= 16 && (k === 4 || k === 7)) t = 'tdz_lo'; else if (n >= 16 && (e === 4 || e === 7)) t = 'tdz_hi'; else if (k === 6) t = 'aim_lo'; else if (e === 6) t = 'aim_hi';
       if (o.axis) this.put(g, p + t, o.x, o.y + k, 0, null, null, md, 0); else this.put(g, p + t, o.x + k, o.y, 0, null, null, md, 0);
     }
+    for (const e of [0, 1]) if (off[e] > 0) { const v = Math.min(...un.map(([p, q]) => e ? L0 - q : p)) + .64; if (v > .4) for (const [t, x, y] of this.paver.arrow(o, e, v)) this.put(g, t, x, y, 0, null, null, md, 0); } // the threshold is displaced past a crossing
     for (const [e, k] of this.later) this.digits(o, e, nm[e].slice(0, 2), k - 1, g, md);
   }
   // a number no ready-made picture has, painted digit by digit: e the end it is read from, k how far in from it

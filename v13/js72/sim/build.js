@@ -317,7 +317,9 @@ function spurOf(g, o, put) {
     }
   } return best;
 }
-const addSpur = (g, r, o, free) => { if (free || !r.ok || !o.size || r.preview.connects) return r; const s = spurOf(g, o, r.put); if (s) { r.spur = s; r.cost += s.cost; r.preview.connects = true; r.preview.spur = { n: s.put.length, path: s.path }; } return r; };
+// Off: a stand is a stand, and the player lays the taxiway to it himself (13.69). The older tests switch it on.
+export const SPUR = { on: false };
+const addSpur = (g, r, o, free) => { if (!SPUR.on || free || !r.ok || !o.size || r.preview.connects) return r; const s = spurOf(g, o, r.put); if (s) { r.spur = s; r.cost += s.cost; r.preview.connects = true; r.preview.spur = { n: s.put.length, path: s.path }; } return r; };
 const laySpur = (st, s) => { if (s.road) { for (const t of s.clr) st.scen[t] = 0; for (const t of s.put) { st.ground[t] = G.ROAD; st.scen[t] = 0; st.look[t] = 0; } return; } for (const t of s.put) { if (st.ground[t] !== G.TAXI) st.look[t] = 0; st.ground[t] = G.TAXI; st.scen[t] = 0; } for (const t of s.clr) st.scen[t] = 0; };
 // A building or stand turned 45 degrees. It snaps to the half-tile diagonal grid, and stands look for a spot whose tail meets the middle of a taxiway tile.
 function planTurned(g, item, I, x, y, rot, free) {
