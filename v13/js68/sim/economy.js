@@ -110,7 +110,7 @@ const TUT = [
   ['hangar', 'Build a private hangar for an owner to rent', g => g._stands.some(s => s.kind === 'ph' && s.linked)],
   ['owner', 'Welcome the first owner', g => (g.state.based || []).some(b => b.came)],
   ['charter', 'Sign a charter contract', g => g.state.contracts.length > 0],
-  ['school', 'Open a flight school', g => (g._byKind.school || []).some(o => g._stands.some(s => s.par === o.id && s.linked)), 1],
+  ['school', 'Open a flight school', g => (g._byKind.school || []).some(o => o.ok !== false && g._stands.some(s => s.par === o.id && s.linked)), 1],
   ['ramp', 'Build a private ramp or a GA ramp for visitors', g => g._stands.some(s => s.kind === 'ga' && s.linked), 1],
   ['fuel', 'Fill the tanks past half', g => g.state.fuel.cap > 0 && g.state.fuel.tonnes >= g.state.fuel.cap * .5],
   ['stand', 'Build a standard stand beside the terminal', g => g._stands.some(s => s.size !== 'S' && s.kind === 'pax' && s.linked), 2],

@@ -20,6 +20,8 @@ const isRoad = v => v === G.ROAD || v === G.HIGHWAY;
 export function ownedAt(st, x, y) { const px = Math.floor((x - BORDER) / PARCEL), py = Math.floor((y - BORDER) / PARCEL); return x >= BORDER && y >= BORDER && px < 5 && py < 5 && st.owned[py * 5 + px] === 1; }
 const clearCost = s => !s ? 0 : s >= 20 && s < 30 ? HOUSE : s >= 30 && s < 35 ? FARM : TREE;
 
+// The flight school: the side its buildings are on, where the road goes.
+export const houseSide = o => (o.rot + 1) & 3;
 // Tiles touching a footprint. rot = only that side (0..3), -1 = all four sides.
 export function touching(o, rot) {
   if (isArc(o)) return arcRing(o, rot >= 0).filter(([x, y]) => inMap(x, y)).map(([x, y]) => idx(x, y));
@@ -113,6 +115,7 @@ export function refresh(g) {
     const o = objects[id], I = ITEMS[o.type]; if (!I || o.type === 'runway' || I.size) continue; o.ok = true; o.issue = null;
     if (I.terminal) { const f = touching(o, o.rot); if (!joined(f)) { o.ok = false; o.issue = any(f) ? 'No road to the highway' : 'The front needs a road'; } }
     else if (I.spaces || o.type === 'hotel' || o.type === 'corp' || o.type === 'fbo' || o.type === 'lounge') { const f = touching(o, -1); if (!joined(f)) { o.ok = false; o.issue = any(f) ? 'No road to the highway' : 'Must touch a road'; } }
+    else if (o.type === 'school') { const f = touching(o, houseSide(o)); if (!joined(f)) { o.ok = false; o.issue = any(f) ? 'No road to the highway' : 'The side with the buildings needs a road'; } }
     else if (I.concourse) { o.ok = false; o.issue = I.train ? 'No train to a terminal: put a station against one' : 'Must touch a working terminal, or a train station that goes to one'; }
     else if (I.lane && !laneOk(st, o)) { o.ok = false; o.issue = 'The taxiway has to run on at both ends'; }
   }
@@ -327,7 +330,7 @@ function planTurned(g, item, I, x, y, rot, free) {
 // Does a GA ramp or a de-ice bay meet the taxiway where its lanes come out?
 function lanesOn(g, item, I, o, preview) {
   const st = g.state;
-  if (item === 'garamp' || item === 'school') { const P = gaParts(o), b = (P.d + 4) & 7, C = graphOf(g), T = ([a, c]) => { const e = [a + D8[b][0], c + D8[b][1]]; return inMap(...e) && st.ground[idx(...e)] === G.TAXI && !C.lanes.has(idx(...e)) && !!C.hasRw[C.comp[idx(...e)]]; }; preview.connects = T(P.in[0]) && T(P.out[0]); preview.why = preview.connects ? null : 'The long open side needs a taxiway at both of its ends'; }
+  if (item === 'garamp' || item === 'school') { const P = gaParts(o), b = (P.d + 4) & 7, C = graphOf(g), T = ([a, c]) => { const e = [a + D8[b][0], c + D8[b][1]]; return inMap(...e) && st.ground[idx(...e)] === G.TAXI && !C.lanes.has(idx(...e)) && !!C.hasRw[C.comp[idx(...e)]]; }; preview.connects = T(P.in[0]) && T(P.out[0]); preview.why = preview.connects ? null : 'The long open side needs a taxiway at both of its ends'; if (item === 'school') { const road = touching(o, houseSide(o)).some(t => isRoad(st.ground[t])); preview.road = road; if (!road) { preview.why = preview.connects ? 'The side with the buildings needs a road' : 'Buildings to a road, open side to a taxiway'; preview.connects = false; } } }
   if (I.lane) { const l = laneOf(o), [p, , q] = l, d = [l[1][0] - l[0][0], l[1][1] - l[0][1]], T = (a, b) => inMap(a, b) && st.ground[idx(a, b)] === G.TAXI; preview.connects = T(p[0] - d[0], p[1] - d[1]) && T(q[0] + d[0], q[1] + d[1]); }
 }
 // buildings that work only beside a road
@@ -578,13 +581,22 @@ export function paint(g, id, c1, c2, all) {
 function rehome(g, id) { for (const v of g.state.vehicles) if (v.home === id && v.state === 'back') { v.via = -1; sendHome(g, v.id); } }
 
 // ---- demolition --------------------------------------------------------------------------------
+const backFor = o => Math.round((o.paid || 0) * (o.full ? 1 : .4));
+// 13.65: what can no longer stand at 45 degrees comes down, for the full price: at once, or as soon as whoever is on it has left. Each time a game is opened.
+export function squareUp(g) {
+  const st = g.state, turned = (type, rot) => { const I = ITEMS[type]; return rot > 3 && I && I.tool === 'place' && !I.diag && !I.arc && !I.still; }, L = Object.values(st.objects).filter(o => turned(o.type, o.rot)), O = g.x.orders || [];
+  const keep = O.filter(o => o.item === 'move' ? !(st.objects[o.id] && turned(st.objects[o.id].type, o.rot)) : !turned(o.item, o.rot)); if (keep.length < O.length) { g.x.orders = keep; holdFor(g); } if (!L.length) return 0;
+  let paid = 0, wait = 0; const names = {}; g.x.undo = []; for (const o of L) { o.full = 1; names[ITEMS[o.type].name] = (names[ITEMS[o.type].name] || 0) + 1; }
+  for (const o of L) { const p = tilesOf(o).find(([a, b]) => st.occ[idx(a, b)] === o.id || wholeOf(st, st.objects[st.occ[idx(a, b)]] || o) === o && st.occ[idx(a, b)]); if (!p) continue; paid += o.paid || 0; const r = demolish(g, p[0], p[1]); if (!r.ok) { wait++; order(g, 'demolish', p[0], p[1]); } }
+  g.x.sqTip = { names, paid, wait }; return L.length;
+}
 export function canDemolish(g, x, y, x2, y2) { const r = planDemo(g, x, y, x2, y2); return { ok: r.ok, busy: r.busy, reason: r.reason, refund: r.refund, cost: r.cost, count: r.objs.length + r.line.length, tiles: r.tiles, jobs: r.jobs ? r.jobs.length : 0, cut: r.objs.length || r.line.length ? strands(g, r.objs, r.line) : null }; }
 function planDemo(g, x, y, x2, y2) {
   const st = g.state, out = { ok: false, reason: null, refund: 0, cost: 0, objs: [], line: [], tiles: [] }; x = int(x); y = int(y); x2 = x2 === undefined || x2 === null ? x : int(x2); y2 = y2 === undefined || y2 === null ? y : int(y2); if (x !== x || y !== y || x2 !== x2 || y2 !== y2 || !inMap(x, y)) { out.reason = 'Off the map'; return out; } x2 = clamp(x2, 0, N - 1); y2 = clamp(y2, 0, N - 1);
   const seen = new Set(); let foreign = false, bad = null; const area = x !== x2 || y !== y2;
   for (let b = Math.min(y, y2); b <= Math.max(y, y2); b++) for (let a = Math.min(x, x2); a <= Math.max(x, x2); a++) {
     const t = idx(a, b), v = st.ground[t], s = st.scen[t]; if (!ownedAt(st, a, b)) { if (st.occ[t] || v === G.ROAD || v === G.HIGHWAY || s) foreign = true; continue; }
-    if (st.occ[t]) { const o = wholeOf(st, st.objects[st.occ[t]]); if (seen.has(o.id)) continue; seen.add(o.id); const u = objBusy(g, o); if (u && !bad) bad = (o.type === 'runway' ? 'Runway' : o.code ? (isHangar(o) ? 'Hangar ' : 'Stand ') + o.code : ITEMS[o.type].name) + ': ' + u; out.objs.push(o); out.refund += Math.round((o.paid || 0) * .4); for (const [p, q] of tilesOf(o)) out.tiles.push({ x: p, y: q, ok: !u }); }
+    if (st.occ[t]) { const o = wholeOf(st, st.objects[st.occ[t]]); if (seen.has(o.id)) continue; seen.add(o.id); const u = objBusy(g, o); if (u && !bad) bad = (o.type === 'runway' ? 'Runway' : o.code ? (isHangar(o) ? 'Hangar ' : 'Stand ') + o.code : ITEMS[o.type].name) + ': ' + u; out.objs.push(o); out.refund += backFor(o); for (const [p, q] of tilesOf(o)) out.tiles.push({ x: p, y: q, ok: !u }); }
     else if (v === G.TAXI || v === G.ROAD || v === G.APRON) { const u = v === G.TAXI ? tileBusy(g, t) : null; if (u && !bad) bad = u + ' is cleared along this taxiway'; out.line.push(t); out.refund += Math.round((v === G.TAXI ? ITEMS.taxi.cost : v === G.ROAD ? ITEMS.road.cost : ITEMS.apron.cost) * .25); out.tiles.push({ x: a, y: b, ok: !u }); }
     else if (!s && v === G.GRASS && st.look[t]) { out.line.push(t); out.tiles.push({ x: a, y: b, ok: true }); }
     else if (s && v !== G.WATER) { out.line.push(t); out.cost += clearCost(s); out.tiles.push({ x: a, y: b, ok: true }); }
@@ -615,7 +627,7 @@ export function strandText(c) {
 export function demolish(g, x, y, x2, y2) {
   const r = planDemo(g, x, y, x2, y2); if (!r.ok) return { ok: false, reason: r.reason, refund: 0 }; if (r.jobs.length) { dropBuilds(g, r.jobs); holdFor(g); if (!r.objs.length && !r.line.length) return { ok: true, refund: 0, cost: 0, cancelled: r.jobs.length }; } return pull(g, r);
 }
-function tally(g, objs, line) { const st = g.state; let refund = 0, cost = 0; for (const o of objs) refund += Math.round((o.paid || 0) * .4); for (const t of line) { const v = st.ground[t]; if (v === G.TAXI || v === G.ROAD || v === G.APRON) refund += Math.round((v === G.TAXI ? ITEMS.taxi.cost : v === G.ROAD ? ITEMS.road.cost : ITEMS.apron.cost) * .25); else if (st.scen[t]) cost += clearCost(st.scen[t]); } return { refund, cost }; }
+function tally(g, objs, line) { const st = g.state; let refund = 0, cost = 0; for (const o of objs) refund += backFor(o); for (const t of line) { const v = st.ground[t]; if (v === G.TAXI || v === G.ROAD || v === G.APRON) refund += Math.round((v === G.TAXI ? ITEMS.taxi.cost : v === G.ROAD ? ITEMS.road.cost : ITEMS.apron.cost) * .25); else if (st.scen[t]) cost += clearCost(st.scen[t]); } return { refund, cost }; }
 // Taxiways that ran straight over a runway are joined up where it was.
 function rejoin(g, o, gone) {
   const st = g.state, out = [], T = (a, b) => inMap(a, b) && st.ground[idx(a, b)] === G.TAXI && !gone.has(idx(a, b)); if (isDiag(o) || o.axis > 1) return out; const flat = o.w > o.h, n = flat ? o.w : o.h, m = flat ? o.h : o.w, at = (i, j) => flat ? [o.x + i, o.y + j] : [o.x + j, o.y + i];
@@ -626,7 +638,7 @@ function pull(g, r, job) {
   const lineSet = new Set(r.line), fill = r.objs.filter(o => o.type === 'runway').flatMap(o => rejoin(g, o, lineSet));
   for (const o of r.objs) { delete st.objects[o.id]; const rest = o.type === 'runway' ? g._rws.filter(q => q !== o && st.objects[q.id]) : []; for (const [a, b] of tilesOf(o)) { const t = idx(a, b), q = rest.find(q => tilesOf(q).some(([c, d]) => c === a && d === b)); if (q) { st.occ[t] = q.id; continue; } st.occ[t] = 0; bare(st, t); wipe.push(t); } }
   for (const t of r.line) { const v = st.ground[t]; if (v === G.TAXI || v === G.ROAD) bare(st, t); else { if (v !== G.FIELD || st.scen[t]) st.ground[t] = G.GRASS; st.look[t] = 0; st.under[t] = 0; } st.scen[t] = 0; wipe.push(t); } for (const t of fill) if (!st.occ[t]) st.ground[t] = G.TAXI; flow$(g, 'refund', r.refund - r.cost); const set = new Set(wipe);
-  for (const v of st.vehicles) if (v.land && set.has(idx(clamp(Math.floor(v.x), 0, N - 1), clamp(Math.floor(v.y), 0, N - 1)))) v.state = 'gone'; g.x.undo = g.x.undo.filter(u => !u.tiles.some(t => set.has(t[0])) && !(u.ext && !st.objects[u.ext.id]) && !(u.obj && !st.objects[u.obj]) && !(u.mv && !st.objects[u.mv.id])); back.tiles = was.map(w => [...w, st.ground[w[0]], st.occ[w[0]]]); g.x.undo.push(back); if (g.x.undo.length > 12) g.x.undo.shift();
+  for (const v of st.vehicles) if (v.land && set.has(idx(clamp(Math.floor(v.x), 0, N - 1), clamp(Math.floor(v.y), 0, N - 1)))) v.state = 'gone'; g.x.undo = g.x.undo.filter(u => !u.tiles.some(t => set.has(t[0])) && !(u.ext && !st.objects[u.ext.id]) && !(u.obj && !st.objects[u.obj]) && !(u.mv && !st.objects[u.mv.id])); back.tiles = was.map(w => [...w, st.ground[w[0]], st.occ[w[0]]]); if (!r.objs.some(o => o.full)) g.x.undo.push(back); if (g.x.undo.length > 12) g.x.undo.shift();
   st.mapRev++; refresh(g); for (const v of st.vehicles) if (v.land && v.wp && v.state !== 'gone') { const c = vPath(g, v); for (let i = 0; i < c.n; i++) if (c.S[i] >= v.s && set.has(idx(clamp(Math.floor(c.X[i]), 0, N - 1), clamp(Math.floor(c.Y[i]), 0, N - 1)))) { v.state = 'gone'; break; } }
   const t0 = wipe[0]; g.emit({ type: 'demolish', x: t0 % N + .5, y: Math.floor(t0 / N) + .5 }); return { ok: true, refund: r.refund, cost: r.cost };
 }
