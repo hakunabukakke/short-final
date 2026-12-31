@@ -230,7 +230,7 @@ export const isHangar = o => !!o && (o.kind === 'base' || o.kind === 'ph');
 // menu: the part of the build menu it is listed under, where that is not its cat (which also says how it is drawn)
 export const menuOf = I => I.menu || I.cat;
 // What goes together stands together in the build list, with a heading. Every item of that list has to be in here (t55 checks it).
-for (const k in ITEMS) if (ITEMS[k].tool === 'place' && !ITEMS[k].arc && !ITEMS[k].still) ITEMS[k].diag = true; // everything can stand at 45 degrees
+// Only what has `diag` above can stand at 45 degrees: terminals, concourses, the train, stands and ramps. (13.60 to 13.64 everything could; the code still can.)
 export const FAMILIES = { terminal: [['Regional', ['term_s', 'concourse_s', 'concourse_sc']], ['National', ['term_m', 'concourse', 'term_c', 'concourse_c']], ['International', ['term_l', 'concourse_l', 'term_lc', 'concourse_lc']], ['Train', ['apm']]], parked: SHOW.map(([t, l]) => [t, l.map(q => 'pk_' + q)]) };
 // The colours a parked one comes in: those of somebody who flies the type, another one each time.
 const HUES = [['#e9e6da', '#2f5d8a'], ['#f2efe6', '#8a2f2f'], ['#dfe4e8', '#2f6b4a'], ['#ece7d8', '#3b3b46'], ['#1f3350', '#d9c27a'], ['#c8322b', '#f2efe6']];
