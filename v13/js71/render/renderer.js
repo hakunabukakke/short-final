@@ -208,10 +208,17 @@ export class Renderer {
     const K = this.curb = new Map(); for (const id in st.objects) { const o = st.objects[id]; if (!isArc(o)) continue; const seen = new Set(); for (const [x, y] of arcQuarters(o)) for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) {
       const a = x + i, b = y + j, t = b * N + a; if (a < 0 || b < 0 || a >= N || b >= N || seen.has(t)) continue; seen.add(t); if (K.get(t) === true) continue; let n = 0; for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1], [.5, 0], [0, .5], [1, .5], [.5, 1]]) if (onCurb(o, a + u, b + v, CURB)) n++; if (n === 8) K.set(t, true); else { const l = K.get(t) || []; l.push(o); K.set(t, l); } } }
   }
+  // And along the straight ones: which walls each square of grass beside them has near it
+  skirts(st) {
+    const K = this.skirt = new Map(), add = (x, y, w) => { if (x < 0 || y < 0 || x >= N || y >= N) return; const t = y * N + x, l = K.get(t); if (l) l.push(w); else K.set(t, [w]); };
+    for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; if (!I || !(I.terminal || I.concourse) || isArc(o)) continue; const dg = isDiag(o), R = dg ? [o.da, o.da + o.dA, o.db, o.db + o.dB] : [o.x, o.x + o.w, o.y, o.y + o.h], k = CURB * (dg ? Math.SQRT2 : 1);
+      const seen = new Set(), at = (x, y) => { const t = y * N + x; if (seen.has(t)) return; seen.add(t); const e = 1e-6, c = dg ? [x + y, x + y + 2, y - x - 1, y - x + 1] : [x, x + 1, y, y + 1]; if (c[1] <= R[0] - k + e || c[0] >= R[1] + k - e || c[3] <= R[2] - k + e || c[2] >= R[3] + k - e) return; const p = dg ? x + y : x, q = dg ? y - x : y; add(x, y, [dg ? 1 : 0, Math.max(-2, R[0] - p), Math.min(4, R[1] - p), Math.max(-3, R[2] - q), Math.min(3, R[3] - q)]); };
+      if (dg) { for (const [x, y] of quartersD(o)) for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) at(x + i, y + j); } else for (let y = o.y - 1; y <= o.y + o.h; y++) for (let x = o.x - 1; x <= o.x + o.w; x++) at(x, y); }
+  }
   isRwy(st, x, y) { const o = st.objects[st.occ[y * N + x]]; return !!o && o.type === 'runway'; }
   rebuild(st, game) { const w = this.paver.wipes; this.lay(st, game); if (this.paver.full || this.paver.wipes !== w) { if (this.paver.full) this.paver.reset(); this.paver.full = false; this.lay(st, game); this.paver.full = false; } }   // the paint box ran out half way: once more from the start
   lay(st, game) {
-    const gr = this.gr = graphOf(game), pr = this.paver.roads(st, gr); this.nooks(st, gr); this.opens(st, gr); this.curbs(st); this.unders(st); const turned = t => { const o = st.objects[st.occ[t]]; return !!o && isSlant(o); };
+    const gr = this.gr = graphOf(game), pr = this.paver.roads(st, gr); this.nooks(st, gr); this.opens(st, gr); this.curbs(st); this.skirts(st); this.unders(st); const turned = t => { const o = st.objects[st.occ[t]]; return !!o && isSlant(o); };
     const g = this.ground, S = this.stat, sh = this.gshadow, L = this.glowS; g.reset(); S.reset(); sh.reset(); L.reset(); this.poolS.reset(); this.ao.a = []; this.ao.dirty = true;
     const H = (x, y) => st.height[y * (N + 1) + x], own = (x, y) => { const px = Math.floor((x - BORDER) / PARCEL), py = Math.floor((y - BORDER) / PARCEL); return px >= 0 && py >= 0 && px < 5 && py < 5 && st.owned[py * 5 + px]; };
     const road = (x, y) => { if (x < 0 || y < 0 || x >= N || y >= N) return false; const t = st.ground[y * N + x]; return t === G.ROAD || t === G.HIGHWAY; };
@@ -237,6 +244,7 @@ export class Renderer {
         else { this.put(g, 'g_grass_' + h % 8, x, y, z, null, null, 0, un); if (t === G.GRASS && !st.scen[i] && !st.occ[i]) { const f = this.chamfer(st, x, y, turned); if (f) for (const o of f[1]) this.put(g, 'g_wedge_' + f[0] + o, x, y, z, null, null, 1, un); } if (m) for (let o = 0; o < 8; o++) if (m[o]) this.put(g, 'g_wedge_' + m[o] + o, x, y, z, null, null, 1, un); }
         if (t === G.ROAD && !pr.only.has(i)) plain(i, x, y, un);
       }
+      if (this.skirt.has(i) && z === 0 && (t === G.GRASS || t === G.FIELD || t === G.BUILDING && turned(i))) { const n = this.paver.skirt(this.skirt.get(i)); if (n) this.put(g, n, x, y, z, null, null, 1, un); }
       const s = st.scen[i]; if (s) { const zz = (a + b + c + d) / 4 * STEP, pl = s <= 12 || s >= 43; this.put(S, 's_' + s, x, y, zz, null, null, pl ? 3 : 4, 0); if (zz === 0) this.put(sh, 's_' + s + '~s', x, y, 0); }
     }
     for (const id in st.objects) if (isDiag(st.objects[id]) && !this.open.has(+id)) this.turnedGround(st.objects[id], g, true);
