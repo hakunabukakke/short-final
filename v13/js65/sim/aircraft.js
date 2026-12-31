@@ -19,6 +19,7 @@ import { unjam } from './unjam.js';
 import { shareOut, plan, pace, mustHold, giveUp, learnOcc } from './tower.js';
 import { ownShifted } from './airline.js';
 import { hairpin, setParked, onParked$, waiters, roomToWait, bayGoals, reaches, STEPS } from './wait.js';
+import { homeAtSchool, startCircuit, stepCircuit, goesAgain } from './school.js';
 import { mayRoll, mayEnter, mayLand, cleared$, finalCheck, holdShort, rollDelay, crossesOf } from './cross.js';
 import { icing, ways, baysOf, sprayed, SPRAY } from './deice.js';
 import { foresee } from './foresee.js';
@@ -292,6 +293,7 @@ const littlePlace = g => g._stands.some(s => s.linked && !s.shut && (s.kind === 
 export const homeOfOwner = (g, ac) => { const b = (g.state.based || []).find(b => b.id === ac.based), h = b && b.home && g.state.objects[b.home]; return h && h.kind === 'ph' && h.linked && !h.shut ? h : null; };
 export function standFits(g, s, ac) {
   const T = AIRCRAFT[ac.type], freight = ac.freight && T.stand !== 'S';
+  if (ac.sch) { const h = homeAtSchool(g, ac); if (h) return s === h; } if (s.kind === 'sch') return false; // the school's own
   if (ac.based) { const h = homeOfOwner(g, ac); if (h) return s === h; } if (isHangar(s) || s.shut || SIZE_N[s.size] < SIZE_N[T.stand]) return false; if (s.kind === 'ga') return !freight && T.span <= rampW(s) * 19 && (ac.kind === 'visitor' ? !kept(g, s) : ac.kind === 'own' ? bizJet(ac.type) || privType(ac.type) && coRamp(g, s) : ac.kind === 'contract' && privType(ac.type) && rampW(s) < 3 && !kept(g, s)); if (T.mil && (T.stand !== 'S' || s.size !== 'S')) return false; // the military keeps to the ramps and the small stands
   if (s.gate && s.size !== 'S' && T.stand === 'S' && !ac.emerg && ac.kind !== 'visitor' && littlePlace(g)) return false; // nothing that small goes to a jet bridge: a small stand, or a private ramp when those are full
   if (ac.kind === 'visitor' && s.gate && !(ac.emerg && T.stand === 'S')) return false; // private aircraft, big or small, never take a gate from the airlines
@@ -300,11 +302,11 @@ export function standFits(g, s, ac) {
 }
 // Stands close to a private terminal are its ramp: private aircraft go there first and pay for the welcome.
 export const FBO_REACH = 8;
-export function fboRamp(g, s) { if (!s || s.kind === 'cargo' || isHangar(s) || s.size === 'L') return false; const [x, y] = centreOf(s); return (g._byKind.fbo || []).some(o => o.ok !== false && Math.hypot(o.x + o.w / 2 - x, o.y + o.h / 2 - y) <= FBO_REACH); }
+export function fboRamp(g, s) { if (!s || s.kind === 'sch' || s.kind === 'cargo' || isHangar(s) || s.size === 'L') return false; const [x, y] = centreOf(s); return (g._byKind.fbo || []).some(o => o.ok !== false && Math.hypot(o.x + o.w / 2 - x, o.y + o.h / 2 - y) <= FBO_REACH); }
 // What a private terminal or a company lounge looks after, to light up on the map: ramps and stands away from the gates, a GA ramp as one piece. o may still be on the drawing board.
 export function rampsFor(g, o) {
   const L = o.type === 'lounge'; if (!L && o.type !== 'fbo') return []; const cx = o.x + o.w / 2, cy = o.y + o.h / 2, out = new Set();
-  for (const s of g._stands) { if (isHangar(s) || (L ? s.kind !== 'ga' || rampW(s) > 2 : s.kind === 'cargo' || s.gate || s.size === 'L' || kept(g, s))) continue; const [x, y] = centreOf(s); if (Math.hypot(cx - x, cy - y) <= (L ? LOUNGE_REACH : FBO_REACH)) out.add(s.par && g.state.objects[s.par] || s); } return [...out];
+  for (const s of g._stands) { if (isHangar(s) || s.kind === 'sch' || (L ? s.kind !== 'ga' || rampW(s) > 2 : s.kind === 'cargo' || s.gate || s.size === 'L' || kept(g, s))) continue; const [x, y] = centreOf(s); if (Math.hypot(cx - x, cy - y) <= (L ? LOUNGE_REACH : FBO_REACH)) out.add(s.par && g.state.objects[s.par] || s); } return [...out];
 }
 // Free private ramps a light visitor may have. From class 2 on one is kept for the big private jets.
 export const spareRamps = g => Math.max(0, g._stands.filter(s => s.kind === 'ga' && s.linked && !s.aircraft && rampW(s) < 3 && !kept(g, s)).length - (g.state.level >= 2 ? 1 : 0));
@@ -723,6 +725,7 @@ export function stepAircraft(g, ac, dt) {
       const over = ac.u > -3.2 && ac.u < -1 && !ac.ga && crossesOf(g, rw).length > 0 && finalCheck(g, ac, rw, true); if (ac.u > -3.6 && ac.u < -1 && !ac.xk) { ac.xk = 1; if (!ac.emerg && !((ac.gas || 0) > 1) && runwayNeederAhead(g, ac, ac.claims, exitEnd(ac))) { g.debug.ga_exit = (g.debug.ga_exit || 0) + 1; ac.ga = 2; } } // nowhere to turn off: once more round
       if (ac.u > -3.2 && ac.u < -1 && (ac.ga || over || (rw.user && rw.user !== ac.id))) { if (over) g.debug.ga_cross = (g.debug.ga_cross || 0) + 1; else if (!ac.ga) { const u = acById(g, rw.user), k = 'ga_' + (u ? u.phase + (u.rb ? '_back' : '') : 'other'); g.debug[k] = (g.debug[k] || 0) + 1; } else g.debug.ga_wx = (g.debug.ga_wx || 0) + 1; startGoAround(g, ac); break; }
       if (ac.phase === 'approach' && ac.u > TD - 4.2) ac.phase = 'flare';
+      if (ac.u >= TD && ac.cir > 1 && !ac.tg) { ac.tg = 1; if (goesAgain(g, ac, rw, takeRoll(ac.type))) { touchAndGo(g, ac, rw); break; } ac.cir = 1; }
       if (ac.u >= TD) {
         ac.phase = 'rollout'; ac.tdT = g.x.sim; if (ac.occ) learnOcc(g, ac.type, ac.occ); ac.s = Math.min(ac.u - TD, .8); ac.z = 0; const roll = Math.min(landRoll(ac.type), Math.max(3, (rw ? rw.len : 99) - TD - 1.6)); ac.brake = (vt * vt - 1) / (2 * roll); ac.speed = vt; ac.crab = 0;
         const c = pathOf(g, ac); pointAt(c, ac.s, A2); ac.x = A2[0]; ac.y = A2[1]; onTouchdown(g, ac, rw);
@@ -756,11 +759,13 @@ export function stepAircraft(g, ac, dt) {
       if (ac.phase === 'climb') {
         ac.cl = Math.min(.2, ac.cl + .13 * dt); ac.z += ac.speed * ac.cl * dt; ac.gu += dt; if (ac.gu > .8) ac.gear = Math.max(0, ac.gear - .7 * dt);
         if (rw && rw.user === ac.id && ac.z > .06) freeRunway(g, rw);
+        if (ac.cir > 0 && rw && rw.user !== ac.id && ac.z > .5) { startCircuit(g, ac, rw); break; }
       }
       if (ac.phase === 'climb' && offMap(ac)) { releaseAll(g, ac); ac.gone = true; const e = (g.x.deps || []).find(e => e.id === ac.id); if (e) e.g = { x: +ac.x.toFixed(2), y: +ac.y.toFixed(2), h: +ac.hdg.toFixed(3), z: +ac.z.toFixed(2), t: g.x.sim }; }
       break;
     }
     case 'goaround': {
+      if (ac.cw) { stepCircuit(g, ac, dt, vRot(ac.type) + 1.6, turnTo); if (offMap(ac)) { ac.phase = 'hold'; ac.visible = false; ac.speed = 0; ac.bank = 0; ac.pitch = 0; ac.readyT = g.x.sim; ac.hsT = g.x.sim; ac.hfrom = [(ac.x - 48) * .36, (ac.y - 48) * .36, ac.hdg]; delete ac.cw; delete ac.prio; ac.hold = 'Turning base'; } break; }
       ac.speed = Math.min(vRot(ac.type) + 3, ac.speed + 1.5 * dt); ac.cl = Math.min(.18, ac.cl + .2 * dt); ac.x += Math.cos(ac.hd) * ac.speed * dt; ac.y += Math.sin(ac.hd) * ac.speed * dt; ac.z += ac.speed * ac.cl * dt;
       ac.hdg = turnTo(ac.hdg, ac.hd, .4 * dt); ac.pitch = Math.min(.17, ac.pitch + .15 * dt); ac.bank *= .9; ac.gear = Math.max(0, ac.gear - .6 * dt);
       if (offMap(ac)) { ac.phase = 'hold'; ac.visible = false; ac.speed = 0; ac.prio = ac.prio || ac.readyT; ac.readyT = g.x.sim + 1.5; ac.hsT = g.x.sim; ac.hfrom = [(ac.x - 48) * .36, (ac.y - 48) * .36, ac.hdg]; ac.hold = 'Coming round again after a missed approach'; }
@@ -813,6 +818,11 @@ function toGate(g, ac, force = false) {
   const way = new Set(an.claims.map(k => k.t)), later = g.state.aircraft.filter(o => o !== ac && o.ord > ac.ord), taken = later.some(o => landingNow(o) && o.claims.some(k => way.has(k.t)) || holdsAny(o, way)), wanted = [...held].some(t => (g._q.get(t) || []).some(e => e.id !== ac.id)); if (taken && wanted) { if (!force) return false; ac.ghost = true; g.debug.ghosts++; }
   for (const k of ac.claims) releaseTile(g, ac, k.t); if (taken) ac.ord = ++g.x.ord; ac.path = { wp, rev: false }; ac.s = s0; ac.claims = an.claims; ac.zones = an.zones; ac.cg = ac.cr = ac.zg = ac.zr = 0; enqueue(g, ac, an.claims); while (ac.cg < ac.claims.length && held.has(ac.claims[ac.cg].t)) ac.cg++;
   flow(g, an.claims); stand.aircraft = ac.id; ac.stand = stand.id; ac.hold = null; ac.stuck = 0; noWait(g, ac); { const x = ac.x, y = ac.y; ac.fix = null; settle(ac, pathOf(g, ac)); ac.fix = [x - ac.x, y - ac.y, s0]; ac.x = x; ac.y = y; } return true;
+}
+// Wheels down, flaps up, power: the runway stays its own until it is in the air again. The place on the ground and the way there are given back.
+function touchAndGo(g, ac, rw) {
+  const s = g.state.objects[ac.stand]; if (s && s.aircraft === ac.id) s.aircraft = 0; noWait(g, ac); for (const c of ac.claims) releaseTile(g, ac, c.t); ac.claims = []; ac.zones = []; ac.nx = null; ac.cg = ac.cr = ac.zg = ac.zr = 0; ac.ord = 0; ac.path = null; g._paths.delete(ac.id); ac.stand = 0; ac.cir--; ac.ga = 0; delete ac.xk; delete ac.tg; ac.z = 0; ac.crab = 0; ac.hdg = rwAng(rw, ac.act); ac.occ = 0;
+  g.state.stats.today.movements++; g.emit({ type: 'touchdown', x: ac.x, y: ac.y, id: ac.id }); startTakeoff(g, ac, rw); ac.speed = Math.min(ac.speed, vRot(ac.type) * .8);
 }
 function startTakeoff(g, ac, rw) { ac.phase = 'takeoff'; ac.t = 0; ac.hold = null; ac.u = rw ? alongQ(rw, ac.x, ac.y, ac.act) : 0; if (rw) rw.lastUse = g.x.sim; g.emit({ type: 'takeoff', x: ac.x, y: ac.y, id: ac.id }); }
 

@@ -110,6 +110,7 @@ const TUT = [
   ['hangar', 'Build a private hangar for an owner to rent', g => g._stands.some(s => s.kind === 'ph' && s.linked)],
   ['owner', 'Welcome the first owner', g => (g.state.based || []).some(b => b.came)],
   ['charter', 'Sign a charter contract', g => g.state.contracts.length > 0],
+  ['school', 'Open a flight school', g => (g._byKind.school || []).some(o => g._stands.some(s => s.par === o.id && s.linked)), 1],
   ['ramp', 'Build a private ramp or a GA ramp for visitors', g => g._stands.some(s => s.kind === 'ga' && s.linked), 1],
   ['fuel', 'Fill the tanks past half', g => g.state.fuel.cap > 0 && g.state.fuel.tonnes >= g.state.fuel.cap * .5],
   ['stand', 'Build a standard stand beside the terminal', g => g._stands.some(s => s.size !== 'S' && s.kind === 'pax' && s.linked), 2],
@@ -152,6 +153,7 @@ export function adviceTick(g) {
   for (const r of g._rws) if (!g.conns(r.id).length) add('rc' + r.id, 'bad', 'Runway ' + r.names.join('/') + ' has no taxiway.', ...mid(r));
   let turned = false; for (const s of g._stands) if (turnRound(g, s)) turned = true; if (turned) { st.mapRev++; refresh(g); } // one that has been left empty since
   for (const o of g._byKind.garamp || []) if (!g._stands.some(s => s.par === o.id && s.linked)) add('gr' + o.id, 'warn', 'The GA ramp needs a taxiway where its lanes come out, one to come in by and one to leave by.', ...mid(o));
+  for (const o of g._byKind.school || []) if (!g._stands.some(s => s.par === o.id && s.linked)) add('gr' + o.id, 'warn', 'The flight school needs a taxiway along the open side of its ramp, where both lanes come out.', ...mid(o));
   for (const s of g._stands) if (!s.linked && !s.par) {
     const e = standEntry(s), on = e >= 0 && st.ground[e] === G.TAXI, r = on ? -1 : wayOut(g, s), shut = e < 0 || !!st.occ[e], n = (isHangar(s) ? 'Hangar ' : s.size === 'S' ? 'The small stand ' : s.kind === 'ga' ? 'The private ramp ' : 'Stand ') + s.code;
     // the ring goes round the place where the taxiway is missing, but round the stand itself when something else stands there

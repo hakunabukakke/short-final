@@ -1,7 +1,7 @@
 // Closing one thing while the rest stays open, the owners of private aircraft who live here, and the history of the contracts.
 import { AIRCRAFT, AIRLINES, DESTS, G, N, isHangar } from '../config.js';
 import { graphOf } from './graph.js';
-import { D8 } from './geom.js';
+import { D8, isGaRamp } from './geom.js';
 import { rr, ri, pick, chance, money } from './util.js';
 import { byLounge, unclear, runwayFits } from './aircraft.js';
 import { touches, refresh, wholeOf } from './build.js';
@@ -11,16 +11,16 @@ import { newAircraft, makeReg, darkAt, unlit } from './flights.js';
 // ---- a notice to pilots ------------------------------------------------------------------------
 // runway.closed: nobody new lands or leaves there, whoever is cleared to it already still does. stand.shut: nobody new is sent there.
 // state.shutT: taxiway tiles nobody is routed over, unless there is no other way at all, so that nobody can be locked in.
-const nameOf = o => o.type === 'runway' ? 'Runway ' + o.names.join('/') : (o.type === 'garamp' ? 'The GA ramp' : o.kind === 'ga' ? 'Private ramp ' : isHangar(o) ? 'Hangar ' : 'Stand ') + (o.code || '');
+const nameOf = o => o.type === 'runway' ? 'Runway ' + o.names.join('/') : (o.type === 'garamp' ? 'The GA ramp' : o.type === 'school' ? 'The flight school' : o.kind === 'ga' ? 'Private ramp ' : isHangar(o) ? 'Hangar ' : 'Stand ') + (o.code || '');
 export function setRamp(g, id, open) { // a ramp beside the company lounge: only for the airline's own, or for visitors too
   const o = g.state.objects[id]; if (!o || !byLounge(g, o)) return { ok: false, reason: 'No company lounge near this ramp' }; if (open) o.pub = 1; else delete o.pub; return { ok: true };
 }
 export function setShut(g, id, on) {
-  const st = g.state, o = wholeOf(st, st.objects[id]); if (!o || o.type !== 'runway' && !o.size && o.type !== 'garamp') return { ok: false, reason: 'That cannot be closed' }; const rw = o.type === 'runway', was = !!(rw ? o.closed : o.shut); if (was === !!on) return { ok: true, on: was };
+  const st = g.state, o = wholeOf(st, st.objects[id]); if (!o || o.type !== 'runway' && !o.size && !isGaRamp(o)) return { ok: false, reason: 'That cannot be closed' }; const rw = o.type === 'runway', was = !!(rw ? o.closed : o.shut); if (was === !!on) return { ok: true, on: was };
   if (rw && on && !g._rws.some(r => r !== o && !r.closed)) return { ok: false, reason: 'This is the only open runway. To close everything: Offices, Construction, Close airport' };
   if (rw) { if (on) o.closed = 1; else delete o.closed; } else if (on) o.shut = 1; else delete o.shut;
   if (on) { const R = { rws: rw ? [o.id] : [], stands: [], tiles: [] }; if (rw) for (const a of st.aircraft) if (a.phase === 'pushback' && a.stage === 0 && touches(R, a)) unclear(g, a); }
-  if (o.type === 'garamp') refresh(g); g._bays = new Map(); g.log('info', nameOf(o) + (on ? ' is closed. ' + (rw ? 'Whoever is cleared to it already still uses it.' : 'Whoever is on it leaves as usual.') : ' is open again.')); return { ok: true, on: !!on, name: nameOf(o) };
+  if (isGaRamp(o)) refresh(g); g._bays = new Map(); g.log('info', nameOf(o) + (on ? ' is closed. ' + (rw ? 'Whoever is cleared to it already still uses it.' : 'Whoever is on it leaves as usual.') : ' is open again.')); return { ok: true, on: !!on, name: nameOf(o) };
 }
 // From one junction to the next, with the tile that was tapped in it.
 export function stretch(g, t) {
@@ -32,10 +32,10 @@ export function shutTaxi(g, t, on) {
   st.shutT = S.size ? [...S] : undefined; refresh(g); g.log('info', on ? 'A stretch of taxiway is closed. Everybody goes round it who can.' : 'A stretch of taxiway is open again.'); return { ok: true, on: !!on, n: l.length };
 }
 export function closedList(g) {
-  const st = g.state, out = []; for (const r of g._rws) if (r.closed) out.push({ id: r.id, name: nameOf(r), x: r.x + r.w / 2, y: r.y + r.h / 2 }); for (const s of [...g._stands.filter(s => !s.par), ...(g._byKind.garamp || [])]) if (s.shut) out.push({ id: s.id, name: nameOf(s), x: s.x + s.w / 2, y: s.y + s.h / 2 });
+  const st = g.state, out = []; for (const r of g._rws) if (r.closed) out.push({ id: r.id, name: nameOf(r), x: r.x + r.w / 2, y: r.y + r.h / 2 }); for (const s of [...g._stands.filter(s => !s.par), ...(g._byKind.garamp || []), ...(g._byKind.school || [])]) if (s.shut) out.push({ id: s.id, name: nameOf(s), x: s.x + s.w / 2, y: s.y + s.h / 2 });
   if (st.shutT) { const left = new Set(st.shutT); while (left.size) { const t = left.values().next().value, l = stretch(g, t).filter(i => left.has(i)); if (!l.includes(t)) l.push(t); for (const i of l) left.delete(i); const m = l[l.length >> 1]; out.push({ t, name: 'Taxiway, ' + l.length + (l.length === 1 ? ' tile' : ' tiles'), x: m % N + .5, y: Math.floor(m / N) + .5 }); } } return out;
 }
-export function openAll(g) { const st = g.state; for (const r of g._rws) delete r.closed; for (const s of [...g._stands, ...(g._byKind.garamp || [])]) delete s.shut; st.shutT = undefined; g._bays = new Map(); refresh(g); return { ok: true }; }
+export function openAll(g) { const st = g.state; for (const r of g._rws) delete r.closed; for (const s of [...g._stands, ...(g._byKind.garamp || []), ...(g._byKind.school || [])]) delete s.shut; st.shutT = undefined; g._bays = new Map(); refresh(g); return { ok: true }; }
 
 // ---- owners who live here ----------------------------------------------------------------------
 // They rent a private hangar by the night. The airplane lives in there: every few days it goes out in the morning and comes home later that day, or a day after.

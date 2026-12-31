@@ -1,4 +1,5 @@
 // The simulation. See SPEC.md for the contract. Everything the renderer and UI need is in game.state.
+import { schoolTick } from './school.js';
 import { N, UPGRADES, AIRLINES, TIME, ITEMS } from '../config.js';
 import { clamp, rr, idx, money } from './util.js';
 import { startSweep, sweepTick, sweepCost, taxiSnow } from './sweep.js';
@@ -35,7 +36,7 @@ export class Game {
     const up = {}; for (const k in UPGRADES) up[k] = 0;
     this.state = {
       time: t0, speed: 1, name: String(opts.name || 'Short Final Field').slice(0, 32), icao: fixIcao(opts.icao), cash: 1500000, loan: 0, level: 1, rating: 48, seed, region: useRegion(opts.region),
-      ground: new Uint8Array(N * N), occ: new Uint16Array(N * N), scen: new Uint8Array(N * N), height: new Uint8Array((N + 1) * (N + 1)), owned: new Uint8Array(25), look: new Uint8Array(N * N), tsnow: new Uint8Array(N * N), mapRev: 1, objects: {}, aircraft: [], helis: [], vehicles: [], contracts: [], offers: [],
+      ground: new Uint8Array(N * N), occ: new Uint16Array(N * N), scen: new Uint8Array(N * N), height: new Uint8Array((N + 1) * (N + 1)), owned: new Uint8Array(25), look: new Uint8Array(N * N), under: new Uint8Array(N * N), tsnow: new Uint8Array(N * N), mapRev: 1, objects: {}, aircraft: [], helis: [], vehicles: [], contracts: [], offers: [],
       fuel: { tonnes: 0, cap: 0, price: 900, avgCost: 900, markup: .15, history: [900], auto: false }, weather: null, fees: { landing: 1, pax: 1, parking: 1 }, upgrades: up, own: null, season: seasonOf(t0), autoPlough: true, unlocks: {},
       stats: { today: E.freshDay(), yesterday: null, total: { pax: 0, flights: 0, cargo: 0, onTime: 1, onT: 0, sch: 0 }, history: [], income: {}, expense: {}, construction: 0, best: 0 }, log: [], spotted: {}, goals: [], advice: [],
     };
@@ -80,7 +81,7 @@ export class Game {
   }
   minute(m) {
     const st = this.state, x = this.x; this.flags(); if (x.rich) st.cash = Math.max(st.cash, x.rich === 2 ? FREE : PURSE); if (m % 1440 === 0 || !st.season) { const s = seasonOf(m), old = st.season; st.season = s; if (old && old.key !== s.key) { this.emit({ type: 'season', key: s.key, name: s.name }); news(this, s.key); this.log('info', s.name + ' has arrived.'); } } if (x.reserve && st.time > x.reserve.until) { x.reserve = null; this.log('warn', 'The construction hold ran out and traffic is moving again.'); } if (x.rwTip) { delete x.rwTip; const text = 'Airplanes ask for their real takeoff length now. Airlines that already fly here keep coming, with less fuel on board.'; this.log('info', text); this.emit({ type: 'incident', ok: true, text }); } showMinute(this); F.scheduleTick(this); F.flightTick(this, 1); heliMinute(this); O.ownTick(this, 1);
-    if (m % 10 === 0) { X.basedTick(this); if (m % 1440 === 1320) X.basedNight(this); const k = weatherTick(this, 10); if (k === 'snow' || k === 'fog' || k === 'storm') news(this, k); if (x.wx.cur.kind === 'chinook' && !x.chin) news(this, 'chinook'); x.chin = x.wx.cur.kind === 'chinook'; this._crowd = this._termCap ? x.paxFlow * .65 / this._termCap : x.paxFlow > 5 ? 2 : 0; if (st.autoPlough !== false && !x.reserve && !x.plough && this._byKind.snow) { const rw = this._rws.filter(r => (r.snow || 0) > .26).sort((a, b) => b.snow - a.snow)[0]; if (rw) startPlough(this, rw); }
+    if (m % 10 === 0) { X.basedTick(this); schoolTick(this); if (m % 1440 === 1320) X.basedNight(this); const k = weatherTick(this, 10); if (k === 'snow' || k === 'fog' || k === 'storm') news(this, k); if (x.wx.cur.kind === 'chinook' && !x.chin) news(this, 'chinook'); x.chin = x.wx.cur.kind === 'chinook'; this._crowd = this._termCap ? x.paxFlow * .65 / this._termCap : x.paxFlow > 5 ? 2 : 0; if (st.autoPlough !== false && !x.reserve && !x.plough && this._byKind.snow) { const rw = this._rws.filter(r => (r.snow || 0) > .26).sort((a, b) => b.snow - a.snow)[0]; if (rw) startPlough(this, rw); }
       if (st.autoPlough !== false && !x.tw && this._byKind.snow && taxiSnow(this) > .2) startSweep(this); }
     for (const rw of this._rws) if (rw.queue > 3) x.runwayBusy += .15;
     x.block = Math.min(10, x.block) * .97; x.crewWait = Math.min(62, x.crewWait || 0) * .97; x.runwayBusy = Math.min(5.8, x.runwayBusy) * .97; // delays are forgotten in half an hour or so: a warning is about now

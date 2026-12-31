@@ -46,7 +46,7 @@ export function tilesOf(o) {
 export const UNIT = Math.SQRT1_2;
 export const SIZED = { stand_s: [2, 2], stand_m: [4, 4], stand_l: [8, 8], cargo_m: [4, 4], ramp_m: [3, 3], ramp_l: [4, 4], cargo_l: [8, 8], term_s: [4, 4], term_m: [7, 4], term_l: [10, 7], concourse: [4, 3], concourse_s: [4, 3], concourse_l: [4, 3], apm: [4, 3],
   tower: [2, 2], tower_l: [3, 3], fuel: [3, 3], warehouse: [4, 3], base_m: [4, 4], base_l: [7, 7], ph_s: [2, 2], ph_l: [3, 3], lounge: [3, 3], pad: [3, 3], heliport: [7, 4], hangar: [4, 4], fire: [3, 3], snow: [3, 3], deice: [4, 4], parking: [4, 3], parkade: [4, 4], fbo: [3, 3], hotel: [3, 3], corp: [3, 3], station: [4, 3],
-  park: [2, 2], guardian: [3, 3], flags: [2, 2], beacon: [2, 2], prop: [2, 2], hill: [3, 3], wtower: [2, 2], radar: [2, 2], heli: [3, 3], fount: [3, 3], globe: [2, 2], letters: [11, 3], garamp: [12, 6] };   // depth along the way it faces, width
+  park: [2, 2], guardian: [3, 3], flags: [2, 2], beacon: [2, 2], prop: [2, 2], hill: [3, 3], wtower: [2, 2], radar: [2, 2], heli: [3, 3], fount: [3, 3], globe: [2, 2], letters: [11, 3], garamp: [12, 6], school: [10, 8] };   // depth along the way it faces, width
 export const isDiag = o => o.rot > 3 && o.ax === undefined;
 export const isSlant = o => o.rot > 3 || o.ax !== undefined;   // does not fill whole tiles: turned 45 degrees, or curved
 export const face8 = rot => rot > 3 ? (rot - 4) * 2 + 1 : rot * 2;
@@ -73,10 +73,17 @@ export const rampW = o => isDiag(o) ? o.dA > 3 ? 3 : 2 : o.w;
 // A GA ramp: seven tiles along the taxiway, three deep. d: the way in from its open side, v: along it. In at one end and along the back, a row of six spots facing out,
 // and along the front to the other end. Each lane is listed from its mouth inwards. (o.end: laid out as in 13.42 to 13.46, with both mouths and a patch of grass at one short end.)
 // At 45 degrees everything goes by whole diagonals: six of them long, five spots, and three deep.
-export const gaLen = o => o.rot > 3 ? 6 : 7;
+// The flight school is the same, five long, with a strip of buildings along the back.
+export const isGaRamp = o => !!o && (o.type === 'garamp' || o.type === 'school');
+export const gaLen = o => o.type === 'school' ? 5 : o.rot > 3 ? 6 : 7;
+// that strip, as a thing of its own, facing the ramp
+export function schoolHouse(o) {
+  const d = (face8(o.rot) + 2) & 7, f = (d + 4) & 7, [x, y] = D8[d], S = { type: 'schoolhouse', id: o.id, c: o.c || ['#24508c', '#f3c53a'], rot: f & 1 ? 4 + (f - 1) / 2 : f / 2 }; if (o.rot < 4) { const w = x ? 1 : o.w, h = x ? o.h : 1; return { ...S, x: x > 0 ? o.x + o.w - 1 : o.x, y: y > 0 ? o.y + o.h - 1 : o.y, w, h }; }
+  const a = x + y, b = y - x, q = { ...S, da: a > 0 ? o.da + o.dA - 2 : o.da, db: b > 0 ? o.db + o.dB - 2 : o.db, dA: a ? 2 : o.dA, dB: b ? 2 : o.dB, w: 1, h: 1 }, [cx, cy] = [(q.da + q.dA / 2 - q.db - q.dB / 2) / 2, (q.da + q.dA / 2 + q.db + q.dB / 2) / 2]; q.x = Math.floor(cx); q.y = Math.floor(cy); return q;
+}
 export function gaParts(o) {
   if (o.rot > 3) { const d = (face8(o.rot) + 2) & 7, v = (d + 2) & 7, D = D8[d], V = D8[v], pa = V[0] + V[1] + D[0] + D[1], pb = V[1] - V[0] + D[1] - D[0], a0 = pa > 0 ? o.da + 1 : o.da + o.dA - 1, b0 = pb > 0 ? o.db + 1 : o.db + o.dB - 1, x0 = (a0 - 1 - b0) / 2, y0 = (a0 - 1 + b0) / 2, n = gaLen(o), at = (i, j) => [x0 + V[0] * i + D[0] * j, y0 + V[1] * i + D[1] * j], row = (j, a) => Array.from({ length: n - a }, (_, i) => at(i + a, j)); return { d, v, old: false, at, face: (d + 4) & 7, in: [at(0, 0), at(0, 1), ...row(2, 0)], out: row(0, 1).reverse(), spots: row(1, 1), isle: null }; }
-  const old = !!o.end, d = ((o.rot & 3) * 2 + (old ? 0 : 2)) & 7, v = (d + 2) & 7, [ux, uy] = D8[old ? d : v], [vx, vy] = D8[old ? v : d], ox = ux < 0 || vx < 0 ? o.x + o.w - 1 : o.x, oy = uy < 0 || vy < 0 ? o.y + o.h - 1 : o.y, at = (i, j) => [ox + ux * i + vx * j, oy + uy * i + vy * j], row = (j, a) => [0, 1, 2, 3, 4, 5, 6].slice(a).map(i => at(i, j));
+  const old = !!o.end, d = ((o.rot & 3) * 2 + (old ? 0 : 2)) & 7, v = (d + 2) & 7, [ux, uy] = D8[old ? d : v], [vx, vy] = D8[old ? v : d], ox = ux < 0 || vx < 0 ? o.x + o.w - 1 : o.x, oy = uy < 0 || vy < 0 ? o.y + o.h - 1 : o.y, at = (i, j) => [ox + ux * i + vx * j, oy + uy * i + vy * j], row = (j, a) => Array.from({ length: gaLen(o) - a }, (_, i) => at(i + a, j));
   return old ? { d, v, old, at, face: v, in: row(0, 0), out: row(2, 0), spots: row(1, 1), isle: at(0, 1) } : { d, v, old, at, face: (d + 4) & 7, in: [at(0, 0), at(0, 1), ...row(2, 0)], out: row(0, 1).reverse(), spots: row(1, 1), isle: null };
 }
 export const tailPoint = o => { const F = frameOf(o), k = F.n / 2 + F.step; return [F.cx - F.ux * k, F.cy - F.uy * k]; };

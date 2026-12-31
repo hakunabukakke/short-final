@@ -2,7 +2,7 @@ import { everybody, withJets } from './sim/util.js';
 import { Game } from './sim/game.js';
 import { UI } from './ui/ui.js';
 import { AudioEngine } from './audio.js';
-import { Renderer } from './render/renderer.js';
+import { Renderer, housed } from './render/renderer.js';
 import { ToolState, bindInput } from './input.js';
 import { view, mount, setForce, onView } from './view.js';
 import { AIRCRAFT, ITEMS, AIRLINES, SPECIAL_OPERATORS, isHangar } from './config.js';
@@ -21,7 +21,7 @@ const app = {
   middle() { return this.renderer.toWorld(view.W / 2, view.H * (view.mode === 'phone' ? .42 : .5)); },
   get tops() { return topsSheet(); },
   // an aircraft still up in the sky is on the area map, everything else is here
-  focus(x, y, id) { const a = id && everybody(this.game.state).find(a => a.id === id); if (a && (a.far || a.phase === 'inbound' || a.phase === 'hold' || a.phase === 'goaround' || a.phase === 'approach' && a.u < -16 || a.phase === 'climb' && a.z > 5)) { this.area.open(id); this.area.follow = id; return; } this.area.close(); this.renderer.centre(x, y); if (view.mode === 'phone') this.renderer.cam.y += 90 * this.renderer.view.dpr / this.renderer.cam.s; this.follow = id || 0; this.fling = null; if (!id) this.ping = { x, y, t: 1.6 }; },
+  focus(x, y, id) { const a = id && everybody(this.game.state).find(a => a.id === id); if (a && (a.far || a.phase === 'inbound' || a.phase === 'hold' || a.phase === 'goaround' && !(a.cw && a.x > -4 && a.y > -4 && a.x < 100 && a.y < 100) || a.phase === 'approach' && a.u < -16 || a.phase === 'climb' && a.z > 5)) { this.area.open(id); this.area.follow = id; return; } this.area.close(); this.renderer.centre(x, y); if (view.mode === 'phone') this.renderer.cam.y += 90 * this.renderer.view.dpr / this.renderer.cam.s; this.follow = id || 0; this.fling = null; if (!id) this.ping = { x, y, t: 1.6 }; },
   tap(cx, cy) {
     const R = this.renderer, st = this.game.state; let best = 0, bd = 1e9;
     for (const a of everybody(st)) { if (a.visible === false || a.x === undefined || a.inH) continue; const [sx, sy] = R.toScreen(a.x, a.y, a.z + .15), r = Math.max(20, AIRCRAFT[a.type].len / 18 * 26 * R.cam.s / R.view.dpr), d = Math.hypot(sx - cx, sy - cy); if (d < r && d < bd) { bd = d; best = a; } }
@@ -47,7 +47,7 @@ async function boot() {
   const local = store.get(KEY); app.bootAt = +store.get(KEY + '.at') || 0; let game = null, fresh = false;
   for (const s of [snap, local]) { if (!s || game) continue; try { const o = typeof s === 'string' ? JSON.parse(s) : s; game = Game.load(o); if (o.held) game.setSpeed(o.held); } catch (e) { console.warn('save not readable', e); } }
   if (!game) { game = new Game({ seed: (Math.random() * 1e9) | 0, name: 'Short Final', icao: 'CYSF', starter: true, start: 'field' }); fresh = true; }
-  for (const o of Object.values(game.state.objects)) if (app.renderer.late(o)) app.renderer.ready(o.type + '_r' + (o.rot || 0));
+  for (const o of Object.values(game.state.objects)) { const q = housed(o); if (app.renderer.late(q)) app.renderer.ready(q.type + '_r' + (q.rot || 0)); }
   if (game.state.aircraft.some(a => !app.renderer.ready(a.type))) { msg.textContent = 'Fetching the big ones'; await Promise.race([app.renderer.rest.then(() => Promise.all(game.state.aircraft.map(a => { const s = app.renderer.atlas.sprites[a.type + '@0']; return s && app.renderer.atlas.want(s.page); }))), new Promise(r => setTimeout(r, 9000))]); }
   app.game = game; app.fresh = fresh; app.tool = new ToolState(app); if (hot && hot.snapshot) hot.snapshot(() => ({ save: app.fresh ? null : app.game.save() }));
   app.ui = new UI($('ui'), {
