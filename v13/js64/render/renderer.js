@@ -170,10 +170,15 @@ export class Renderer {
       for (const [ex, ey] of DIR) { const g = st.ground[(y + ey) * N + x + ex]; if (g === G.APRON || g === G.STAND || g === G.BUILDING) paved++; else if (g !== G.ROAD && g !== G.TAXI) open++; } if (paved && !open) K[i] = 1;
     }
   }
+  // Where two pieces of apron meet in a step, the corner between them is cut off at 45 degrees: half a tile of the same paving. [kind, eighths] or null
+  chamfer(st, x, y, turned) {
+    const at = k => { const a = x + DIR[k][0], b = y + DIR[k][1]; if (a < 0 || b < 0 || a >= N || b >= N) return 0; const t = b * N + a, v = st.ground[t]; return v === G.APRON || st.under[t] ? ' atk'[st.under[t] || 1] : v === G.STAND && !turned(t) ? 's' : 0; }, S = [0, 1, 2, 3].map(at);
+    if (S.filter(Boolean).length !== 2) return null; for (let k = 0; k < 4; k++) { const p = S[k], q = S[(k + 1) & 3]; if (!p || !q) continue; const n = p === 's' ? q === 's' ? 'a' : q : q === 's' || p === q ? p : 'a', j = (k + 1) & 3; return [n, [(2 * k + 7) & 7, 2 * k, (2 * j + 7) & 7, 2 * j]]; } return null;
+  }
   // For each eighth of a road or taxiway tile, what lies beside it: 'a' apron, 'b' the slabs around a building, '' grass
   verge(st, x, y, kind, turned) {
     const at = (nx, ny, k) => { // null: the road or taxiway itself goes on there
-      if (nx < 0 || ny < 0 || nx >= N || ny >= N) return ''; const t = ny * N + nx, g = st.ground[t]; if (this.nook[t]) return 'a'; if (g === G.APRON) return st.look[t] === 2 ? 't' : st.look[t] === 3 ? 'k' : 'a'; if (g === kind || kind === G.ROAD && g === G.HIGHWAY) return null; if (g !== G.STAND && g !== G.BUILDING) return '';
+      if (nx < 0 || ny < 0 || nx >= N || ny >= N) return ''; const t = ny * N + nx, g = st.ground[t]; if (this.nook[t]) return 'a'; if (g === G.APRON) return st.look[t] === 2 ? 't' : st.look[t] === 3 ? 'k' : 'a'; if (g === kind || kind === G.ROAD && g === G.HIGHWAY) return null; if (st.under[t]) return ' atk'[st.under[t]]; if (g !== G.STAND && g !== G.BUILDING) return '';
       if (turned(t)) { for (const [dx, dy] of DIR) if (st.ground[(ny + dy) * N + nx + dx] === G.APRON) return 'a'; return ''; }
       if (g === G.STAND) return kind === G.TAXI && k >= 0 && this.toStand(st, x, y, k) ? null : 'a'; const o = st.objects[st.occ[t]]; return o && ITEMS[o.type].green ? '' : 'b';
     };
@@ -194,8 +199,8 @@ export class Renderer {
   // Squares that a runway or building at an angle covers only in part: with paving next to them, the paving carries on up to the edge. +1, so that plain concrete counts too
   unders(st) {
     const K = this.fill = new Uint8Array(N * N); let F = []; const slant = t => { const o = st.objects[st.occ[t]]; return !!o && (o.type === 'runway' ? o.axis > 1 : isSlant(o)) && !(ITEMS[o.type] && ITEMS[o.type].green); };
-    for (let step = 0; step < 2; step++) { const G_ = []; const from = step ? F : null; const at = (t, x, y) => { for (const [dx, dy] of DIR) { const a = x + dx, b = y + dy, i = b * N + a; if (a < 0 || b < 0 || a >= N || b >= N || K[i] || !st.occ[i] || st.ground[i] === G.APRON || !slant(i)) continue; K[i] = step ? K[t] : (st.look[t] === 2 || st.look[t] === 3 ? st.look[t] : 0) + 1; G_.push(i); } };
-      if (from) for (const t of from) at(t, t % N, t / N | 0); else for (let t = 0; t < N * N; t++) if (st.ground[t] === G.APRON) at(t, t % N, t / N | 0); F = G_; }
+    for (let step = 0; step < 2; step++) { const G_ = []; const from = step ? F : null; const at = (t, x, y) => { for (const [dx, dy] of DIR) { const a = x + dx, b = y + dy, i = b * N + a; if (a < 0 || b < 0 || a >= N || b >= N || K[i] || !st.occ[i] || st.ground[i] === G.APRON || !slant(i)) continue; K[i] = step ? K[t] : st.under[t] > 1 ? st.under[t] + 1 : 1; G_.push(i); } };
+      if (from) for (const t of from) at(t, t % N, t / N | 0); else for (let t = 0; t < N * N; t++) if (st.ground[t] === G.APRON || st.under[t]) at(t, t % N, t / N | 0); F = G_; }
   }
   // Around a curved building the slabs follow the wall. For each tile: true when it is paved all over, else the pieces to put on the grass
   curbs(st) {
@@ -210,25 +215,26 @@ export class Renderer {
     const H = (x, y) => st.height[y * (N + 1) + x], own = (x, y) => { const px = Math.floor((x - BORDER) / PARCEL), py = Math.floor((y - BORDER) / PARCEL); return px >= 0 && py >= 0 && px < 5 && py < 5 && st.owned[py * 5 + px]; };
     const road = (x, y) => { if (x < 0 || y < 0 || x >= N || y >= N) return false; const t = st.ground[y * N + x]; return t === G.ROAD || t === G.HIGHWAY; };
     const roadTo = (x, y, d) => { const nx = x + DIR[d][0], ny = y + DIR[d][1]; if (road(nx, ny)) return true; return false; };
-    const over = [];
+    const over = [], plain = (i, x, y, un) => { let m = 0; for (let k = 0; k < 4; k++) if (gr.roads[i] >> k * 2 & 1 || roadTo(x, y, k) && st.ground[(y + DIR[k][1]) * N + x + DIR[k][0]] === G.HIGHWAY) m |= 1 << k; over.push(['g_road_' + m, x, y, un, 1]); };
     for (let q = 0; q < N * 2 - 1; q++) for (let x = Math.max(0, q - N + 1); x <= Math.min(q, N - 1); x++) {
       const y = q - x, i = y * N + x, t = st.ground[i], a = H(x, y), b = H(x + 1, y), c = H(x + 1, y + 1), d = H(x, y + 1), lo = Math.min(a, b, c, d), z = lo * STEP, h = hash(x, y), un = own(x, y) ? 0 : 1;
       if (a !== lo || b !== lo || c !== lo || d !== lo) { this.put(g, 'slope_' + (a > lo ? 1 : 0) + (b > lo ? 1 : 0) + (c > lo ? 1 : 0) + (d > lo ? 1 : 0), x, y, z, null, null, 0, un); }
       else if (t === G.WATER) { let m = 0; for (let k = 0; k < 4; k++) { const nx = x + DIR[k][0], ny = y + DIR[k][1]; if (nx >= 0 && ny >= 0 && nx < N && ny < N && st.ground[ny * N + nx] !== G.WATER) m |= 1 << k; } this.put(g, 'g_water_' + h % 4, x, y, z, null, null, 5, un); if (m) over.push(['g_shore_' + m, x, y, un, 0]); }
       else if (t === G.FIELD) this.put(g, 'g_field_' + hash(Math.floor(x / 6), Math.floor(y / 5)) % 6, x, y, z, null, null, 6, un);
       else if (t === G.HIGHWAY) this.put(g, y > 0 && st.ground[i - N] === G.ROAD ? 'g_hwy_j' : 'g_hwy_0', x, y, z, null, null, 1, 0);
+      else if (st.under[i] && t !== G.APRON) { const u = st.under[i]; this.put(g, u > 1 ? this.paver.finish(u, x, y, 15) : 'g_apron_' + h % 4, x, y, z, null, null, 1, un); if (t === G.ROAD && !pr.only.has(i)) plain(i, x, y, un); } // laid underneath
       else if (st.look[i] > 1) { const lk = st.look[i]; let m = 15; if (lk === 4) { m = 0; for (let k = 0; k < 4; k++) if (st.look[(y + DIR[k][1]) * N + x + DIR[k][0]] === 4) m |= 1 << k; this.put(g, 'g_grass_' + h % 8, x, y, z, null, null, 0, un); } this.put(g, this.paver.finish(lk, x, y, m), x, y, z, null, null, lk < 4 ? 1 : 0, un); }
       else if (this.fill[i] > 1) this.put(g, this.paver.finish(this.fill[i] - 1, x, y, 15), x, y, z, null, null, 1, un);
       else if (t === G.APRON || this.nook[i] || this.fill[i]) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0);
       else if (gr.bow.has(i) && DIR.some(([dx, dy]) => st.ground[(y + dy) * N + x + dx] === G.APRON)) { this.put(g, 'g_grass_' + h % 8, x, y, z, null, null, 0, un); const n = this.paver.curb(gr.bow.get(i), x, y, true); if (n) this.put(g, n, x, y, z, null, null, 1, un); }
-      else if (this.curb.has(i) && t !== G.STAND && (t !== G.ROAD || gr.bow.has(i)) && t !== G.TAXI) { const m = this.curb.get(i); if (m === true) this.put(g, 'g_base', x, y, 0, null, null, 1, 0); else { this.put(g, t === G.APRON ? 'g_apron_' + h % 4 : 'g_grass_' + h % 8, x, y, z, null, null, t === G.APRON ? 1 : 0, un); for (const o of m) { const n = this.paver.curb(o, x, y); if (n) this.put(g, n, x, y, z, null, null, 1, un); } } }
+      else if (this.curb.has(i) && t !== G.STAND && (t !== G.ROAD || gr.bow.has(i)) && t !== G.TAXI) { const m = this.curb.get(i); if (m === true) this.put(g, 'g_base', x, y, 0, null, null, 1, 0); else { this.put(g, t === G.APRON ? 'g_apron_' + h % 4 : 'g_grass_' + h % 8, x, y, z, null, null, t === G.APRON ? 1 : 0, un); for (const o of m) { const n = this.paver.curb(o, x, y); if (n) this.put(g, n, x, y, z, null, null, 1, un); } const v = gr.bow.has(i) ? this.verge(st, x, y, t, turned) : null; if (v) for (let o = 0; o < 8; o++) if (v[o]) this.put(g, 'g_wedge_' + v[o] + o, x, y, z, null, null, 1, un); /* where it runs on along a straight front */ } }
       else if ((t === G.BUILDING || t === G.STAND) && turned(i)) { let ap = 0; for (let k = 0; k < 4; k++) if (st.ground[(y + DIR[k][1]) * N + x + DIR[k][0]] === G.APRON) ap++; if (ap) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0); else this.put(g, 'g_grass_' + h % 8, x, y, 0, null, null, 0, 0); }
       else if (t === G.BUILDING) { const o = st.objects[st.occ[i]], gn = o && (ITEMS[o.type].green || o.type === 'garamp'); if (o && ITEMS[o.type].still) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0); else this.put(g, gn ? 'g_grass_' + h % 8 : 'g_base', x, y, 0, null, null, gn ? 0 : 1, 0); }
       else if (t !== G.STAND) {
         const m = t === G.ROAD && !gr.bow.has(i) || t === G.TAXI ? this.verge(st, x, y, t, turned) : null, k0 = m && m[0], full = k0 && m.every(k => k === k0) && k0 !== 't' && k0 !== 'k'; // concrete right up to the kerb wherever there is concrete next door
         if (full) this.put(g, k0 === 'b' ? 'g_base' : 'g_apron_' + h % 4, x, y, z, null, null, 1, un);
-        else { this.put(g, 'g_grass_' + h % 8, x, y, z, null, null, 0, un); if (m) for (let o = 0; o < 8; o++) if (m[o]) this.put(g, 'g_wedge_' + m[o] + o, x, y, z, null, null, 1, un); }
-        if (t === G.ROAD && !pr.only.has(i)) { let m = 0; for (let k = 0; k < 4; k++) if (gr.roads[i] >> k * 2 & 1 || roadTo(x, y, k) && st.ground[(y + DIR[k][1]) * N + x + DIR[k][0]] === G.HIGHWAY) m |= 1 << k; over.push(['g_road_' + m, x, y, un, 1]); }
+        else { this.put(g, 'g_grass_' + h % 8, x, y, z, null, null, 0, un); if (t === G.GRASS && !st.scen[i] && !st.occ[i]) { const f = this.chamfer(st, x, y, turned); if (f) for (const o of f[1]) this.put(g, 'g_wedge_' + f[0] + o, x, y, z, null, null, 1, un); } if (m) for (let o = 0; o < 8; o++) if (m[o]) this.put(g, 'g_wedge_' + m[o] + o, x, y, z, null, null, 1, un); }
+        if (t === G.ROAD && !pr.only.has(i)) plain(i, x, y, un);
       }
       const s = st.scen[i]; if (s) { const zz = (a + b + c + d) / 4 * STEP, pl = s <= 12 || s >= 43; this.put(S, 's_' + s, x, y, zz, null, null, pl ? 3 : 4, 0); if (zz === 0) this.put(sh, 's_' + s + '~s', x, y, 0); }
     }
@@ -296,8 +302,9 @@ export class Renderer {
     const I = ITEMS[o.type], stand = I.cat === 'stands'; if (o.par || !(stand && o.type !== 'garamp' || I.terminal || I.concourse)) return; /* the others bring their own ground */ if (stand && !under) { const F = frameOf(o); this.put(g, this.open && this.open.has(o.id) ? 'g_open_' + (o.size === 'L' ? 'l' : 'm') + '_r' + o.rot : (o.type === 'ramp_m' && o.dA === 3 ? 'g_ramp3_r' : 'g_' + (o.type === 'ramp_l' ? 'ramp_m' : o.type) + '_r') + o.rot, F.cx - F.ux * F.n / 2, F.cy - F.uy * F.n / 2, 0, null, null, 1, 0); return; }
     // the concrete behind the tails is there where a taxiway runs along them, each half by itself; a single way in stands on its own
     const k = (o.rot + (stand ? 2 : 0)) & 3, en = stand ? standEntry(o) : -1, L = en >= 0 && this.gr && this.gr.links[en] || 0, f8 = face8(o.rot), side = stand ? [2, 6].filter(d => L >> ((f8 + d) & 7) & 1).map(d => { const D = D8[(f8 + d) & 7]; return Math.sign(k & 1 ? D[0] + D[1] : D[1] - D[0]); }) : [-1, 1], m0 = k & 1 ? o.da + o.dA / 2 : o.db + o.dB / 2;
+    const past = (a, b) => { if (stand || !this.gr || !this.gr.sweeps) return false; const f = k & 1 ? (k === 1 ? b >= o.db + o.dB : b < o.db) : k === 0 ? a >= o.da + o.dA : a < o.da; if (!f) return false; const x = (a - b) / 2, y = (a + b + 1) / 2, D = D8[f8]; let p = null, d = .8; for (const w of this.gr.sweeps.ramps) for (const q of w.pts) { const l = Math.hypot(q[0] - x, q[1] - y); if (l < d) { d = l; p = q; } } return !!p && (p[0] - x) * D[0] + (p[1] - y) * D[1] < .05; }; // over the road from the building
     const e = I.terminal || side.length ? 1 : 0; // one step further out: the pavement before the doors, or the concrete behind the tails
-    for (let a = o.da - (k === 2 ? e : 0); a < o.da + o.dA + (k === 0 ? e : 0); a++) for (let b = o.db - (k === 3 ? e : 0); b < o.db + o.dB + (k === 1 ? e : 0); b++) if (!stand || a >= o.da && a < o.da + o.dA && b >= o.db && b < o.db + o.dB || side.includes((k & 1 ? a : b) < m0 ? -1 : 1)) this.put(g, 'g_turn_' + hash(a, b) % 3, (a - b - .5) / 2, (a + b + .5) / 2, 0, null, null, 1, 0);
+    for (let a = o.da - (k === 2 ? e : 0); a < o.da + o.dA + (k === 0 ? e : 0); a++) for (let b = o.db - (k === 3 ? e : 0); b < o.db + o.dB + (k === 1 ? e : 0); b++) if (!stand || a >= o.da && a < o.da + o.dA && b >= o.db && b < o.db + o.dB || side.includes((k & 1 ? a : b) < m0 ? -1 : 1)) if (!past(a, b)) this.put(g, 'g_turn_' + hash(a, b) % 3, (a - b - .5) / 2, (a + b + .5) / 2, 0, null, null, 1, 0);
   }
   rwMode(o) { const i = this.rwL ? this.rwL.indexOf(o.id) : -1; return i < 0 ? 1 : 8 + i; }
   // the stretches of a runway that lie under a longer one: [from, to] along it

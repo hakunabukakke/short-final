@@ -35,7 +35,7 @@ export class Game {
     const up = {}; for (const k in UPGRADES) up[k] = 0;
     this.state = {
       time: t0, speed: 1, name: String(opts.name || 'Short Final Field').slice(0, 32), icao: fixIcao(opts.icao), cash: 1500000, loan: 0, level: 1, rating: 48, seed, region: useRegion(opts.region),
-      ground: new Uint8Array(N * N), occ: new Uint16Array(N * N), scen: new Uint8Array(N * N), height: new Uint8Array((N + 1) * (N + 1)), owned: new Uint8Array(25), look: new Uint8Array(N * N), tsnow: new Uint8Array(N * N), mapRev: 1, objects: {}, aircraft: [], helis: [], vehicles: [], contracts: [], offers: [],
+      ground: new Uint8Array(N * N), occ: new Uint16Array(N * N), scen: new Uint8Array(N * N), height: new Uint8Array((N + 1) * (N + 1)), owned: new Uint8Array(25), look: new Uint8Array(N * N), under: new Uint8Array(N * N), tsnow: new Uint8Array(N * N), mapRev: 1, objects: {}, aircraft: [], helis: [], vehicles: [], contracts: [], offers: [],
       fuel: { tonnes: 0, cap: 0, price: 900, avgCost: 900, markup: .15, history: [900], auto: false }, weather: null, fees: { landing: 1, pax: 1, parking: 1 }, upgrades: up, own: null, season: seasonOf(t0), autoPlough: true, unlocks: {},
       stats: { today: E.freshDay(), yesterday: null, total: { pax: 0, flights: 0, cargo: 0, onTime: 1, onT: 0, sch: 0 }, history: [], income: {}, expense: {}, construction: 0, best: 0 }, log: [], spotted: {}, goals: [], advice: [],
     };
