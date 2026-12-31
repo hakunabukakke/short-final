@@ -1,4 +1,5 @@
 // The simulation. See SPEC.md for the contract. Everything the renderer and UI need is in game.state.
+import { schoolTick } from './school.js';
 import { N, UPGRADES, AIRLINES, TIME, ITEMS } from '../config.js';
 import { clamp, rr, idx, money } from './util.js';
 import { startSweep, sweepTick, sweepCost, taxiSnow } from './sweep.js';
@@ -80,7 +81,7 @@ export class Game {
   }
   minute(m) {
     const st = this.state, x = this.x; this.flags(); if (x.rich) st.cash = Math.max(st.cash, x.rich === 2 ? FREE : PURSE); if (m % 1440 === 0 || !st.season) { const s = seasonOf(m), old = st.season; st.season = s; if (old && old.key !== s.key) { this.emit({ type: 'season', key: s.key, name: s.name }); news(this, s.key); this.log('info', s.name + ' has arrived.'); } } if (x.reserve && st.time > x.reserve.until) { x.reserve = null; this.log('warn', 'The construction hold ran out and traffic is moving again.'); } if (x.rwTip) { delete x.rwTip; const text = 'Airplanes ask for their real takeoff length now. Airlines that already fly here keep coming, with less fuel on board.'; this.log('info', text); this.emit({ type: 'incident', ok: true, text }); } showMinute(this); F.scheduleTick(this); F.flightTick(this, 1); heliMinute(this); O.ownTick(this, 1);
-    if (m % 10 === 0) { X.basedTick(this); if (m % 1440 === 1320) X.basedNight(this); const k = weatherTick(this, 10); if (k === 'snow' || k === 'fog' || k === 'storm') news(this, k); if (x.wx.cur.kind === 'chinook' && !x.chin) news(this, 'chinook'); x.chin = x.wx.cur.kind === 'chinook'; this._crowd = this._termCap ? x.paxFlow * .65 / this._termCap : x.paxFlow > 5 ? 2 : 0; if (st.autoPlough !== false && !x.reserve && !x.plough && this._byKind.snow) { const rw = this._rws.filter(r => (r.snow || 0) > .26).sort((a, b) => b.snow - a.snow)[0]; if (rw) startPlough(this, rw); }
+    if (m % 10 === 0) { X.basedTick(this); schoolTick(this); if (m % 1440 === 1320) X.basedNight(this); const k = weatherTick(this, 10); if (k === 'snow' || k === 'fog' || k === 'storm') news(this, k); if (x.wx.cur.kind === 'chinook' && !x.chin) news(this, 'chinook'); x.chin = x.wx.cur.kind === 'chinook'; this._crowd = this._termCap ? x.paxFlow * .65 / this._termCap : x.paxFlow > 5 ? 2 : 0; if (st.autoPlough !== false && !x.reserve && !x.plough && this._byKind.snow) { const rw = this._rws.filter(r => (r.snow || 0) > .26).sort((a, b) => b.snow - a.snow)[0]; if (rw) startPlough(this, rw); }
       if (st.autoPlough !== false && !x.tw && this._byKind.snow && taxiSnow(this) > .2) startSweep(this); }
     for (const rw of this._rws) if (rw.queue > 3) x.runwayBusy += .15;
     x.block = Math.min(10, x.block) * .97; x.crewWait = Math.min(62, x.crewWait || 0) * .97; x.runwayBusy = Math.min(5.8, x.runwayBusy) * .97; // delays are forgotten in half an hour or so: a warning is about now

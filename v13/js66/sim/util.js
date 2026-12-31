@@ -47,6 +47,7 @@ export const airlineOf = (g, code) => code === 'OWN'
   ? (g.state.own || { name: 'Your airline', code: 'OWN', c1: '#444444', c2: '#dddddd' })
   : AIRLINES[code];
 export function opName(g, ac) {
+  if (ac.sch) return 'Your flight school';
   if (ac.kind === 'heli') return ac.op; const M = MILITARY[ac.type]; if (ac.mil && M) return String(ac.reg).includes('-') ? 'US Air Force' : M.name;
   if (ac.airline === 'SPC') return SPECIAL_OPERATORS[ac.type] ? SPECIAL_OPERATORS[ac.type].name : 'Private';
   const a = airlineOf(g, ac.airline); return a ? a.name : 'Private';

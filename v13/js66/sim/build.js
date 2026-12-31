@@ -3,7 +3,7 @@ import { padBusy } from './heli.js';
 import { N, BORDER, PARCEL, G, DIR, AIRCRAFT, ITEMS, LOOK, LOOK_ON, LEVELS, RWY_UPGRADES, UPGRADES, rwyFt, isHangar, showColours } from '../config.js';
 import { idx, inMap, clamp, money } from './util.js';
 import { graphOf, tileLinks, standEntry, standLinked, parkPoint } from './graph.js';
-import { rampW, setTail, AXIS, D8, UNIT, tilesOf, diagTiles, rwLat, rwOrg, rwPoint, rwAlong, isDiag, isSlant, face8, sizeD, boxD, quartersD, insideD, centreOf, frameOf, ringD, cornersOf, sharesWall, cornerGap, stubGap, linkPoints, gapStyles, gapTiles, gaParts } from './geom.js';
+import { isGaRamp, rampW, setTail, AXIS, D8, UNIT, tilesOf, diagTiles, rwLat, rwOrg, rwPoint, rwAlong, isDiag, isSlant, face8, sizeD, boxD, quartersD, insideD, centreOf, frameOf, ringD, cornersOf, sharesWall, cornerGap, stubGap, linkPoints, gapStyles, gapTiles, gaParts } from './geom.js';
 import { nameTaxiways } from './signs.js';
 import { flow$, build$ } from './economy.js';
 import { laneOf, laneOk } from './deice.js';
@@ -71,15 +71,15 @@ export const normRot = (I, rot) => { rot = int(rot) || 0; const n = I.rots || 1;
 export const kidsOf = (g, o) => Object.values(g.state.objects).filter(s => s.par === o.id);
 export const wholeOf = (st, o) => o && o.par && st.objects[o.par] || o;
 function ramps(g) {
-  const st = g.state, O = st.objects; let any = false; for (const id in O) { const o = O[id]; if (o.type === 'garamp') any = true; else if (o.par && !(O[o.par] && O[o.par].type === 'garamp')) delete O[id]; } if (!any) return;
+  const st = g.state, O = st.objects; let any = false; for (const id in O) { const o = O[id]; if (isGaRamp(o)) any = true; else if (o.par && !isGaRamp(O[o.par])) delete O[id]; } if (!any) return;
   for (const id in O) {
-    const o = O[id]; if (o.type !== 'garamp') continue; const P = gaParts(o), kids = kidsOf(g, o), lay = ([x, y], k, id) => { const t = idx(x, y); st.ground[t] = k; st.occ[t] = id; st.scen[t] = 0; st.look[t] = 0; }; for (const p of [...P.in, ...P.out]) lay(p, G.TAXI, o.id); if (P.isle) lay(P.isle, G.BUILDING, o.id);
-    P.spots.forEach(([x, y], k) => { let s = kids.find(q => q.k === k); if (!s) { const i = newId(g); s = O[i] = { id: i, type: 'gaspot', par: o.id, k, x, y, w: 1, h: 1, rot: 0, builtAt: o.builtAt, paid: 0, size: 'S', kind: 'ga', gate: false, linked: false, aircraft: 0, bridge: 0, code: '' }; } s.x = x; s.y = y; s.rot = P.face & 1 ? 4 + (P.face - 1) / 2 : P.face / 2; if (P.face & 1) Object.assign(s, { da: x + y, db: y - x - 1, dA: 2, dB: 2 }); else { delete s.da; delete s.db; delete s.dA; delete s.dB; } if (o.shut) s.shut = 1; else delete s.shut; lay([x, y], G.STAND, s.id); });
+    const o = O[id]; if (!isGaRamp(o)) continue; const P = gaParts(o), kids = kidsOf(g, o), lay = ([x, y], k, id) => { const t = idx(x, y); st.ground[t] = k; st.occ[t] = id; st.scen[t] = 0; st.look[t] = 0; }; for (const p of [...P.in, ...P.out]) lay(p, G.TAXI, o.id); if (P.isle) lay(P.isle, G.BUILDING, o.id);
+    P.spots.forEach(([x, y], k) => { let s = kids.find(q => q.k === k); if (!s) { const i = newId(g); s = O[i] = { id: i, type: 'gaspot', par: o.id, k, x, y, w: 1, h: 1, rot: 0, builtAt: o.builtAt, paid: 0, size: 'S', kind: 'ga', gate: false, linked: false, aircraft: 0, bridge: 0, code: '' }; } s.x = x; s.y = y; s.rot = P.face & 1 ? 4 + (P.face - 1) / 2 : P.face / 2; if (P.face & 1) Object.assign(s, { da: x + y, db: y - x - 1, dA: 2, dB: 2 }); else { delete s.da; delete s.db; delete s.dA; delete s.dB; } s.kind = o.type === 'school' ? 'sch' : 'ga'; if (o.shut) s.shut = 1; else delete s.shut; lay([x, y], G.STAND, s.id); });
   }
 }
 
 // ---- derived state -----------------------------------------------------------------------------
-const join = (g, s) => { delete s.wk; setTail(s, t => g.state.ground[t] === G.TAXI, N); const flat = flatGate(g.state, s, s.kind); s.gate = flat || cornerGate(g.state, s, s.kind); if (s.gate && !flat) s.cg = 1; else { delete s.cg; if (s.gate && s.kind === 'pax' && s.size !== 'S' && arcGate(g.state, s)) s.wk = 1; } return s.linked = standLinked(g, s); };
+const join = (g, s) => { delete s.wk; setTail(s, t => g.state.ground[t] === G.TAXI, N); delete s.wl; const flat = flatGate(g.state, s, s.kind), cg = !flat && cornerGate(g.state, s, s.kind), W = !flat && !cg && wallGate(g.state, s, s.kind); s.gate = flat || cg || !!W; if (W) { delete s.cg; s.wk = [1, 2, 3][W.d]; if (W.n > 1) s.wl = W.n; } else if (cg) s.cg = 1; else { delete s.cg; if (s.gate && s.kind === 'pax' && s.size !== 'S' && arcGate(g.state, s)) s.wk = 1; } return s.linked = standLinked(g, s); };
 // Which way could this stand face so that its tail meets a taxiway to a runway? Its own way first, then a quarter turn, then right round. -1 when none does.
 export function wayOut(g, s) {
   if (s.par) return join(g, s) ? s.rot : -1;
@@ -134,7 +134,10 @@ const frontRow = (o, t) => { const x = t % N, y = (t / N) | 0; return o.rot === 
 const bridgeTile = s => { const d = DIR[s.rot], k = (s.w + 1) / 2, x = s.x + (s.w - 1) / 2 + d[0] * k + d[1], y = s.y + (s.h - 1) / 2 + d[1] * k - d[0]; return inMap(x, y) ? [idx(x, y)] : []; };
 // A turned stand needs a turned building: the wall has to lie flat against its nose line where the bridge starts.
 function gateD(st, s) {
-  const F = frameOf(s), k = s.size === 'L' ? 1.25 : .8, f = F.n / 2 + .3, x = F.cx + F.ux * f + F.uy * k, y = F.cy + F.uy * f - F.ux * k; for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; if (!isDiag(o) || !I || !(I.concourse || I.terminal) || !o.ok || !insideD(o, x, y)) continue; if (I.concourse) return true; if (face8(o.rot) === ((face8(s.rot) + 4) & 7)) return false; const T = frameOf(o); return !(o.type === 'term_l' && T.n / 2 - ((x - T.cx) * T.ux + (y - T.cy) * T.uy) < 1.1); } return false;
+  return [0, .13].some(e => gateAt(st, s, e)); // the bridge may stand just past the end of a wing
+}
+function gateAt(st, s, e) {
+  const F = frameOf(s), k = (s.size === 'L' ? 1.25 : .8) - e, f = F.n / 2 + .3, x = F.cx + F.ux * f + F.uy * k, y = F.cy + F.uy * f - F.ux * k; for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; if (!isDiag(o) || !I || !(I.concourse || I.terminal) || !o.ok || !insideD(o, x, y)) continue; if (I.concourse) return true; if (face8(o.rot) === ((face8(s.rot) + 4) & 7)) return false; const T = frameOf(o); return !(o.type === 'term_l' && T.n / 2 - ((x - T.cx) * T.ux + (y - T.cy) * T.uy) < 1.1); } return false;
 }
 // A stand that looks at a curved wall: a corridor runs from the bridge back to wherever the wall is there (walk_m and walk_l in tools/bake/models_arc.py)
 function arcGate(st, s) {
@@ -158,7 +161,21 @@ function cornerGate(st, s, kind) {
     return true;
   } return false;
 }
-const isGate = (st, s, kind) => flatGate(st, s, kind) || cornerGate(st, s, kind);
+// A stand and a wall at 45 degrees to each other: a corridor from the bridge to the wall, straight on, or square to the wall over whatever lies between.
+// d: 0 straight, 1 to the right, 2 to the left; n: how many lengths of corridor. null when there is no way.
+function wallGate(st, s, kind) {
+  if (kind !== 'pax' || s.size !== 'M' && s.size !== 'L') return null; const F = frameOf(s), k = s.size === 'L' ? 1.25 : .806, x0 = F.cx + F.ux * F.n / 2 + F.uy * k, y0 = F.cy + F.uy * F.n / 2 - F.ux * k, B = []; for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; if (I && (I.terminal || I.concourse) && o.ok && !isArc(o) && isDiag(o) !== isDiag(s) && Math.hypot(centreOf(o)[0] - x0, centreOf(o)[1] - y0) < 11) B.push(o); } if (!B.length) return null;
+  const inB = (x, y) => B.find(o => isDiag(o) ? insideD(o, x, y) : x > o.x && x < o.x + o.w && y > o.y && y < o.y + o.h); let best = null;
+  for (const d of [0, 1, 2]) {
+    const v = D8[(face8(s.rot) + [0, 1, 7][d]) & 7], l = Math.hypot(...v), ux = v[0] / l, uy = v[1] / l; let hit = null; for (let t = -.1; t < (d ? 2.15 : 1.3); t += .05) {
+      const x = x0 + ux * t, y = y0 + uy * t, o = inB(x, y); if (o) { hit = { o, t }; break; } if (t < .1) continue; if (!inMap(Math.floor(x), Math.floor(y))) break; const i = idx(Math.floor(x), Math.floor(y)), c = st.objects[st.occ[i]], g = st.ground[i]; if (c && c.id !== s.id && !c.size && !B.includes(c) || g === G.ROAD || g === G.TAXI || g === G.RUNWAY || g === G.WATER || g === G.HIGHWAY) break;
+    }
+    if (!hit || best && best.t <= hit.t + .2) continue; const { o, t } = hit, x = x0 + ux * t, y = y0 + uy * t; if (ITEMS[o.type].terminal) { const T = frameOf(o); if (T.n / 2 - ((x - T.cx) * T.ux + (y - T.cy) * T.uy) < (o.type === 'term_l' ? 1.1 : .2)) continue; } // the road side
+    const way = [[x0, y0, x, y], [x0, y0, F.cx + F.ux * (F.n / 2 - .8) + F.uy * .35, F.cy + F.uy * (F.n / 2 - .8) - F.ux * .35]]; let free = true; for (const id in st.objects) { const p = st.objects[id]; if (!p.size || p.par || p === s || p.id === s.id || Math.hypot(p.x + p.w / 2 - x0, p.y + p.h / 2 - y0) > 8) continue; for (const e of outline({ ...p, br: false })) for (const w of way) if (segGap(w, e.slice(0, 4)) - e[4] - .1 < .1) free = false; }
+    if (free) best = { d, t, n: t > 1.3 ? 2 : 1 };
+  } return best;
+}
+const isGate = (st, s, kind) => flatGate(st, s, kind) || cornerGate(st, s, kind) || !!wallGate(st, s, kind);
 // The nose is at a building and still there is no jet bridge: say why.
 export function noGate(st, s, kind) {
   if (kind !== 'pax' || s.size === 'S') return null; const F = frameOf(s), hit = (f, k) => { const x = F.cx + F.ux * f - F.uy * k, y = F.cy + F.uy * f + F.ux * k; if (!inMap(Math.floor(x), Math.floor(y))) return null; for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; if (I && (I.terminal || I.concourse) && (isSlant(o) ? insideD(o, x, y) : x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h)) return o; } return null; };
@@ -178,7 +195,7 @@ function codeStands(g) {
   const terms = g._byKind.term || []; let letters = g.x.letters || (g.x.letters = {}), used = new Set(g._stands.map(s => s.code).filter(Boolean));
   for (const s of g._stands) {
     if (s.code) continue; let L = 'R', bd = 1e9; for (const t of terms) { const d = Math.abs(t.x + t.w / 2 - s.x - s.w / 2) + Math.abs(t.y + t.h / 2 - s.y - s.h / 2); if (d < bd) { bd = d; if (letters[t.id] === undefined) letters[t.id] = Object.keys(letters).length; L = 'ABCDEFGHJKLMNPQSTUVWXYZ'[letters[t.id] % 23]; } }
-    if (s.kind === 'cargo') L = 'F'; else if (s.par) L = 'G'; else if (s.kind === 'ga') L = 'P'; else if (isHangar(s)) L = 'H'; let n = 1; while (used.has(L + n)) n++; s.code = L + n; used.add(s.code);
+    if (s.kind === 'cargo') L = 'F'; else if (s.kind === 'sch') L = 'T'; else if (s.par) L = 'G'; else if (s.kind === 'ga') L = 'P'; else if (isHangar(s)) L = 'H'; let n = 1; while (used.has(L + n)) n++; s.code = L + n; used.add(s.code);
   }
 }
 
@@ -303,14 +320,14 @@ const laySpur = (st, s) => { if (s.road) { for (const t of s.clr) st.scen[t] = 0
 function planTurned(g, item, I, x, y, rot, free) {
   const [A, B] = sizeD(item, rot), ac = x + y + 1, bc = y - x, k = rot & 3; let best = null, bs = 1e9;
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-    const o = boxD(item, rot, Math.round(ac - A / 2) + i, Math.round(bc - B / 2) + j); if (I.size && !((k & 1 ? A : B) & 1)) { const ea = k === 0 ? o.da - 1 : k === 2 ? o.da + A + 1 : o.da + A / 2, eb = k === 1 ? o.db - 1 : k === 3 ? o.db + B + 1 : o.db + B / 2; if ((ea - 1 - eb) & 1) continue; } if ((item === 'garamp' || I.lane) && !((o.da - o.db) & 1)) continue; // their lanes run through the middles of tiles
+    const o = boxD(item, rot, Math.round(ac - A / 2) + i, Math.round(bc - B / 2) + j); if (I.size && !((k & 1 ? A : B) & 1)) { const ea = k === 0 ? o.da - 1 : k === 2 ? o.da + A + 1 : o.da + A / 2, eb = k === 1 ? o.db - 1 : k === 3 ? o.db + B + 1 : o.db + B / 2; if ((ea - 1 - eb) & 1) continue; } if ((item === 'garamp' || item === 'school' || I.lane) && !((o.da - o.db) & 1)) continue; // their lanes run through the middles of tiles
     const r = turnedAt(g, item, I, o, free), d = Math.hypot(o.da + A / 2 - ac, o.db + B / 2 - bc), s = d - (r.ok ? 3 : 0) - (r.preview.connects ? 1.2 - (r.preview.spur ? .1 * r.preview.spur.n : 0) : 0) - (r.preview.gate ? 1.2 : 0) - (r.preview.flush ? .8 : 0) - (r.preview.link ? .9 : 0) - (r.preview.line ? .5 : 0); if (s < bs - 1e-9) { bs = s; best = r; }
   } return best;
 }
 // Does a GA ramp or a de-ice bay meet the taxiway where its lanes come out?
 function lanesOn(g, item, I, o, preview) {
   const st = g.state;
-  if (item === 'garamp') { const P = gaParts(o), b = (P.d + 4) & 7, C = graphOf(g), T = ([a, c]) => { const e = [a + D8[b][0], c + D8[b][1]]; return inMap(...e) && st.ground[idx(...e)] === G.TAXI && !C.lanes.has(idx(...e)) && !!C.hasRw[C.comp[idx(...e)]]; }; preview.connects = T(P.in[0]) && T(P.out[0]); preview.why = preview.connects ? null : 'The long open side needs a taxiway at both of its ends'; }
+  if (item === 'garamp' || item === 'school') { const P = gaParts(o), b = (P.d + 4) & 7, C = graphOf(g), T = ([a, c]) => { const e = [a + D8[b][0], c + D8[b][1]]; return inMap(...e) && st.ground[idx(...e)] === G.TAXI && !C.lanes.has(idx(...e)) && !!C.hasRw[C.comp[idx(...e)]]; }; preview.connects = T(P.in[0]) && T(P.out[0]); preview.why = preview.connects ? null : 'The long open side needs a taxiway at both of its ends'; }
   if (I.lane) { const l = laneOf(o), [p, , q] = l, d = [l[1][0] - l[0][0], l[1][1] - l[0][1]], T = (a, b) => inMap(a, b) && st.ground[idx(a, b)] === G.TAXI; preview.connects = T(p[0] - d[0], p[1] - d[1]) && T(q[0] + d[0], q[1] + d[1]); }
 }
 // buildings that work only beside a road
@@ -396,7 +413,7 @@ function blockVehicles(g, tiles) {
 // While a build is reserved, the tower gives no new clearances over the runways, stands and taxiways it needs.
 export function reserveBuild(g, item, x, y, rot, x2, y2) {
   const st = g.state, demo = item === 'demolish', r = demo ? planDemo(g, x, y, x2, y2) : canPlace(g, item, x, y, rot, x2, y2), R = { rws: [], stands: [], tiles: [], until: st.time + 240, name: '' }; if (r.ok) { g.x.reserve = null; return { ok: true, ready: true }; }
-  if (demo) { for (const o of r.objs) if (o.type === 'runway') R.rws.push(o.id); else if (o.aircraft) R.stands.push(o.id); else if (o.type === 'garamp') { for (const s of kidsOf(g, o)) if (s.aircraft) R.stands.push(s.id); } for (const t of r.line) if (tileBusy(g, t)) R.tiles.push(t); } else if (item === 'runway') { for (const q of r.tiles) if (inMap(q.x, q.y) && st.ground[idx(q.x, q.y)] === G.TAXI && tileBusy(g, idx(q.x, q.y))) R.tiles.push(idx(q.x, q.y)); } else if (r.preview && r.preview.extends && /^Runway is in use/.test(r.reason)) R.rws.push(r.preview.extends);
+  if (demo) { for (const o of r.objs) if (o.type === 'runway') R.rws.push(o.id); else if (o.aircraft) R.stands.push(o.id); else if (isGaRamp(o)) { for (const s of kidsOf(g, o)) if (s.aircraft) R.stands.push(s.id); } for (const t of r.line) if (tileBusy(g, t)) R.tiles.push(t); } else if (item === 'runway') { for (const q of r.tiles) if (inMap(q.x, q.y) && st.ground[idx(q.x, q.y)] === G.TAXI && tileBusy(g, idx(q.x, q.y))) R.tiles.push(idx(q.x, q.y)); } else if (r.preview && r.preview.extends && /^Runway is in use/.test(r.reason)) R.rws.push(r.preview.extends);
   if (!R.rws.length && !R.stands.length && !R.tiles.length) { g.x.reserve = null; return { ok: false, reason: r.reason }; }
   const old = g.x.reserve; if (old && String(old.rws) === String(R.rws) && String(old.stands) === String(R.stands)) R.until = old.until; g.x.reserve = R;
   for (const a of st.aircraft) if (a.phase === 'pushback' && a.stage === 0 && touches(R, a)) unclear(g, a); // not moving yet: keep it on its stand
@@ -467,7 +484,7 @@ const whoIs = (g, o) => { const a = o.aircraft && g._ac.get(o.aircraft); return 
 export function orderTick(g) {
   const st = g.state, L = g.x.orders; if (!L || !L.length || g.x.sim - (g._ordT ?? -9) < .6 && g.x.sim >= (g._ordT ?? -9)) return; g._ordT = g.x.sim; let done = false; const fin = (o, ok) => { const i = g.x.orders.indexOf(o); if (i >= 0) g.x.orders.splice(i, 1); done = true; const left = g.x.orders.length, many = (g.x.ordMax || 0) > 1; if (!ok || !many || !left) g.emit({ type: 'order', name: o.name, ok, all: ok && many && !left }); };
   for (const o of L) if (o.item === 'demolish' && !o.line) { const r = planDemo(g, o.x, o.y, o.x2, o.y2); o.ids = r.objs.map(q => q.id); o.line = r.line; } // from an older save
-  const held = []; for (const o of L) if (HOLDS.has(o.item)) for (const i of o.ids) { const q = st.objects[i]; if (q && q.type === 'garamp') held.push(...kidsOf(g, q).filter(s => s.aircraft)); if (q && q.size && q.aircraft) held.push(q); } for (const s of held) { const a = g._ac.get(s.aircraft); if (a) regate(g, a); }
+  const held = []; for (const o of L) if (HOLDS.has(o.item)) for (const i of o.ids) { const q = st.objects[i]; if (q && isGaRamp(q)) held.push(...kidsOf(g, q).filter(s => s.aircraft)); if (q && q.size && q.aircraft) held.push(q); } for (const s of held) { const a = g._ac.get(s.aircraft); if (a) regate(g, a); }
   const D = L.filter(o => o.item === 'demolish'), doomed = new Set(D.flatMap(o => o.ids)), pave = []; for (const o of D) for (const t of o.line) if (st.ground[t] === G.TAXI && !tileBusy(g, t)) pave.push(t);
   let keepPave = false; if (pave.length && held.length) { const key = st.mapRev + '|' + pave.length + '|' + held.map(s => s.id).join(); if (g._shutK !== key) { g._shutK = key; g._shutV = shutsIn(g, held, pave); } keepPave = g._shutV; }
   for (const o of D) {
@@ -483,8 +500,8 @@ export function orderTick(g) {
   const gone = going(g); let first = true, again = false; for (const o of g.x.orders.slice()) {
     if (o.item === 'demolish') { first = false; continue; } if (o.item !== 'move' && (o.tiles.some(t => gone.has(t)) || o.put.some(t => gone.has(t)))) { o.why = 'The old things there have to go first'; first = false; continue; }
     const r = tryOrder(g, o, false); o.wait = 0; if (r.ok) { const last = g.x.undo[g.x.undo.length - 1], q = tryOrder(g, o, true); if (g.x.undo[g.x.undo.length - 1] !== last) g.x.undo.pop(); if (q.ok) { fin(o, true); again = true; continue; } } // what the crews did is not taken back with Undo: that is for the last thing done by hand
-    if (r.poor) { o.why = 'Waiting for money: ' + money(r.cost); o.wait = 1; first = false; continue; } if (r.busy) { o.why = r.reason; o.wait = 1; if (st.time - o.at > PATIENCE && !g.x.closed) { g.log('warn', o.name + ' never got a clear moment and was called off.'); fin(o, false); } first = false; continue; }
-    if (!first && !r.locked && !r.same) { o.why = 'Another job has to be done first'; continue; } g.log('warn', o.name + ' was called off: ' + r.reason + '.'); fin(o, false);
+    if (r.poor) { o.why = 'Waiting for money: ' + money(r.cost); o.wait = 1; first = false; continue; } if (r.busy) { o.why = r.reason; o.wait = 1; if (st.time - o.at > PATIENCE && !g.x.closed) { g.log('warn', o.name + ' never got a clear moment and was called off.'); fin(o, false); again = true; } first = false; continue; }
+    if (!first && !r.locked && !r.same) { o.why = 'Another job has to be done first'; continue; } g.log('warn', o.name + ' was called off: ' + r.reason + '.'); fin(o, false); again = true;
   }
   g._ordS = again ? null : sigOf(); holdFor(g); return done;
 }
@@ -530,7 +547,7 @@ export function kerbOld(g) {
   const st = g.state; let n = 0; for (const o of (g._byKind.term || []).slice()) { const arc = isArc(o); if (arc ? o.ka : o.ok || o.issue !== 'The front needs a road') continue; const was = o.ok, s = kerbOf(g, o, tilesOf(o).map(([a, b]) => idx(a, b))); if (!s) continue; const keep = s.put.concat(s.clr).map(t => [t, st.ground[t], st.scen[t], st.look[t]]), kr = o.kr;
     laySpur(st, s); o.kr = s.put; if (s.ka) o.ka = s.ka; st.mapRev++; refresh(g); if (was && !o.ok) { for (const [t, a, b, c] of keep.reverse()) { st.ground[t] = a; st.scen[t] = b; st.look[t] = c; } o.kr = kr; delete o.ka; st.mapRev++; refresh(g); } else n++; } return n;
 }
-const objBusy = (g, o) => { if (o.type === 'garamp') { for (const s of kidsOf(g, o)) { const u = s.aircraft && objBusy(g, s); if (u) return u; } return null; } if (o.type === 'runway') return runwayBusy(g, o); if (o.aircraft) { const a = g._ac.get(o.aircraft); return (a ? a.flight : 'an aircraft') + (a && (a.phase === 'turnaround' || a.phase === 'stored') ? ' is parked on it' : ' is cleared to it'); } return ITEMS[o.type].pads ? padBusy(g, o) : null; };
+const objBusy = (g, o) => { if (isGaRamp(o)) { for (const s of kidsOf(g, o)) { const u = s.aircraft && objBusy(g, s); if (u) return u; } return null; } if (o.type === 'runway') return runwayBusy(g, o); if (o.aircraft) { const a = g._ac.get(o.aircraft); return (a ? a.flight : 'an aircraft') + (a && (a.phase === 'turnaround' || a.phase === 'stored') ? ' is parked on it' : ' is cleared to it'); } return ITEMS[o.type].pads ? padBusy(g, o) : null; };
 
 // ---- moving ------------------------------------------------------------------------------------
 // Anything but a runway or a line can be picked up and put down somewhere else for a share of its price. It keeps its name and its stock.

@@ -10,7 +10,7 @@ import { spotsOf } from '../sim/heli.js';
 import { graphOf, standEntry } from '../sim/graph.js';
 import { CURB } from './pave.js';
 import { isArc, arcPoint, arcQuarters, onCurb, ARC } from '../sim/arc.js';
-import { isSlant, isEven, tailTiles, rwPoint, rwOrg, rwAlong, rwLat, AXIS, isDiag, centreOf, frameOf, quartersD, face8, D8, onPlan } from '../sim/geom.js';
+import { isSlant, isEven, tailTiles, rwPoint, rwOrg, rwAlong, rwLat, AXIS, isDiag, centreOf, frameOf, quartersD, face8, D8, onPlan, isGaRamp, schoolHouse } from '../sim/geom.js';
 
 const STR = 44, GSTR = 32, D3 = 0.61237, TAU = Math.PI * 2;
 const LANDS = { wcan: [1, 1, 1, 0], ccan: [.90, 1.05, .88, 0], ecan: [.84, .97, .92, 0], usnw: [.74, .96, .82, 0], ussw: [1.50, 1.14, .78, .82], ussc: [1.16, 1.04, .80, .25], usmw: [.94, 1.08, .84, 0], usse: [.86, 1.07, .80, 0], usne: [.88, 1.02, .90, 0] };
@@ -44,6 +44,7 @@ const LOOK = { recov: 'pushback' };
 const REAR = new Set(['pc24', 'gl7t', 'e145', 'dc93', 'sr71', 'c750', 'cl60', 'g280', 'glf4', 'glf5', 'ga7c', 'cl35', 'lj45', 'md83', 'c25b', 'crj9', 'glf6', 'c501', 'e50p', 'e55p', 'fa50', 'f900', 'fa7x', 'b722', 'sf50', 'hdjt', 'cf18', 'f16', 'f35a', 'ct14']);
 function engineOf(type, A) { const L = AIRCRAFT[type].len; if (A.prop1 || A.prop0) { const p = [A.prop0, A.prop1, A.prop2, A.prop3].filter(Boolean).sort((a, b) => b[1] - a[1])[0]; return [p[0] - L * .04, p[1], p[2]]; } if (REAR.has(type)) return [-L * .3, L * .07, L * .1]; const n = A.nav_r || [0, L * .45, L * .08], r = Math.abs(n[1]) * .34; return [L * .04, r, Math.max(1.4, n[2] * .5)]; }
 const UNIT = [0, 1, 2, 3, 6, 11, 12, 13, 10, 15]; // where the picture pages sit; number four is the paver's
+export const housed = o => o.type === 'school' ? schoolHouse(o) : o;
 const picOf = o => isArc(o) ? o.type + '_r' + o.rot : facing(o);
 export class Renderer {
   constructor(canvas) {
@@ -229,7 +230,7 @@ export class Renderer {
       else if (gr.bow.has(i) && DIR.some(([dx, dy]) => st.ground[(y + dy) * N + x + dx] === G.APRON)) { this.put(g, 'g_grass_' + h % 8, x, y, z, null, null, 0, un); const n = this.paver.curb(gr.bow.get(i), x, y, true); if (n) this.put(g, n, x, y, z, null, null, 1, un); }
       else if (this.curb.has(i) && t !== G.STAND && (t !== G.ROAD || gr.bow.has(i)) && t !== G.TAXI) { const m = this.curb.get(i); if (m === true) this.put(g, 'g_base', x, y, 0, null, null, 1, 0); else { this.put(g, t === G.APRON ? 'g_apron_' + h % 4 : 'g_grass_' + h % 8, x, y, z, null, null, t === G.APRON ? 1 : 0, un); for (const o of m) { const n = this.paver.curb(o, x, y); if (n) this.put(g, n, x, y, z, null, null, 1, un); } const v = gr.bow.has(i) ? this.verge(st, x, y, t, turned) : null; if (v) for (let o = 0; o < 8; o++) if (v[o]) this.put(g, 'g_wedge_' + v[o] + o, x, y, z, null, null, 1, un); /* where it runs on along a straight front */ } }
       else if ((t === G.BUILDING || t === G.STAND) && turned(i)) { let ap = 0; for (let k = 0; k < 4; k++) if (st.ground[(y + DIR[k][1]) * N + x + DIR[k][0]] === G.APRON) ap++; if (ap) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0); else this.put(g, 'g_grass_' + h % 8, x, y, 0, null, null, 0, 0); }
-      else if (t === G.BUILDING) { const o = st.objects[st.occ[i]], gn = o && (ITEMS[o.type].green || o.type === 'garamp'); if (o && ITEMS[o.type].still) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0); else this.put(g, gn ? 'g_grass_' + h % 8 : 'g_base', x, y, 0, null, null, gn ? 0 : 1, 0); }
+      else if (t === G.BUILDING) { const o = st.objects[st.occ[i]], gn = o && (ITEMS[o.type].green || isGaRamp(o)); if (o && ITEMS[o.type].still) this.put(g, 'g_apron_' + h % 4, x, y, 0, null, null, 1, 0); else this.put(g, gn ? 'g_grass_' + h % 8 : 'g_base', x, y, 0, null, null, gn ? 0 : 1, 0); }
       else if (t !== G.STAND) {
         const m = t === G.ROAD && !gr.bow.has(i) || t === G.TAXI ? this.verge(st, x, y, t, turned) : null, k0 = m && m[0], full = k0 && m.every(k => k === k0) && k0 !== 't' && k0 !== 'k'; // concrete right up to the kerb wherever there is concrete next door
         if (full) this.put(g, k0 === 'b' ? 'g_base' : 'g_apron_' + h % 4, x, y, z, null, null, 1, un);
@@ -256,7 +257,7 @@ export class Renderer {
     for (const [x, y, u, v] of pv.holds) for (const k of [-.45, .45]) this.lamp(L, x + u * .22 - v * k, y + v * .22 + u * k, .05, 6, [255, 190, 60], .9);
     for (const q of game._signs || []) { const n = this.paver.sign(q.seg, q.d & 1 ? 2 : q.d & 2 ? 1 : 0); if (n) this.put(S, n, q.x, q.y, 0, null, null, 0, 0); }
     for (const id in st.objects) { const o = st.objects[id]; if (o.type === 'runway') this.rwyLights(o, L, st); }
-    this.apms = Object.values(st.objects).filter(o => o.type === 'apm'); this.stills = []; for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; if (I && I.still) this.stills.push(o); } this.shown = [...new Set(this.stills.map(o => ITEMS[o.type].still)), ...new Set(Object.values(st.objects).filter(o => this.late(o)).map(picOf))];
+    this.apms = Object.values(st.objects).filter(o => o.type === 'apm'); this.stills = []; for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; if (I && I.still) this.stills.push(o); } this.shown = [...new Set(this.stills.map(o => ITEMS[o.type].still)), ...new Set(Object.values(st.objects).map(housed).filter(o => this.late(o)).map(picOf))];
     this.paver.sync(this); this.laid = (this.laid || 0) + 1; this.rev = st.mapRev; this.owned = null; this.gridRev = -1;
   }
   // what lamps throw on the ground at night, and the contact shade around buildings
@@ -281,10 +282,10 @@ export class Renderer {
       this.put(D, 'apmcar_r' + ((long ? 0 : 2) + (dg ? 1 : 0)), cx + Math.cos(a) * d, cy + Math.sin(a) * d, (7.55 - .22 * Math.max(0, Math.abs(off) - 5)) / 18, c1, c2); }
   }
   addObject(st, o, g = this.ground, S = this.stat, sh = this.gshadow, tint = 0) {
-    if (this.late(o) && !this.ready(picOf(o))) return; if (o.type === 'runway') return this.addRunway(o, g); if (o.wk) { const F = frameOf(o), n = 'walk_' + o.size.toLowerCase() + '_r' + face8(o.rot), x = F.cx + F.ux * F.n / 2, y = F.cy + F.uy * F.n / 2; this.put(S, n, x, y, 0, null, null, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', x, y, 0); }
+    if (this.late(o) && !this.ready(picOf(o))) return; if (o.type === 'runway') return this.addRunway(o, g); if (o.wk) { const F = frameOf(o), f = (face8(o.rot) + [0, 0, 1, 7][o.wk]) & 7, n = 'walk_' + o.size.toLowerCase() + '_r' + f, k = o.size === 'L' ? 1.25 : .806, D = D8[f], l = Math.hypot(...D), u = D[0] / l, v = D[1] / l; for (let i = 0; i < (o.wl || 1); i++) { const x = F.cx + F.ux * F.n / 2 + (F.uy - v) * k + u * i * .85, y = F.cy + F.uy * F.n / 2 - (F.ux - u) * k + v * i * .85; this.put(S, n, x, y, 0, null, null, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', x, y, 0); } }
     if (isArc(o)) { const n = o.type + '_r' + o.rot, [t1, t2] = this.tins(o); this.put(S, n, o.ax, o.ay, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', o.ax, o.ay, 0); return; }
     if (o.par) return; if (o.type === 'letters') { const C = o.c && o.c[0] || '#f3f0e6'; for (const [n, x, y] of this.paver.letters(o, st.icao, C)) this.put(g || this.ghostG, n, x, y, 0, null, null, 1, 0); if (!g && this.paver.dirty.length) this.paver.sync(this); return; }
-    if (o.type === 'garamp') { for (const [n, x, y] of this.paver.ramp(o)) this.put(g || this.ghostG, n, x, y, 0, null, null, 1, 0); if (!g && this.paver.dirty.length) this.paver.sync(this); return; }
+    if (isGaRamp(o)) { for (const [n, x, y] of this.paver.ramp(o)) this.put(g || this.ghostG, n, x, y, 0, null, null, 1, 0); if (!g && this.paver.dirty.length) this.paver.sync(this); if (o.type !== 'school') return; o = schoolHouse(o); if (g && !this.ready(picOf(o))) return; }
     if (isDiag(o)) { const I = ITEMS[o.type]; if (!I) return; if (I.cat === 'stands') { if (g) this.turnedGround(o, g); return; } const [x, y] = centreOf(o), n = facing(o), [t1, t2] = this.tins(o); this.put(S, n, x, y, 0, t1, t2, tint ? 0 : 4, tint); if (sh) this.put(sh, n + '~s', x, y, 0); return; }
     if (ITEMS[o.type] && ITEMS[o.type].still) return this.standing(o, S, tint);
     const it = ITEMS[o.type]; if (!it) return; const r = it.rots === 1 ? 0 : it.rots === 2 ? o.rot % 2 : o.rot;
@@ -299,7 +300,7 @@ export class Renderer {
   }
   // the ground under something turned 45 degrees: a stand's own paint, or paving that reaches out to the road in front of a terminal
   turnedGround(o, g, under) {
-    const I = ITEMS[o.type], stand = I.cat === 'stands'; if (o.par || !(stand && o.type !== 'garamp' || I.terminal || I.concourse)) return; /* the others bring their own ground */ if (stand && !under) { const F = frameOf(o); this.put(g, this.open && this.open.has(o.id) ? 'g_open_' + (o.size === 'L' ? 'l' : 'm') + '_r' + o.rot : (o.type === 'ramp_m' && o.dA === 3 ? 'g_ramp3_r' : 'g_' + (o.type === 'ramp_l' ? 'ramp_m' : o.type) + '_r') + o.rot, F.cx - F.ux * F.n / 2, F.cy - F.uy * F.n / 2, 0, null, null, 1, 0); return; }
+    const I = ITEMS[o.type], stand = I.cat === 'stands'; if (o.par || !(stand && !isGaRamp(o) || I.terminal || I.concourse)) return; /* the others bring their own ground */ if (stand && !under) { const F = frameOf(o); this.put(g, this.open && this.open.has(o.id) ? 'g_open_' + (o.size === 'L' ? 'l' : 'm') + '_r' + o.rot : (o.type === 'ramp_m' && o.dA === 3 ? 'g_ramp3_r' : 'g_' + (o.type === 'ramp_l' ? 'ramp_m' : o.type) + '_r') + o.rot, F.cx - F.ux * F.n / 2, F.cy - F.uy * F.n / 2, 0, null, null, 1, 0); return; }
     // the concrete behind the tails is there where a taxiway runs along them, each half by itself; a single way in stands on its own
     const k = (o.rot + (stand ? 2 : 0)) & 3, en = stand ? standEntry(o) : -1, L = en >= 0 && this.gr && this.gr.links[en] || 0, f8 = face8(o.rot), side = stand ? [2, 6].filter(d => L >> ((f8 + d) & 7) & 1).map(d => { const D = D8[(f8 + d) & 7]; return Math.sign(k & 1 ? D[0] + D[1] : D[1] - D[0]); }) : [-1, 1], m0 = k & 1 ? o.da + o.dA / 2 : o.db + o.dB / 2;
     const past = (a, b) => { if (stand || !this.gr || !this.gr.sweeps) return false; const f = k & 1 ? (k === 1 ? b >= o.db + o.dB : b < o.db) : k === 0 ? a >= o.da + o.dA : a < o.da; if (!f) return false; const x = (a - b) / 2, y = (a + b + 1) / 2, D = D8[f8]; let p = null, d = .8; for (const w of this.gr.sweeps.ramps) for (const q of w.pts) { const l = Math.hypot(q[0] - x, q[1] - y); if (l < d) { d = l; p = q; } } return !!p && (p[0] - x) * D[0] + (p[1] - y) * D[1] < .05; }; // over the road from the building
@@ -587,7 +588,7 @@ export class Renderer {
       if ((o.type === 'tower' || o.type === 'tower_l') && t % 2 < .25) this.glow(GL, o.x + o.w / 2, o.y + o.h / 2, o.type === 'tower' ? 1.95 : 3.5, 10, [255, 50, 40], .9 * (.35 + .65 * nt), 0, 0, 2);
     }
     if (this.overlay.doomed) for (const id of this.overlay.doomed) { const o = st.objects[id], it = o && ITEMS[o.type]; if (it && it.tool === 'place' && it.cat !== 'stands') this.addObject(st, o, null, this.ghostB, null, 2); }
-    const gh = this.overlay.ghost; if (gh) { const it = ITEMS[gh.type], tn = gh.ok ? 1 : 2; if (it && it.cat === 'stands' && isDiag(gh)) this.turnedGround(gh, this.ghostG); else if (it && it.cat === 'stands' && gh.type !== 'garamp') this.put(this.ghostG, spot(gh), gh.x, gh.y, 0, null, null, 1, 0); else if (it && it.tool === 'place') { this.addObject(st, gh, null, this.ghostB, null, tn); if (gh.link) this.addLink(st, gh.link, this.ghostB, null, tn); } }
+    const gh = this.overlay.ghost; if (gh) { const it = ITEMS[gh.type], tn = gh.ok ? 1 : 2; if (it && it.cat === 'stands' && isDiag(gh)) this.turnedGround(gh, this.ghostG); else if (it && it.cat === 'stands' && !isGaRamp(gh)) this.put(this.ghostG, spot(gh), gh.x, gh.y, 0, null, null, 1, 0); else if (it && it.tool === 'place') { this.addObject(st, gh, null, this.ghostB, null, tn); if (gh.link) this.addLink(st, gh.link, this.ghostB, null, tn); } }
     this.particles(st, dt);
   }
 

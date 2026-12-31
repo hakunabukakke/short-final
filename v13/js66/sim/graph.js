@@ -3,7 +3,7 @@ import { hasBow } from './arc.js';
 import { rampsOf } from './ramps.js';
 import { N, G, AIRCRAFT, isHangar } from '../config.js';
 import { idx, inMap, clamp, LEN } from './util.js';
-import { D8, AXIS, dir8, turn8, rwOrg, rwAlong, rwLat, tilesOf, frameOf, face8, ang8, gaParts } from './geom.js';
+import { D8, AXIS, dir8, turn8, rwOrg, rwAlong, rwLat, tilesOf, frameOf, face8, ang8, gaParts, isGaRamp } from './geom.js';
 
 const NN = N * N;
 export const STRIP = 3;         // taxiway tiles this close to a runway end, in line with it, count as runway
@@ -73,7 +73,7 @@ export function graphOf(g) {
   const st = g.state;
   if (g._graph && g._graph.rev === st.mapRev) return g._graph;
   const { ground, objects } = st, { links, corner, list: taxis } = tileLinks(ground, G.TAXI, g._q4), roads = tileLinks(ground, G.ROAD, g._q4, corner);
-  const lanes = new Set(); for (const id in objects) if (objects[id].type === 'garamp') { // the two lanes of a GA ramp lead along it and out at their mouths, nowhere else
+  const lanes = new Set(); for (const id in objects) if (isGaRamp(objects[id])) { // the two lanes of a GA ramp lead along it and out at their mouths, nowhere else
     const P = gaParts(objects[id]); for (const L of [P.in, P.out]) L.forEach(([x, y], i) => { if (!inMap(x, y)) return; const t = idx(x, y); lanes.add(t); let keep = 0; for (const q of [L[i - 1] || [x - D8[P.d][0], y - D8[P.d][1]], L[i + 1]]) if (q) keep |= 1 << dir8(q[0] - x, q[1] - y); if (P.d & 1) for (const q of [L[i - 1] || [x - D8[P.d][0], y - D8[P.d][1]], L[i + 1]]) if (q && inMap(...q) && ground[idx(...q)] === G.TAXI) { const m = dir8(q[0] - x, q[1] - y); links[t] |= 1 << m; links[idx(...q)] |= 1 << (m + 4 & 7); } /* at 45 degrees the tiles between are the ramp's own */ const cut = links[t] & ~keep; links[t] &= ~cut; for (let m = 0; m < 8; m++) if (cut >> m & 1) links[idx(x + D8[m][0], y + D8[m][1])] &= ~(1 << ((m + 4) & 7)); });
   }
   // A tile that touches the taxiways on both its sides, for a stand at 45 degrees: straight off the corner into the stand, instead of round the square.

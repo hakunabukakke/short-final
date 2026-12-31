@@ -109,9 +109,9 @@ export class Paver {
       if (!old) { for (const [q, t] of [[5, v - 12], [len - 5, 10 - v]]) { const w = Math.abs(u - q); if (t > -3 && t < 1 && w < .3 || t >= 1 && t < 3.4 && w < (3.4 - t) * .55) return true; } return false; }
       for (const [q, s] of [[9, 1], [45, -1]]) { const t = (u - 12) * s, w = Math.abs(v - q + 4 * s); if (t > -3 && t < 1 && w < .3 || t >= 1 && t < 3.4 && w < (3.4 - t) * .55) return true; } return false;
     };
-    const list = []; if (dg) for (const [x, y] of quartersD(o)) list.push([x, y, x - ax, y - ay]); else for (let j = 0; j < 3; j++) for (let i = 0; i < 7; i++) list.push([...P.at(i, j), i, j]);
+    const list = []; if (dg) for (const [x, y] of quartersD(o)) list.push([x, y, x - ax, y - ay]); else for (let j = 0; j < 3; j++) for (let i = 0; i < cols; i++) list.push([...P.at(i, j), i, j]);
     for (const [tx, ty, i, j] of list) {
-      const n = this.art(['R', old ? 1 : 0, P.d, i, j, tx & 3, ty & 3].join(), (a, b, T) => {
+      const n = this.art(['R', old ? 1 : 0, cols, P.d, i, j, tx & 3, ty & 3].join(), (a, b, T) => {
         const X = tx + a / M - x0, Y_ = ty + b / M - y0, u = (X * D[0] + Y_ * D[1]) * M / Q, v = (X * V[0] + Y_ * V[1]) * M / Q; if (dg && (u < 0 || v < 0 || u > len || v > wid)) return null; const tex = T.at(tx + a / M, ty + b / M), r = 8, cu = len - r, cv = old && v < wid / 2 ? r : wid - r; let E = old ? Math.min(v, wid - v, len - u) : Math.min(u, wid - v, len - u); if (old) { if (u > cu && (v < r || v > wid - r)) E = r - Math.hypot(u - cu, v - cv); } else if (v > cv && (u < r || u > cu)) E = r - Math.hypot(u - (u < r ? r : cu), v - cv);
         const I = !old ? Math.hypot(Math.max(0, Math.abs(u - len / 2) - (len / 2 - 20)), v) - 2 : u > 9 ? Math.hypot(Math.max(0, u - 9), v - 27) - 6.5 : Math.abs(v - 27) - 6.5; E = Math.min(E, I); if (E < -SH) return null; if (E < 0) return [SHO[0] * tex, SHO[1] * tex, SHO[2] * tex];
         let c = [RAMP[0] * tex * 1.12, RAMP[1] * tex * 1.12, RAMP[2] * tex * 1.12]; const mix = (q, k) => { c = c.map((w, n) => w + (q[n] - w) * k); }; if (Math.abs(((u + 4.5) % 9) - 4.5) < .09 || Math.abs(((v + 4.5) % 9) - 4.5) < .09) mix(DARK, .22);

@@ -28,7 +28,8 @@ export function showMinute(g) {
   const st = g.state, x = g.x, t = st.time, day = Math.floor(t / 1440), hr = t % 1440 / 60;
   if (isShowEve(t) && hr >= 17 && x.showTold !== day) { x.showTold = day; if (g._rws.length) { const text = 'Word is going round: tomorrow ' + st.name + ' has its airshow. The airlines pause for the day.'; g.log('good', text); g.emit({ type: 'special', kind: 'airshow', text }); } }
   let W = x.show; if (isShowDay(t) && (!W || W.day !== day)) { W = x.show = { day, st: 'wait', n: 0, seen: 0 }; fairWeather(g, day * 1440 + 1400); }
-  if (!W || W.st === 'done') return; if (!isShowDay(t) || hr >= 21.5) { finish(g, W); return; } if (x.closed || !g._rws.length) { W.st = 'done'; x.hush = null; return; }
+  if (W && W.st === 'done') W.go = 1; // whoever still stands in the line may go
+  if (!W || W.st === 'done') return; if (!isShowDay(t) || hr >= 21.5) { finish(g, W); return; } if (x.closed || !g._rws.length) { W.st = 'done'; W.go = 1; st.jets = []; x.hush = null; for (const a of crew(g)) if (a.phase === 'inbound' || a.phase === 'hold') a.gone = true; return; } // called off
   if (!x.hush && hr >= 5 && W.st === 'wait') { x.hush = { from: t }; g.log('info', 'Airshow today. The airlines pause until the last of the show has left.'); }
   if (W.st === 'wait') {
     const busy = st.aircraft.some(a => !parked(a) && !a.inH); if (hr < 7.6 || busy && hr < 11.5) return; const { rw, L } = lineUp(g); W.rw = rw ? rw.id : 0; W.L = L.map((q, i) => [...q, Math.round(t + 4 + i * GAP)]); W.n = L.length; W.big = L.length ? L[L.length - 1][0] : ''; W.solo = STARS.filter(q => (st.spotted[q[0]] || q[0] === 'dc3') && !L.includes(q)).map(q => q[0]); W.st = 'in'; W.last = t + 8 + L.length * GAP;
