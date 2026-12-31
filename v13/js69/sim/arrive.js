@@ -21,7 +21,7 @@ export const postOf = (g, a) => { const b = ((bearingOf(g, a) % TAU) + TAU) % TA
 export const kmOf = (x, y) => [(x - 48) * TILE, (y - 48) * TILE];
 const rwKm = (rw, p) => { const [x, y] = rwPoint(rw, p); return kmOf(x, y); };
 
-const HOLD = { leg: 10, r: 3.6 }, VH = 5.2; export const HOLDL = HOLD.leg * 2 + TAU * HOLD.r;
+const HOLD = { leg: 10, r: 3.6 }, VH = 5.2, VO = 4.2; export const HOLDL = HOLD.leg * 2 + TAU * HOLD.r;
 export function holding(i, d) { // d km flown since crossing the post, inbound leg towards the field, right turns
   const F = fixAt(i), u = [-F[0] / FIXR, -F[1] / FIXR], v = [-u[1], u[0]], r = HOLD.r, L = HOLD.leg, h = Math.PI * r; d = ((d % HOLDL) + HOLDL) % HOLDL; let a, b; // a along the inbound course, b to the right
   if (d < h) { const t = d / r; a = Math.sin(t) * r; b = r - Math.cos(t) * r; } else if (d < h + L) { a = -(d - h); b = 2 * r; } else if (d < 2 * h + L) { const t = (d - h - L) / r; a = -L - Math.sin(t) * r; b = r + Math.cos(t) * r; } else { a = -L + (d - 2 * h - L); b = 0; }
@@ -65,17 +65,24 @@ const viaDown = q => q[0] > 6;                                              // s
 const downAt = (f, s) => f.at(3, s * SIDE);
 const wayLeft = (f, p, s) => { const q = inFrame(f, p); if (!viaDown(q)) return nearest(q)[1]; const A = [3, s * SIDE], d = Math.hypot(q[0] - 3, q[1] - A[1]); return d + nearest([3, A[1], Math.PI])[1]; };
 const sideOf = (f, p) => f.to(p)[1] >= 0 ? 1 : -1;
+export const spotNow = (g, a, rw) => { const n = a.nv; if (n) return [n.x, n.y]; if (a.readyT - g.x.sim > 40) return fixAt(postOf(g, a)); const p = enRoute(g, a, rw, rw.active); return p ? p.p : fixAt(postOf(g, a)); };
 const stateOf = (g, a, rw, act) => { const n = a.nv; if (n) return [n.x, n.y, n.h]; const p = enRoute(g, a, rw, act), q = enRoute(g, a, rw, act, .1); return p && q ? [p.p[0], p.p[1], Math.atan2(q.p[1] - p.p[1], q.p[0] - p.p[0])] : null; };
 // The way in as it would be with nobody else about: how many kilometres from the post to the turn-in.
 const fromPost = (g, i, rw, act) => { const f = frame(rw, act), F = fixAt(i); return wayLeft(f, [F[0], F[1], Math.atan2(-F[1], -F[0])], sideOf(f, F)) - TAIL; };
 // Every tick: everybody on the way in flies on a little. Their place and heading are part of the game, not of the map.
+// Somebody ahead on the way in and close: whoever is behind drops back. Asked again twice a second.
+const NEAR = 4.2;
+function closeOn(g) {
+  const P = []; for (const a of g.state.aircraft) { if (a.phase === 'inbound' && a.nv) P.push([a, a.nv.x, a.nv.y, a.nv.h]); else if (a.phase === 'approach' && a.u < -FAR) { const rw = g.state.objects[a.runway], s = rw && turnSpot(rw, a); if (s) P.push([a, ...s]); } else if (a.phase === 'approach' && a.u < -12) P.push([a, ...kmOf(a.x, a.y), a.hdg]); }
+  for (const p of P) { const n = p[0].nv; if (!n || p[0].phase !== 'inbound') continue; let k = 1; for (const q of P) { if (q === p) continue; const dx = q[1] - p[1], dy = q[2] - p[2], d = Math.hypot(dx, dy); if (d >= NEAR || p[0].emerg) continue; const f = (dx * Math.cos(p[3]) + dy * Math.sin(p[3])) / (d || 1); if (f > .3 || d < .4 && p[0].id > q[0].id) k = Math.min(k, .55 + .45 * d / NEAR); } n.b = +k.toFixed(3); }
+}
 export function navigate(g, dt) {
-  const sim = g.x.sim; for (const a of g.state.aircraft) {
+  const sim = g.x.sim; if (sim - (g.x.clT ?? -9) > .5 || sim < g.x.clT) { g.x.clT = sim; closeOn(g); } for (const a of g.state.aircraft) {
     if (a.phase !== 'inbound') continue; const T = a.readyT - sim; if (T > NAV && !a.nv && !a.dct) continue; const rw = expects(g, a); if (!rw) { delete a.nv; continue; } const act = rw.active, f = frame(rw, act); let n = a.nv;
     if (!n) { const s = stateOf(g, a, rw, act); if (!s) continue; if (a.held) { a.hold = null; delete a.held; } const i = postOf(g, a), F = fixAt(i); n = a.nv = { x: s[0], y: s[1], h: s[2], st: Math.hypot(s[0], s[1]) < FIXR + 4 || (F[0] - s[0]) * F[0] + (F[1] - s[1]) * F[1] > 0 ? 1 : 0, s: sideOf(f, F), e: rwDir(rw, act), v: VT }; }
     if (a.dct) n.st = 1;
     if (n.e !== rwDir(rw, act)) { n.e = rwDir(rw, act); n.s = sideOf(f, [n.x, n.y]); if (a.dct) delete a.dct; if (n.st && T > 0) a.readyT = Math.max(a.readyT, sim + inT(Math.max(0, wayLeft(f, [n.x, n.y, n.h], n.s) - TAIL))); } // the wind has changed: round to the other end
-    const v = T > 0 ? Math.min(VX, VT + 2 * AC * T) * (1 - Math.min(.35, a.ease || 0)) : VT; n.v = v; let l = v * dt; while (l > 1e-9) { const d = Math.min(l, .5); step(g, a, n, f, T, d); l -= d; }
+    let v = T > 0 ? Math.min(VX, VT + 2 * AC * T) * (1 - Math.min(.35, a.ease || 0)) : VT; v *= n.b ?? 1; n.v = v; let l = v * dt; while (l > 1e-9) { const d = Math.min(l, .5); step(g, a, n, f, T, d); l -= d; }
   }
 }
 function step(g, a, n, f, T, l) {
@@ -112,7 +119,8 @@ export const longFor = () => 10;                                             // 
 export function enRoute(g, a, rw, act, o = 0) {
   const sim = g.x.sim + o, i = postOf(g, a), n = a.nv; if (a.phase === 'inbound' && n && rw) return { p: [n.x + Math.cos(n.h) * n.v * o, n.y + Math.sin(n.h) * n.v * o], alt: Math.min(34000, 4000 + inKm(Math.max(0, a.readyT - sim)) * 110), k: 'in', i, direct: a.dct ? 1 : 0 };
   if (a.phase === 'hold' || !rw) {
-    const t = sim - (a.hsT ?? a.readyT); if (a.hfrom) { const F = fixAt(i), C = course(a.hfrom, [F[0], F[1], Math.atan2(-F[1], -F[0])], HOLD.r), T = C.len / VH; if (t < T) return { p: fly(a.hfrom, C, t * VH), alt: 5500, k: 'hold', i, go: 1 }; return { p: holding(i, (t - T) * VH), alt: 7000, k: 'hold', i }; } // back to the post first
+    const t = sim - (a.hsT ?? a.readyT); if (a.hfrom && a.orb) { const l = Math.max(0, t) * VO, d = Math.min(l, a.orb[0]), s = line(a.hfrom, d); return { p: l > d ? arc(s, l - d, a.orb[1], 2.2) : s, alt: 2500, k: 'hold', i, go: 1 }; }
+    if (a.hfrom) { const F = fixAt(i), C = course(a.hfrom, [F[0], F[1], Math.atan2(-F[1], -F[0])], HOLD.r), T = C.len / VH; if (t < T) return { p: fly(a.hfrom, C, t * VH), alt: 5500, k: 'hold', i, go: 1 }; return { p: holding(i, (t - T) * VH), alt: 7000, k: 'hold', i }; } // back to the post first
     if (t >= 0 || a.phase === 'hold') return { p: holding(i, t * VH), alt: 7000, k: 'hold', i }; }
   const T = a.readyT - sim, b = bearingOf(g, a), F = fixAt(i), D = inKm(Math.max(0, T)), far = Math.max(0, D - (rw ? fromPost(g, i, rw, act) : 0)); return far > 300 ? null : { p: [F[0] + Math.sin(b) * far, F[1] - Math.cos(b) * far], alt: Math.min(34000, 4000 + D * 110), k: 'in', i };
 }
@@ -132,6 +140,8 @@ export function wayOut(g, e) {
 export const outKm = t => t < 0 ? 0 : t < 14 ? 3.4 * t + .14 * t * t : 75.04 + (t - 14) * 7.32;
 export const FT = 200;                                                      // feet on the map for a tile of height over the field
 // Into the hold, from wherever it is.
-export function toHold(g, a, rw) { const s = stateOf(g, a, rw, rw ? rw.active : 0); a.hfrom = s ? s.map(v => +v.toFixed(3)) : null; delete a.nv; a.phase = 'hold'; a.hsT = g.x.sim; }
+// orb: a little one that flies by eye goes on along the downwind for a bit and then round and round, away from the final, instead of back to a corner post.
+export function orbit(g, a, rw, leg = 3) { const h = a.hfrom; if (!h || !rw) { delete a.orb; return; } const f = frame(rw, rw.active), y = f.to(h)[1] < 0 ? -1 : 1, o = [f.n[0] * y, f.n[1] * y]; a.orb = [leg, Math.cos(h[2]) * o[1] - Math.sin(h[2]) * o[0] >= 0 ? 1 : -1]; a.hold = 'Orbiting on the downwind'; }
+export function toHold(g, a, rw, orb) { const s = stateOf(g, a, rw, rw ? rw.active : 0); a.hfrom = s ? s.map(v => +v.toFixed(3)) : null; delete a.nv; a.phase = 'hold'; a.hsT = g.x.sim; delete a.orb; if (orb) orbit(g, a, rw); }
 // The runway somebody still on the way in is making for.
 export function expects(g, a) { const l = g._rws.filter(r => fitsLen(r, a.type) && !r.closed && (r.use !== 'dep' || g.x.both === 'a')), sp = g.x.split; if (a.slotR) { const r = l.find(r => r.id === a.slotR); if (r) return r; } return l.find(r => sp && r.id === sp.arr) || l.sort((p, q) => p.id - q.id)[0]; }

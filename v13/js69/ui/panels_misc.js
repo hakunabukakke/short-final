@@ -35,7 +35,7 @@ const HOW = [
   ['Move things', 'Tap a building or a stand and choose Move. It costs less than building it again. Taxiways and runways can run straight or on the diagonal.'],
   ['Renovate', 'Something in use? Choose Add to queue. The crews start on each part as soon as it is clear, and you can queue what goes there next. For a big job, close the airport under Offices, Construction.'],
   ['Make it work', 'A stand needs a taxiway to a runway. A terminal needs a road to the highway. Put a stand nose-in against a terminal and it becomes a gate.'],
-  ['Get paid', 'Accept contracts. Airlines pay for each turn, passengers spend money in the terminal, and you can sell fuel at a markup.'],
+  ['Get paid', 'Accept contracts. They run three to seven days, pay a bonus when completed, and cost a penalty when they end early or the airline pulls out. Airlines pay for each turn, passengers spend money in the terminal, and you can sell fuel at a markup.'],
   ['Weather', 'Aircraft land into wind. Low cloud and fog need an instrument landing system. Night flights need runway lights.'],
   ['Seasons and snow', 'Each season lasts six days. Summer brings thunderstorms, autumn brings fog, winter brings snow. Snow builds up on the runways and braking gets worse until the runway closes. Send a plow from the Weather panel or the warning on the map. Snow on the taxiways closes nothing, but everybody taxies more slowly. Winter operations gives you your own crews, free, and can do it for you. Without it a contractor comes, for a fee.'],
   ['Rare aircraft', 'Classics and oddities visit now and then. Meet the conditions under Specials in your airline and the owners will sell. Passengers pay extra to ride in them.'],

@@ -20,6 +20,8 @@ const isRoad = v => v === G.ROAD || v === G.HIGHWAY;
 export function ownedAt(st, x, y) { const px = Math.floor((x - BORDER) / PARCEL), py = Math.floor((y - BORDER) / PARCEL); return x >= BORDER && y >= BORDER && px < 5 && py < 5 && st.owned[py * 5 + px] === 1; }
 const clearCost = s => !s ? 0 : s >= 20 && s < 30 ? HOUSE : s >= 30 && s < 35 ? FARM : TREE;
 
+// The flight school: the side its buildings are on, where the road goes.
+export const houseSide = o => (o.rot + 1) & 3;
 // Tiles touching a footprint. rot = only that side (0..3), -1 = all four sides.
 export function touching(o, rot) {
   if (isArc(o)) return arcRing(o, rot >= 0).filter(([x, y]) => inMap(x, y)).map(([x, y]) => idx(x, y));
@@ -113,6 +115,7 @@ export function refresh(g) {
     const o = objects[id], I = ITEMS[o.type]; if (!I || o.type === 'runway' || I.size) continue; o.ok = true; o.issue = null;
     if (I.terminal) { const f = touching(o, o.rot); if (!joined(f)) { o.ok = false; o.issue = any(f) ? 'No road to the highway' : 'The front needs a road'; } }
     else if (I.spaces || o.type === 'hotel' || o.type === 'corp' || o.type === 'fbo' || o.type === 'lounge') { const f = touching(o, -1); if (!joined(f)) { o.ok = false; o.issue = any(f) ? 'No road to the highway' : 'Must touch a road'; } }
+    else if (o.type === 'school') { const f = touching(o, houseSide(o)); if (!joined(f)) { o.ok = false; o.issue = any(f) ? 'No road to the highway' : 'The side with the buildings needs a road'; } }
     else if (I.concourse) { o.ok = false; o.issue = I.train ? 'No train to a terminal: put a station against one' : 'Must touch a working terminal, or a train station that goes to one'; }
     else if (I.lane && !laneOk(st, o)) { o.ok = false; o.issue = 'The taxiway has to run on at both ends'; }
   }
@@ -327,7 +330,7 @@ function planTurned(g, item, I, x, y, rot, free) {
 // Does a GA ramp or a de-ice bay meet the taxiway where its lanes come out?
 function lanesOn(g, item, I, o, preview) {
   const st = g.state;
-  if (item === 'garamp' || item === 'school') { const P = gaParts(o), b = (P.d + 4) & 7, C = graphOf(g), T = ([a, c]) => { const e = [a + D8[b][0], c + D8[b][1]]; return inMap(...e) && st.ground[idx(...e)] === G.TAXI && !C.lanes.has(idx(...e)) && !!C.hasRw[C.comp[idx(...e)]]; }; preview.connects = T(P.in[0]) && T(P.out[0]); preview.why = preview.connects ? null : 'The long open side needs a taxiway at both of its ends'; }
+  if (item === 'garamp' || item === 'school') { const P = gaParts(o), b = (P.d + 4) & 7, C = graphOf(g), T = ([a, c]) => { const e = [a + D8[b][0], c + D8[b][1]]; return inMap(...e) && st.ground[idx(...e)] === G.TAXI && !C.lanes.has(idx(...e)) && !!C.hasRw[C.comp[idx(...e)]]; }; preview.connects = T(P.in[0]) && T(P.out[0]); preview.why = preview.connects ? null : 'The long open side needs a taxiway at both of its ends'; if (item === 'school') { const road = touching(o, houseSide(o)).some(t => isRoad(st.ground[t])); preview.road = road; if (!road) { preview.why = preview.connects ? 'The side with the buildings needs a road' : 'Buildings to a road, open side to a taxiway'; preview.connects = false; } } }
   if (I.lane) { const l = laneOf(o), [p, , q] = l, d = [l[1][0] - l[0][0], l[1][1] - l[0][1]], T = (a, b) => inMap(a, b) && st.ground[idx(a, b)] === G.TAXI; preview.connects = T(p[0] - d[0], p[1] - d[1]) && T(q[0] + d[0], q[1] + d[1]); }
 }
 // buildings that work only beside a road

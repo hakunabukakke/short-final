@@ -154,7 +154,7 @@ export const ITEMS = {
   ramp_m:   { name: 'Private ramp',        cat: 'stands', tool: 'place', diag: true, w: 2, h: 2, rots: 4, cost: 60000,   upkeep: 110, lvl: 1, size: 'M', kind: 'ga', desc: 'Where a visiting private jet parks, up to a G650. Needs taxiway along its whole tail. Airlines do not use it. Within 8 tiles of a private terminal it earns premium rates. For owners who want to stay, build a private hangar.' },
   ramp_l:   { name: 'Large private ramp',  cat: 'stands', tool: 'place', diag: true, w: 3, h: 3, rots: 4, cost: 140000,  upkeep: 190, lvl: 2, size: 'L', kind: 'ga', desc: 'Room for a Hercules or a C-17 that drops in for fuel, or any private jet. Airlines do not use it.' },
   garamp:   { name: 'GA ramp',             cat: 'stands', tool: 'place', w: 7, h: 3, rots: 4, cost: 190000, upkeep: 210, lvl: 1, desc: 'Self parking for private flyers: six light airplanes or three light jets. Its long side goes against a taxiway: they pull in at one end, park, and roll out at the other, so nobody needs a tug. Best beside a private terminal.' },
-  school:   { name: 'Flight school',       cat: 'stands', tool: 'place', w: 5, h: 4, rots: 4, cost: 360000, upkeep: 320, lvl: 1, charm: .3, desc: 'A school house, a hangar and a ramp in one, with two Cessnas and two Pipers. By day, in good weather, they fly circuits, lessons and cross-countries, and the school pays you for every one. Put the open side of its ramp against a taxiway. It needs no road.' },
+  school:   { name: 'Flight school',       cat: 'stands', tool: 'place', w: 5, h: 4, rots: 4, cost: 360000, upkeep: 320, lvl: 1, charm: .3, desc: 'A school house, a hangar and a ramp in one, with two Cessnas and two Pipers. By day, in good weather, they fly circuits with touch and goes, lessons and cross-countries. The school pays rent every day, and a few dollars a landing. Its buildings need a road along their side, and the open side of its ramp a taxiway.' },
   schoolhouse: { name: 'Flight school', cat: 'none', tool: 'none', w: 1, h: 5, rots: 4, cost: 0, upkeep: 0, lvl: 1 },
   gaspot:   { name: 'GA ramp',             cat: 'none', tool: 'none', w: 1, h: 1, rots: 4, cost: 0, upkeep: 0, lvl: 1, size: 'S', kind: 'ga' },
   stand_m:  { name: 'Standard stand',      cat: 'stands', tool: 'place', diag: true, w: 3, h: 3, rots: 4, cost: 180000,  upkeep: 260, lvl: 2, size: 'M', kind: 'pax', desc: 'Dash 8 up to A321. Put the nose against a terminal or concourse to make it a gate with a jet bridge.' },
@@ -333,3 +333,6 @@ export const TIME = {
   minPerSec: 2,          // game minutes per real second at speed 1 (a day is 12 real minutes)
   speeds: [0, 1, 2, 4],
 };
+
+// Airplanes on a tail wheel, and how steeply they sit on it (radians, as modelled in tools/bake).
+export const TAIL = { dc3: .192, dhc2: .188, lanc: .205 };

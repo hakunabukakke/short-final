@@ -11,7 +11,9 @@ uniform vec2 uCam, uView; uniform float uK;   // uK = framebuffer px per art px 
 out vec2 vUV; flat out vec4 vRect; flat out vec3 vDep; flat out vec4 vC1, vC2; flat out ivec4 vMisc; out vec2 vWorld;
 void main(){
   vec2 c = vec2(float(gl_VertexID&1), float(gl_VertexID>>1));
-  vec2 p = floor(aPos.xy+0.5) - aOff + c*aRect.zw;
+  // Between two of its pictures a thing is turned a little: the ground plane rotates by da as seen from here, about a point aC2.a px above the ground.
+  vec2 d = c*aRect.zw - aOff; float da = (aC1.a*255.0-128.0)/127.0*0.2; if(abs(da)>0.0005){ float h=aC2.a*255.0, u=d.x, v=d.y+h, S=sin(da), C=cos(da); d = vec2(u*C-2.0*v*S, v*C+0.5*u*S-h); }
+  vec2 p = floor(aPos.xy+0.5) + d;
   vUV = c*aRect.zw; vRect = aRect; vDep = vec3(aPos.z, aDep); vC1 = aC1; vC2 = aC2; vMisc = ivec4(aMisc+0.5); vWorld = p;
   vec2 q = (p-uCam)*uK/uView*2.0; gl_Position = vec4(q.x, -q.y, 0.0, 1.0);
 }`;

@@ -1,6 +1,6 @@
 // One thing at a time: an aircraft of yours, an aircraft type, an offer, a contract. Each opens from a list and goes back to it.
 import { AIRCRAFT, AIRLINES, DESTS, SIZE_NAME, SPECIALS, SPECIAL_OPERATORS, rwyFt, ITEMS, MILITARY, HELIS, LEVELS } from '../config.js';
-import { SOON, renewFee } from '../sim/extras.js';
+import { FAIR, AGAIN, bonusFull, bonusOf, penaltyOf } from '../sim/extras.js';
 import { h, set, cls, sty, show, keyed, btn, askBtn, bar, money, moneyS, num, clock, dayOf, dur, pct, plural } from './dom.js';
 import { icon, setIcon } from './icons.js';
 import { drawPlane, drawFin } from './plane.js';
@@ -58,7 +58,7 @@ export function openOffer(ui, id) {
     body.append(deal(o, a), hero(o.type, a), dl, fw, left, needs, h('div', { class: 'rfoot' }, btn('Decline', () => { ui.act('declineOffer', id); ui.wins.done('offer'); }), acc));
     return () => {
       const o = get(); if (!o) return ui.wins.done('offer'); const miss = (o.needs || []).filter(n => !n.ok).length;
-      kv(dl, [['Fee', money(o.fee) + ' a turn'], ['Worth', money(o.fee * o.perDay) + ' a day'], ['Flying', facts(o)], ['Arrives', (o.slots || []).map(clock).join(', ')], ['Runs for', plural(o.daysLeft || 0, 'day')], ['Offer ends in', dur(o.expires - ui.game.state.time)]].filter(r => r[1]));
+      kv(dl, [['Fee', money(o.fee) + ' a turn'], ['Worth', money(o.fee * o.perDay) + ' a day'], ['Flying', facts(o)], ['Arrives', (o.slots || []).map(clock).join(', ')], ['Runs for', plural(o.daysLeft || 0, 'day')], ['Bonus when completed', money(bonusFull(o))], ['Penalty if it ends early', 'Up to ' + money(penaltyOf(o))], ['Offer ends in', dur(o.expires - ui.game.state.time)]].filter(r => r[1]));
       { const F = offerFit(ui, o); show(fw, F); if (F) { set(ft, F.text); cls(ft, 'neg', F.then > 1.02); fb.set2(F.now, F.then); } }
       set(left, miss ? `Still needs ${plural(miss, 'thing')}` : 'Everything it needs is here'); needs.up(o.needs); cls(acc, 'primary', !miss);
     };
@@ -67,14 +67,14 @@ export function openOffer(ui, id) {
 export function openContract(ui, id) {
   const get = () => (ui.game.state.contracts || []).find(o => o.id === id), c = get(); if (!c) return; const a = airlineOf(c.airline);
   ui.wins.show('contract', { title: a.name, icon: 'contracts', width: 440, fresh: true, build(body) {
-    const hb = bar('hap'), ob = bar('ont'), hv = h('span', { class: 'num' }), ov = h('span', { class: 'num' }), dl = h('dl', { class: 'kv' }), mh = h('h3', { class: 'sec', text: 'What they think, today and yesterday' }), mo = h('div', { class: 'why' }), rn = btn('Renew', () => { const r = ui.act('renewContract', id); if (r.ok) { ui.sound('cash'); ui.toast(a.name + ' signs for 20 more days', 'good'); } else ui.toast(r.reason, 'bad'); ui.refresh(); }, { cls: 'primary wide' });
+    const hb = bar('hap'), ob = bar('ont'), hv = h('span', { class: 'num' }), ov = h('span', { class: 'num' }), dl = h('dl', { class: 'kv' }), mh = h('h3', { class: 'sec', text: 'What they think, today and yesterday' }), mo = h('div', { class: 'why' }), rn = btn('', () => { ui.act('letRunOut', id, !(get() || {}).last); ui.refresh(); }, { cls: 'wide' });
     body.append(deal(c, a), hero(c.type, a), h('div', { class: 'meters' }, h('span', { text: 'Happiness' }), hb, hv, h('span', { text: 'On time' }), ob, ov), mh, mo, dl, rn,
-      h('div', { class: 'row wrap end' }, askBtn('Cancel contract', ui.game.breakFee(id) ? `End the ${a.name} contract? The break fee is ${money(ui.game.breakFee(id))}, and they remember.` : `End the ${a.name} contract? You are overbooked, so it costs nothing and nobody minds.`, 'End contract', () => { if (ui.act('cancelContract', id).ok) ui.wins.done('contract'); }, { cls: 'quiet' })));
+      h('div', { class: 'row wrap end' }, askBtn('End it now', () => `End the ${a.name} contract early? The penalty is ${money(ui.game.breakFee(id))} and you lose the bonus. Letting it run out costs nothing.`, 'End contract', () => { if (ui.act('cancelContract', id).ok) ui.wins.done('contract'); }, { cls: 'quiet' })));
     return () => {
       const c = get(); if (!c) return ui.wins.done('contract'); hb.set(c.happy / 100); ob.set(c.onTime); set(hv, Math.round(c.happy)); set(ov, pct(c.onTime)); cls(hb, 'low', c.happy < 40); cls(ob, 'low', c.onTime < .6);
-      kv(dl, [['Fee', money(c.fee) + ' a turn'], ['Flying', facts(c)], ['Arrives', (c.slots || []).map(clock).join(', ')], ['Turns flown', num(c.flown || 0)], ['Earned with them', c.earned ? money(c.earned) : null], ['Here since', c.began ? 'Day ' + dayOf(c.began) + (c.renewed ? ', renewed ' + (c.renewed === 1 ? 'once' : c.renewed + ' times') : '') : null], ['Cancelled', c.cancelled ? num(c.cancelled) : null], ['Days left', c.daysLeft != null ? num(Math.max(0, Math.ceil(c.daysLeft))) : null]].filter(r => r[1]));
+      kv(dl, [['Fee', money(c.fee) + ' a turn'], ['Flying', facts(c)], ['Arrives', (c.slots || []).map(clock).join(', ')], ['Turns flown', num(c.flown || 0)], ['Earned with them', c.earned ? money(c.earned) : null], ['Here since', c.began ? 'Day ' + dayOf(c.began) + (c.renewed ? ', renewed ' + (c.renewed === 1 ? 'once' : c.renewed + ' times') : '') : null], ['Cancelled', c.cancelled ? num(c.cancelled) : null], ['Days left', c.daysLeft != null ? num(Math.max(0, Math.ceil(c.daysLeft))) : null], ['Bonus when completed', money(bonusOf(c)) + (c.happy < FAIR ? `, full ${money(bonusFull(c))} from ${FAIR} happiness` : '')], ['Penalty if it ends early', money(penaltyOf(c))], ['After that', c.last ? 'They leave' : c.happy >= 45 ? `Renews for ${AGAIN} days` : 'Too unhappy to renew']].filter(r => r[1]));
       const M = ui.game.mood(c); show(mh, M.length); show(mo, M.length); keyed(mo, M, m => m.k, m => { const v = h('span', { class: 'num' }), t = h('small', { class: 'mut' }), n = h('div', {}, h('div', { class: 'moodl' }, h('span', { class: 'grow', text: m.name }), v), t); n.v = v; n.t = t; return n; }, (n, m) => { set(n.v, (m.v > 0 ? '+' : '\u2212') + Math.abs(m.v).toFixed(1)); cls(n.v, 'neg', m.v < 0); set(n.t, m.hint || ''); show(n.t, m.hint); });
-      const soon = c.daysLeft <= SOON; show(rn, soon); if (soon) { const f = renewFee(c); set(rn.lastChild, c.happy < 45 ? 'Not happy enough to renew' : f === c.fee ? `Renew for 20 days at ${money(f)}` : `Renew for 20 days at ${money(f)}, now ${money(c.fee)}`); rn.disabled = c.happy < 45; }
+      set(rn.lastChild, c.last ? 'Renew after all' : 'Let it run out');
     };
   } });
 }

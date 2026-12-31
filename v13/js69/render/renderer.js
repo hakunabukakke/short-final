@@ -1,10 +1,10 @@
-import { N, BORDER, PARCEL, G, ITEMS, AIRCRAFT, AIRLINES, DIR, SEASON_DAYS, isHangar, showColours } from '../config.js';
+import { N, BORDER, PARCEL, G, ITEMS, AIRCRAFT, AIRLINES, DIR, SEASON_DAYS, isHangar, showColours, TAIL } from '../config.js';
 import { Atlas, hexU8 } from './atlas.js';
 import * as SH from './shaders.js';
 import { view } from '../view.js';
 import { Paver } from './pave.js';
 import { SPRAY } from '../sim/deice.js';
-import { withJets as everybody } from '../sim/util.js';
+import { withJets as everybody, angDiff } from '../sim/util.js';
 import { calLook } from '../sim/calendar.js';
 import { spotsOf } from '../sim/heli.js';
 import { graphOf, standEntry } from '../sim/graph.js';
@@ -144,13 +144,13 @@ export class Renderer {
   quad(o, x0, y0, x1, y1, c) { this.pv(o, x0, y0, 0, c); this.pv(o, x1, y0, 0, c); this.pv(o, x1, y1, 0, c); this.pv(o, x0, y0, 0, c); this.pv(o, x1, y1, 0, c); this.pv(o, x0, y1, 0, c); }
 
   // ---- sprite instances. mode: ground 1=paved 2=no snow; object 3=plant. tint: ground 1=not owned; object 1 ok ghost, 2 bad ghost, 3 highlighted
-  put(b, name, x, y, z, c1, c2, mode = 0, tint = 0, dz = 0) {
+  put(b, name, x, y, z, c1, c2, mode = 0, tint = 0, dz = 0, turn = 0, up = 0) { // turn: radians between the picture and the real heading
     const s = this.atlas.sprites[name]; if (!s) { if (name && !this.miss) this.miss = {}; if (name && !this.miss[name]) { this.miss[name] = 1; } return false; }
     if (!this.tex[s.page]) return false; const i = b.slot(), o = i * 11, h = i * 22, c = i * 44, f = b.f, u = b.u16;
     f[o] = (x - y) * 48; f[o + 1] = (x + y) * 24 - z * 58.79; f[o + 2] = (x + y) * D3 + z * 0.5 + dz; f[o + 3] = s.d0; f[o + 4] = s.d1;
     u[h + 10] = s.x; u[h + 11] = s.y; u[h + 12] = s.w; u[h + 13] = s.h; b.i16[h + 14] = s.ox; b.i16[h + 15] = s.oy;
-    const v = b.u8; if (c1) { v[c + 32] = c1[0]; v[c + 33] = c1[1]; v[c + 34] = c1[2]; } else v[c + 32] = v[c + 33] = v[c + 34] = 200; v[c + 35] = 255;
-    if (c2) { v[c + 36] = c2[0]; v[c + 37] = c2[1]; v[c + 38] = c2[2]; } else v[c + 36] = v[c + 37] = v[c + 38] = 120; v[c + 39] = 255;
+    const v = b.u8; if (c1) { v[c + 32] = c1[0]; v[c + 33] = c1[1]; v[c + 34] = c1[2]; } else v[c + 32] = v[c + 33] = v[c + 34] = 200; v[c + 35] = 128 + Math.round(clamp(turn / .2, -1, 1) * 127);
+    if (c2) { v[c + 36] = c2[0]; v[c + 37] = c2[1]; v[c + 38] = c2[2]; } else v[c + 36] = v[c + 37] = v[c + 38] = 120; v[c + 39] = up;
     v[c + 40] = s.page; v[c + 41] = mode; v[c + 42] = tint; v[c + 43] = s.pal || 0; return true;
   }
   // a light set in the ground: whatever stands or rolls over it hides it
@@ -542,7 +542,8 @@ export class Renderer {
   }
 
   seen(x, y, z) { const a = (x - y) * 48, b = (x + y) * 24 - z * 58.79, v = this.vis; return a > v[0] && a < v[2] && b > v[1] && b < v[3]; }
-  att(a) { return a.type === 'dc3' && (a.z > .02 || (a.pitch || 0) > .026) ? (a.pitch || 0) - .192 : a.pitch || 0; }   // the DC-3 is modelled sitting on its tailwheel
+  // Modelled sitting on the tail wheel, so this is relative to that. a.tu: how far the tail is up, 1 in the air and on the main wheels alone.
+  att(a) { const T = TAIL[a.type]; return !T ? a.pitch || 0 : a.z > .02 ? (a.pitch || 0) - T : -T * (a.tu || 0); }
   // The rotors turn for real: blades with a smear behind them, and a faint disc once they are up to speed.
   rotors(a, A, w, dt) {
     const R = ROTOR[a.type]; if (!R || !A.rotor) return; const M = this.rotA || (this.rotA = new Map()), v = a.props ?? 1, o = this.rotB, L = this.amb, k = c => c.map((q, i) => q / 255 * Math.min(1.1, L[i])), dk = k([38, 41, 45]), tip = k([226, 196, 92]), gr = k([70, 74, 80]); if (M.size > 60) M.clear(); const th = ((M.get(a.id) ?? a.id * 1.3) + v * v * 19 * Math.min(.05, dt)) % TAU; M.set(a.id, th);
@@ -555,7 +556,7 @@ export class Renderer {
   heliSprite(a) { const h = ((Math.round(a.hdg / TAU * 32) % 32) + 32) % 32, p = (a.pitch || 0) * 57.3; if (p < -3.4) return a.type + '@' + h + 'd'; if (p > 3) return a.type + '@' + h + 'u'; const q = ((Math.round(a.hdg / TAU * 64) % 64) + 64) % 64; return a.type + '@' + (q >> 1) + (q & 1 ? 'h' : ''); }
   acSprite(a) {
     if (a.kind === 'heli') return this.heliSprite(a);
-    const h = ((Math.round(a.hdg / TAU * 32) % 32) + 32) % 32; const ty = a.type === 'b744' && AIRLINES[a.airline] && AIRLINES[a.airline].cargo ? 'b744f' : a.type; const hh = ((Math.round(a.hdg / TAU * 64) % 64) + 64) % 64; let n = ty + '@' + (hh >> 1) + (hh & 1 ? 'h' : ''); if (!this.atlas.sprites[n]) n = ty + '@' + h; const p = (a.pitch || 0) * 57.3, air = a.z > .02 || p > 1.5;
+    const h = ((Math.round(a.hdg / TAU * 32) % 32) + 32) % 32; const ty = a.type === 'b744' && AIRLINES[a.airline] && AIRLINES[a.airline].cargo ? 'b744f' : a.type; const hh = ((Math.round(a.hdg / TAU * 64) % 64) + 64) % 64; let n = ty + '@' + (hh >> 1) + (hh & 1 ? 'h' : ''); if (!this.atlas.sprites[n]) n = ty + '@' + h; const tail = TAIL[a.type], onW = tail && a.z <= .02, p = onW ? tail * (1 - (a.tu || 0)) * 57.3 : (a.pitch || 0) * 57.3, air = onW ? (a.tu || 0) > .25 : a.z > .02 || p > 1.5; // onW: a tail wheel airplane on the ground, tail up while it is fast
     if (air) { let q = ((Math.round(h / 8) * 8) % 32), up = (a.gear ?? 1) < .5; if (Math.abs(((h - q + 48) % 32) - 16) <= 2 || true) { const f = up ? (p > 8 ? 'p13u' : 'p3u') : p > 10.5 ? 'p13' : p > 5.5 ? 'p8' : 'p3'; const m = ty + '@' + q + f; if (Math.abs(((h - q + 48) % 32) - 16) <= 1 && this.atlas.sprites[m]) n = m; } }
     return n;
   }
@@ -563,7 +564,7 @@ export class Renderer {
     if (this.time > (this.askT || 0)) { this.askT = this.time + 1.5; for (const a of everybody(st)) this.ready(a.type); let up = ''; for (const t of this.shown || []) up += this.ready(t) ? 1 : 0; if (up !== this.shownUp) { this.shownUp = up; this.rev = -1; } if (this.lean < 2) for (const c of st.contracts) this.ready(c.type); this.rid(); } // have their pictures here before they are
     const D = this.dyn, Sh = this.dshadow, GL = this.glowD, t = this.time, nt = this.night; D.reset(); Sh.reset(); GL.reset(); this.poolD.reset(); this.partB.reset(); this.ghostB.reset(); this.ghostG.reset(); this.rotB.n = 0; this.rotB.dirty = true;
     for (const a of everybody(st)) {
-      if (a.visible === false || a.x === undefined || !this.seen(a.x, a.y, a.z)) continue; const c1 = this.col(a.c1), c2 = this.col(a.c2), hl = a.phase === 'stored' || a.phase === 'turnaround' && a.zz === 1 ? 4 : 0; const nm = this.acSprite(a); this.put(D, nm, a.x, a.y, a.z, c1, c2, 0, hl);
+      if (a.visible === false || a.x === undefined || !this.seen(a.x, a.y, a.z)) continue; const c1 = this.col(a.c1), c2 = this.col(a.c2), hl = a.phase === 'stored' || a.phase === 'turnaround' && a.zz === 1 ? 4 : 0; const nm = this.acSprite(a); { const at = +nm.slice(nm.indexOf('@') + 1).match(/^\d+/)[0], half = nm.endsWith('h') ? .5 : 0; this.put(D, nm, a.x, a.y, a.z, c1, c2, 0, hl, 0, a.kind === 'heli' && /[ud]$/.test(nm) ? 0 : angDiff((at + half) * TAU / 32, a.hdg), Math.min(60, Math.round(AIRCRAFT[a.type].len * .26))); } if (a.speed > 2.6 && !this.lean) this.fast = t;
       const m = this.atlas.meta[a.type]; if (!m) continue; const A = m.anchors, ch = Math.cos(a.hdg), sh = Math.sin(a.hdg), pt = this.att(a), cp = Math.cos(pt), sp = Math.sin(pt), w = q => { const X = (q[0] * cp - q[2] * sp) / 18, Y = q[1] / 18, Z = (q[0] * sp + q[2] * cp) / 18; return [a.x + X * ch - Y * sh, a.y + X * sh + Y * ch, a.z + Z]; };
       if (a.kind === 'heli') this.rotors(a, A, w, dt); const pr = PROPS[a.type]; if (pr) { const h = ((Math.round(a.hdg / TAU * 32) % 32) + 32) % 32; for (let i = 0; i < 4; i++) { const q = A['prop' + i]; if (!q) break; const [x, y, z] = w(q); this.put(D, `prop${pr}@${h}f${(a.props ?? 1) > .15 ? Math.floor(t * 24 + i) % 3 : 3}`, x, y, z, null, null, 0, 0, .02); } }
       const li = a.lights || {}, b = (t + a.id * .37) % 1.2;
@@ -576,7 +577,7 @@ export class Renderer {
       const c = Math.cos(a.hdg), s = Math.sin(a.hdg), g = this.lean > 1 ? .5 : .26, L = Math.min(a.run, 34), col = a.sm.map((q, i) => q * Math.min(1, this.amb[i])); for (let d = .45 + a.run % g; d < L; d += d < 6 ? g / 2 : g) { const x = a.x - c * d, y = a.y - s * d; if (!this.seen(x, y, a.z)) continue; const k = d / 34; this.glow(this.partB, x, y, a.z + .04 - k * .25, 8 + k * 24, col, (this.lean > 1 ? .95 : .8) * Math.min(1, .45 + d) * Math.pow(1 - k, 1.3), 3, 0, .4); } }
     const CAR = this.CAR || (this.CAR = ['#c23b32', '#e8e6df', '#2f5f9e', '#3a3d42', '#9aa1a8', '#d9a62e', '#3f7a52', '#7a3f2c'].map(hexU8));
     this.iceTrucks(st, D, Sh, nt); this.trains(st, D);
-    for (const v of st.vehicles) { if (!this.seen(v.x, v.y, 0) || this.rigged.has(v.id)) continue; const h = ((Math.round(v.hdg / TAU * 16) % 16) + 16) % 16, n = 'v_' + (LOOK[v.kind] || v.kind) + '@' + h; this.put(D, n, v.x, v.y, 0, CAR[(v.c || 0) & 7], null); if (v.inc || v.kind === 'amb') { const f = (t * 3.2 + v.id * .37) % 1, k = v.kind === 'recov' || v.kind === 'pushback' ? 0 : 1, q = f < .5 ? 1 : -1; this.glow(GL, v.x - Math.sin(v.hdg) * .07 * q, v.y + Math.cos(v.hdg) * .07 * q, .24, k ? 9 : 7, k ? (q > 0 ? [255, 40, 30] : [70, 120, 255]) : [255, 170, 40], f % .5 < .3 ? 1 : .1, 0, 0, .3); } this.put(Sh, n + '~s', v.x, v.y, 0); if (nt > .3) { const x = v.x + Math.cos(v.hdg) * .42, y = v.y + Math.sin(v.hdg) * .42; this.glow(this.poolD, x, y, .03, 20, [255, 236, 190], .7 * nt, 2, 10); } if (v.busy && !v.inc && v.kind !== 'amb' && v.kind !== 'car' && v.kind !== 'taxi' && v.kind !== 'van' && (t * 2 + v.id * .3) % 1 < .25) this.glow(GL, v.x, v.y, .22, 6, [255, 170, 40], .9, 0, 0, .3); }
+    for (const v of st.vehicles) { if (!this.seen(v.x, v.y, 0) || this.rigged.has(v.id)) continue; const h = ((Math.round(v.hdg / TAU * 16) % 16) + 16) % 16, n = 'v_' + (LOOK[v.kind] || v.kind) + '@' + h; const tn = angDiff(h * TAU / 16, v.hdg); this.put(D, n, v.x, v.y, 0, CAR[(v.c || 0) & 7], null, 0, 0, 0, tn, 4); if (v.inc || v.kind === 'amb') { const f = (t * 3.2 + v.id * .37) % 1, k = v.kind === 'recov' || v.kind === 'pushback' ? 0 : 1, q = f < .5 ? 1 : -1; this.glow(GL, v.x - Math.sin(v.hdg) * .07 * q, v.y + Math.cos(v.hdg) * .07 * q, .24, k ? 9 : 7, k ? (q > 0 ? [255, 40, 30] : [70, 120, 255]) : [255, 170, 40], f % .5 < .3 ? 1 : .1, 0, 0, .3); } this.put(Sh, n + '~s', v.x, v.y, 0, null, null, 0, 0, 0, tn); if (nt > .3) { const x = v.x + Math.cos(v.hdg) * .42, y = v.y + Math.sin(v.hdg) * .42; this.glow(this.poolD, x, y, .03, 20, [255, 236, 190], .7 * nt, 2, 10); } if (v.busy && !v.inc && v.kind !== 'amb' && v.kind !== 'car' && v.kind !== 'taxi' && v.kind !== 'van' && (t * 2 + v.id * .3) % 1 < .25) this.glow(GL, v.x, v.y, .22, 6, [255, 170, 40], .9, 0, 0, .3); }
     for (const id in st.objects) {
       const o = st.objects[id];
       if (o.type === 'runway') { const T = o.lights && this.thr && this.thr.get(o.id); if (T) for (const [x, y, e] of T) if (this.seen(x, y, 0)) this.lamp(GL, x, y, .03, 6, e === (o.active || 0) ? [60, 255, 130] : [255, 60, 40], 1); /* green at the end they come in over, red at the far one */ const Z = this.socks || (this.socks = {}), z = Z[o.id]; let p = z && z.v === this.laid ? z.p : 0; if (p === 0) { p = this.sockAt(st, o); Z[o.id] = { v: this.laid, p }; } if (!p) continue; const wd = st.weather.windDir, to = ((wd + 180 - 90) % 360 + 360) % 360, wob = Math.sin(t * 2.2) * 4 + Math.sin(t * 3.7) * 3; this.put(D, 'windsock@' + ((Math.round((to + wob) / 22.5) % 16) + 16) % 16, p[0], p[1], 0); continue; }

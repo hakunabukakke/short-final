@@ -11,7 +11,7 @@ import { ownParked, ownAirborne, ownGone, ownReadyToBoard, ownCargo } from './ai
 import { news } from './news.js';
 import { shutSpells, shutIn } from './weather.js';
 import { icing, baysOf, sprayed } from './deice.js';
-import { mark, past, renewFee } from './extras.js';
+import { mark, past, renewFee, TERM, AGAIN, bonusOf, penaltyOf } from './extras.js';
 import { CITY, regionOf } from '../regions.js';
 
 export const flightName = ac => ac.flight;
@@ -91,7 +91,7 @@ export function makeSlots(g, n, night, type) {
 const destFor = (g, type) => { const T = AIRCRAFT[type], big = T.stand === 'L'; const l = DESTS.filter(d => d.km < T.range * .85 && (T.pax < 12 ? d.km < 1300 : T.pax < 90 ? d.km < 1500 : big ? d.km > 2500 : d.km > 380)); return pick(g, l.length ? l : DESTS.slice(0, 3)).id; };
 export function makeOffer(g, code, type, extra = {}) {
   const T = AIRCRAFT[type], st = g.state, night = extra.night !== undefined ? extra.night : (T.freighter && !unlit(g, type) && chance(g, T.stand === 'M' ? .4 : .8)), perDay = extra.perDay || (T.stand === 'L' ? ri(g, 1, 2) : ri(g, 1, st.level < 2 ? 1 : 2 + (T.stand === 'M' ? 1 : 0) + (st.level > 3 && T.stand === 'M' ? 1 : 0)));
-  const o = { id: ++g.x.cid, airline: code, type, dest: extra.dest || destFor(g, type), perDay, slots: makeSlots(g, perDay, night, type), fee: Math.round(baseFee(type) * rr(g, .92, 1.12) * (1 + (st.rating - 50) / 250) / 50) * 50, happy: 60, onTime: 1, flown: 0, cancelled: 0, size: T.stand, cargo: !!T.freighter || code === 'NOR', night, daysLeft: extra.days || ri(g, 14, 30), expires: st.time + rr(g, 1300, 2700), needs: [], num: ri(g, 10, 89) * 10 };
+  const o = { id: ++g.x.cid, airline: code, type, dest: extra.dest || destFor(g, type), perDay, slots: makeSlots(g, perDay, night, type), fee: Math.round(baseFee(type) * rr(g, .92, 1.12) * (1 + (st.rating - 50) / 250) / 50) * 50, happy: 60, onTime: 1, flown: 0, cancelled: 0, size: T.stand, cargo: !!T.freighter || code === 'NOR', night, daysLeft: extra.days || ri(g, ...TERM), expires: st.time + rr(g, 1300, 2700), needs: [], num: ri(g, 10, 89) * 10 };
   o.needs = needsFor(g, o); return o;
 }
 // What the fees do to who comes: how much longer it takes until the next offer, until the next private visitor, and seats left empty.
@@ -129,14 +129,15 @@ export function acceptOffer(g, id) {
   st.offers.splice(i, 1); const c = addContract(g, o); g.log('good', AIRLINES[o.airline].name + ' signed for ' + o.perDay + ' a day to ' + destName(o.dest) + '.'); news(g, 'contract', { airline: AIRLINES[o.airline].name, dest: destName(o.dest), n: o.perDay, type: AIRCRAFT[o.type].name }); return { ok: true, id: c.id };
 }
 export function addContract(g, o) {
-  const c = { ...o }; delete c.expires; delete c.needs; c.due = c.slots.map(s => { const base = Math.floor(g.state.time / 1440) * 1440 + s; return base - LEAD * .6 < g.state.time ? base + 1440 : base; }); c.reg = makeReg(g, c.airline); c.ends = g.state.time + c.daysLeft * 1440; c.streak = 0; c.began = Math.floor(g.state.time); c.earned = 0; g.state.contracts.push(c); return c;
+  const c = { ...o }; delete c.expires; delete c.needs; c.due = c.slots.map(s => { const base = Math.floor(g.state.time / 1440) * 1440 + s; return base - LEAD * .6 < g.state.time ? base + 1440 : base; }); c.reg = makeReg(g, c.airline); c.ends = g.state.time + c.daysLeft * 1440; c.term = c.daysLeft; c.streak = 0; c.began = Math.floor(g.state.time); c.earned = 0; g.state.contracts.push(c); return c;
 }
-// Overbooked? Then an airline that takes up the very thing you are short of leaves without a fuss.
-export function breakFee(g, c) { const T = AIRCRAFT[c.type], k = (T.freighter ? 'c' : '') + T.stand; return fullness(g).some(p => p.v > 1.02 && (p.k === k || p.k === 'runway' || p.k === 'term' && T.pax >= 20)) ? 0 : Math.round(c.fee * 2); }
-export function cancelContract(g, id) { { const c = g.state.contracts.find(c => c.id === id); if (c) past(g, c, 'Ended by you'); }
-  const st = g.state, i = st.contracts.findIndex(c => c.id === id); if (i < 0) return { ok: false, reason: 'No such contract' }; const c = st.contracts[i], fee = breakFee(g, c);
-  st.contracts.splice(i, 1); if (fee) { spend(g, 'penalties', fee, 'Ending the contract with ' + AIRLINES[c.airline].name); addRating(g, -.8); } g.log('warn', 'You ended the contract with ' + AIRLINES[c.airline].name + '. ' + (fee ? 'Break fee ' + money(fee) + '.' : 'They understand: you had more flights than room.')); return { ok: true, cost: fee };
+// Ending it early costs a quarter of what is still to come, overbooked or not. Letting it run out costs nothing.
+export const breakFee = (g, c) => penaltyOf(c);
+export function cancelContract(g, id) {
+  const st = g.state, i = st.contracts.findIndex(c => c.id === id); if (i < 0) return { ok: false, reason: 'No such contract' }; const c = st.contracts[i], fee = penaltyOf(c), A = AIRLINES[c.airline].name;
+  past(g, c, 'Ended early by you, penalty ' + money(fee)); st.contracts.splice(i, 1); spend(g, 'penalties', fee, 'Ending the contract with ' + A); addRating(g, -.8); g.log('warn', 'You ended the contract with ' + A + '. Penalty ' + money(fee) + '.'); return { ok: true, cost: fee };
 }
+export function letRunOut(g, id, on) { const c = g.state.contracts.find(c => c.id === id); if (!c) return { ok: false, reason: 'That contract has ended' }; if (on) c.last = true; else delete c.last; return { ok: true }; }
 export const destName = id => { const d = DESTS.find(d => d.id === id); return d ? d.name : CITY[id] ? CITY[id][0] : id; };
 
 // ---- darkness -----------------------------------------------------------------------------------
@@ -415,12 +416,16 @@ export function flightTick(g, dm) { // waiting arrivals run out of patience
 }
 export function contractDay(g) { // midnight review
   eveningTimes(g);
-  const st = g.state;
+  const st = g.state, done = []; let paid = 0;
   for (const c of st.contracts.slice()) {
     c.daysLeft = Math.max(0, Math.ceil((c.ends - st.time) / 1440)); const A = AIRLINES[c.airline].name;
-    if (c.happy < 18) { past(g, c, 'Pulled out'); st.contracts.splice(st.contracts.indexOf(c), 1); g.log('bad', A + ' has pulled out: too many bad days.'); g.emit({ type: 'alert', text: A + ' has cancelled its contract.' }); news(g, 'pullout', { airline: A }); addRating(g, -1.5); }
-    else if (c.daysLeft <= 0) { if (c.happy >= 45) { c.ends = st.time + 20 * 1440; c.daysLeft = 20; c.fee = renewFee(c); c.renewed = (c.renewed || 0) + 1; g.log('good', A + ' renewed for 20 days at ' + money(c.fee) + ' a turn.'); } else { past(g, c, 'Did not renew'); st.contracts.splice(st.contracts.indexOf(c), 1); g.log('warn', A + ' did not renew.'); } }
+    if (c.daysLeft <= 0) { // to the end: the bonus, and another term if both sides want one
+      const b = bonusOf(c), go = !c.last && c.happy >= 45; earn(g, 'bonus', b); c.earned = Math.round((c.earned || 0) + b); paid += b; done.push(A);
+      if (go) { c.fee = renewFee(c); c.ends = st.time + AGAIN * 1440; c.daysLeft = c.term = AGAIN; c.renewed = (c.renewed || 0) + 1; g.log('good', A + ' completed its contract, bonus ' + money(b) + ', and signed for ' + AGAIN + ' more days at ' + money(c.fee) + ' a turn.'); }
+      else { past(g, c, (c.last ? 'Completed' : 'Completed, but too unhappy to renew') + ', bonus ' + money(b)); st.contracts.splice(st.contracts.indexOf(c), 1); g.log(c.last ? 'good' : 'warn', A + ' completed its contract, bonus ' + money(b) + (c.last ? '.' : ', and did not renew.')); } }
+    else if (c.happy < 18) { const f = penaltyOf(c); past(g, c, 'Pulled out early, penalty ' + money(f)); st.contracts.splice(st.contracts.indexOf(c), 1); spend(g, 'penalties', f, A + ' pulled out'); g.log('bad', A + ' has pulled out: too many bad days. Penalty ' + money(f) + '.'); g.emit({ type: 'alert', text: A + ' pulled out early. That cost you ' + money(f) + '.' }); news(g, 'pullout', { airline: A }); addRating(g, -1.5); }
     else if (c.happy > 84 && ++c.streak >= 3 && c.perDay < (c.size === 'L' ? 4 : 7) && needsFor(g, { type: c.type, perDay: 1, night: c.night }).every(n => n.ok)) { c.streak = 0; c.perDay++; const s = makeSlots(g, 1, c.night, c.type)[0]; c.slots.push(s); c.slots.sort((a, b) => a - b); c.due.push(Math.floor(st.time / 1440) * 1440 + s + (s < 60 ? 1440 : 0)); g.log('good', A + ' is happy here and adds a daily flight.'); news(g, 'more', { airline: A, dest: destName(c.dest) }); }
     else if (c.happy <= 84) c.streak = 0;
   }
+  if (paid) g.emit({ type: 'incident', ok: true, text: (done.length > 1 ? done.length + ' contracts' : done[0] + '\'s contract') + ' completed: ' + money(paid) + ' bonus' });
 }

@@ -372,7 +372,7 @@ export class UI {
   // the way of the airplane whose card is open, and who is standing in it
   route() { const R = this.ctx.overlay && this.ctx.overlay(); if (!R) return; const w = this.wins.get('inspect'), id = w && this.card && this.card.kind === 'aircraft' ? this.card.id : 0; R.way = id ? this.game.wayOf(id) : null; if (!this.tool.current) { const o = w && this.card && this.card.kind === 'object' && this.game.state.objects[this.card.id], l = o && (o.type === 'fbo' || o.type === 'lounge') ? this.game.rampsFor(o) : null; R.ramps = l ? { o: o.type, l: l.concat(o).map(cornersOf) } : null; } R.block = id ? this.game.blocker(id) : null; }
   // a terminal without a road: its front is marked on the ground while the card is open
-  front(info) { const o = info.kind === 'object' && this.game.state.objects[info.id]; if (this.tool.current || !this.tool.kerb) return; const R = this.ctx.overlay && this.ctx.overlay(); this.fronted = !!(o && o.ok === false); if (R) R.lines = o && o.ok === false && ITEMS[o.type].terminal ? this.tool.kerb(o) : []; }
+  front(info) { const o = info.kind === 'object' && this.game.state.objects[info.id]; if (this.tool.current || !this.tool.kerb) return; const R = this.ctx.overlay && this.ctx.overlay(); this.fronted = !!(o && o.ok === false); if (R) R.lines = o && o.ok === false && (ITEMS[o.type].terminal || o.type === 'school') ? this.tool.kerb(o) : []; }
   // a tile that really belongs to an object: a slanting runway does not fill its own corner
   tileOf(o) {
     const occ = this.game.state.occ, x = o.x + (o.w >> 1), y = o.y + (o.h >> 1); if (!occ || occ[y * N + x] === o.id) return [x, y];

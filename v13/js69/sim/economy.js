@@ -5,6 +5,7 @@ import { N, ITEMS, LEVELS, UPGRADES, AIRCRAFT, G, AIRLINES, SPECIALS, isHangar }
 import { clamp, rnd, rr, chance, money, shortMoney, effLen } from './util.js';
 import { news } from './news.js';
 import { regionOf } from '../regions.js';
+import { penaltyOf } from './extras.js';
 import { paxPerHourBooked, standBudget, contractDay, fullness } from './flights.js';
 import { standEntry } from './graph.js';
 import { refresh, turnRound, wayOut } from './build.js';
@@ -110,7 +111,7 @@ const TUT = [
   ['hangar', 'Build a private hangar for an owner to rent', g => g._stands.some(s => s.kind === 'ph' && s.linked)],
   ['owner', 'Welcome the first owner', g => (g.state.based || []).some(b => b.came)],
   ['charter', 'Sign a charter contract', g => g.state.contracts.length > 0],
-  ['school', 'Open a flight school', g => (g._byKind.school || []).some(o => g._stands.some(s => s.par === o.id && s.linked)), 1],
+  ['school', 'Open a flight school', g => (g._byKind.school || []).some(o => o.ok !== false && g._stands.some(s => s.par === o.id && s.linked)), 1],
   ['ramp', 'Build a private ramp or a GA ramp for visitors', g => g._stands.some(s => s.kind === 'ga' && s.linked), 1],
   ['fuel', 'Fill the tanks past half', g => g.state.fuel.cap > 0 && g.state.fuel.tonnes >= g.state.fuel.cap * .5],
   ['stand', 'Build a standard stand beside the terminal', g => g._stands.some(s => s.size !== 'S' && s.kind === 'pax' && s.linked), 2],
@@ -174,7 +175,7 @@ export function adviceTick(g) {
   const wx = st.weather; if (!g._byKind.snow && wx.snowDepth > .15 && st.level > 1) add('snow', 'warn', 'Snow is slowing every turnaround. Winter operations would help.');
   if (!g._rws.some(r => r.ils) && g.x.wx.nxt && (g.x.wx.nxt.kind === 'fog') && st.level > 1) add('ils', 'warn', 'Fog is in the forecast and no runway has an ILS.');
   { const w = fullness(g)[0]; if (w && w.v > 1.08 && w.k !== 'term') add('over', 'warn', 'You are overbooked: more flights than your ' + w.name + ' can handle. Build more, or let an airline go. That costs nothing now.'); }
-  if (st.contracts.some(c => c.happy < 35)) { const c = st.contracts.reduce((m, c) => c.happy < m.happy ? c : m); add('hap', 'warn', AIRLINES[c.airline].name + ' is unhappy and may leave.'); }
+  if (st.contracts.some(c => c.happy < 35)) { const c = st.contracts.reduce((m, c) => c.happy < m.happy ? c : m); add('hap', 'warn', AIRLINES[c.airline].name + ' is unhappy and may pull out. That would cost ' + money(penaltyOf(c)) + '.'); }
   if (st.level > 1 && g._byKind.tower === undefined && g._byKind.tower_l === undefined) add('tower', 'warn', 'No control tower. Only two aircraft can move at once.');
   A.sort((a, b) => (a.sev === 'bad' ? 0 : 1) - (b.sev === 'bad' ? 0 : 1)); st.advice = A.slice(0, 14);
 }
