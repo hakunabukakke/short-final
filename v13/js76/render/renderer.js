@@ -479,10 +479,10 @@ export class Renderer {
   }
 
   // the kept picture: a sheet a little larger than the view that wraps round, so moving the view only paints what comes in at the edge
-  // Pavement of a taxiway that runs at 45 degrees, or round a bend, also lies on the squares next to it: those go by the taxiway they belong to.
+  // Pavement of a taxiway or road that runs at 45 degrees, or round a bend, also lies on the squares next to it: those go by the taxiway they belong to.
   beside(st) {
     if (this.bsRev === st.mapRev && this.bsOf === st) return this.bs; this.bsRev = st.mapRev; this.bsOf = st; const g = st.ground, B = this.bs = new Array(N * N).fill(null);
-    for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) { const t = y * N + x, k = g[t]; if (k === G.TAXI || k === G.STAND || k === G.APRON) continue; const L = [t - 1, t + 1, t - N, t + N].map(q => g[q] === G.TAXI ? q : 0); if (k === G.BUILDING && !((L[0] || L[1]) && (L[2] || L[3]))) continue; const l = L.filter(Boolean); if (l.length) B[t] = l; } return B;
+    for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) { const t = y * N + x, k = g[t]; if (k === G.TAXI || k === G.STAND || k === G.APRON || k === G.ROAD || k === G.HIGHWAY) continue; const Q = [t - 1, t + 1, t - N, t + N], w = Q.some(q => g[q] === G.TAXI), L = Q.map(q => (w ? g[q] === G.TAXI : g[q] === G.ROAD || g[q] === G.HIGHWAY) ? q : 0); if (k === G.BUILDING && !((L[0] || L[1]) && (L[2] || L[3]))) continue; const l = L.filter(Boolean); if (l.length) B[t] = l; } return B;
   }
   // The squares of the kept picture that show tile x, y have to be painted again.
   stale(T, x, y) { if (!T || !T.K) return; const X = (x - y) * 48, Y = (x + y) * 24, c = T.K / CELL; for (let j = Math.floor(-(Y + 66) * c); j <= Math.floor(-(Y - 18) * c); j++) for (let i = Math.floor((X - 72) * c); i <= Math.floor((X + 72) * c); i++) { const k = (mod(j, T.ny) * T.nx + mod(i, T.nx)) * 2; if (T.at[k] === i && T.at[k + 1] === j) T.at[k] = 1e9; } }
@@ -496,7 +496,7 @@ export class Renderer {
   taxiSnow(st) {
     const gl = this.gl, S = st.tsnow, now = this.time; if (!S || this.tsGen === this.gen && this.tsOf === S && Math.abs(now - (this.tsT || 0)) < .18) return; this.tsT = now;
     if (this.tsGen !== this.gen || this.tsOf !== S) { this.tsGen = this.gen; this.tsOf = S; this.tsV = new Uint8Array(N * N).fill(254); if (this.keep) this.keep.at.fill(1e9); this.tsTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, this.tsTex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, N, N); for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST); for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE); }
-    const V = this.tsV, g = st.ground, T = this.keep, B = this.beside(st); let any = false; for (let t = 0; t < N * N; t++) { const k_ = g[t], b_ = B[t], v = k_ === G.TAXI || k_ === G.STAND || k_ === G.APRON ? S[t] : b_ ? Math.round(b_.reduce((a, q) => a + S[q], 0) / b_.length) : 255, d = Math.abs(v - V[t]); if (d <= 9 && (v > 0 || V[t] < 4) && (v === 255) === (V[t] === 255)) continue; V[t] = v; any = true; this.stale(T, t % N, (t / N) | 0); }
+    const V = this.tsV, g = st.ground, T = this.keep, B = this.beside(st); let any = false; for (let t = 0; t < N * N; t++) { const k_ = g[t], b_ = B[t], v = k_ === G.TAXI || k_ === G.STAND || k_ === G.APRON || k_ === G.ROAD || k_ === G.HIGHWAY ? S[t] : b_ ? Math.round(b_.reduce((a, q) => a + S[q], 0) / b_.length) : 255, d = Math.abs(v - V[t]); if (d <= 9 && (v > 0 || V[t] < 4) && (v === 255) === (V[t] === 255)) continue; V[t] = v; any = true; this.stale(T, t % N, (t / N) | 0); }
     if (any) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, this.tsTex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RED, gl.UNSIGNED_BYTE, V); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); }
   }
   keeper(W, Hh) {

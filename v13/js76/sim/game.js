@@ -18,6 +18,7 @@ import * as X from './extras.js';
 import { stepAircraft, controlTraffic, rebuildQueues, tryApproach, rampsFor } from './aircraft.js';
 import { navigate } from './arrive.js';
 import { stepHelis, heliMinute, inspectHeli } from './heli.js';
+import { cityTick } from './city.js';
 import { stepVehicles, crewTick, spawnCars, seedCars, startPlough } from './vehicles.js';
 import { inspect, inspectAircraft, board, wayOf, blocker } from './inspect.js';
 import { toSave, fromSave } from './save.js';
@@ -75,7 +76,7 @@ export class Game {
     const st = this.state, x = this.x; x.sim += dt; st.time += dt * TIME.minPerSec; navigate(this, dt); const L = st.aircraft; let gone = false;
     for (let i = 0; i < L.length; i++) { const a = L[i]; if (a.phase !== 'inbound' && a.phase !== 'hold') stepAircraft(this, a, dt); if (a.gone) gone = true; }
     stepHelis(this, dt); stepVehicles(this, dt); if (x.show && x.show.st === 'pass') stepShow(this); if (x.plough || x.fire) crewTick(this, dt); if (x.tw) sweepTick(this, dt); if (x.inc) incidentTick(this, dt); if (x.crewHome && x.crewHome.length) crewsHome(this, dt);
-    x.ctl += dt; if (x.ctl >= CTRL) { const d = x.ctl; x.ctl = 0; if (x.mig) B.stretchOld(this); if (x.orders && x.orders.length && B.orderTick(this)) this.after(); controlTraffic(this); for (let i = 0; i < L.length; i++) if (L[i].phase === 'turnaround') { F.turnaroundTick(this, L[i], d * TIME.minPerSec); if (L[i].gone) gone = true; } spawnCars(this, d); }
+    x.ctl += dt; if (x.ctl >= CTRL) { const d = x.ctl; x.ctl = 0; if (x.mig) B.stretchOld(this); if (x.orders && x.orders.length && B.orderTick(this)) this.after(); controlTraffic(this); for (let i = 0; i < L.length; i++) if (L[i].phase === 'turnaround') { F.turnaroundTick(this, L[i], d * TIME.minPerSec); if (L[i].gone) gone = true; } spawnCars(this, d); cityTick(this, d); }
     while (x.min < Math.floor(st.time)) { x.min++; this.minute(x.min); } for (let i = 0; i < L.length; i++) if (L[i].gone) { gone = true; break; }
     if (gone) { for (const a of L) if (a.gone) { if (a.kind === 'own') O.ownGone(this, a, false); this._ac.delete(a.id); this._paths.delete(a.id); } st.aircraft = L.filter(a => !a.gone); }
   }

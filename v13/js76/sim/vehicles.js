@@ -1,6 +1,7 @@
 // Service vehicles, landside traffic, ploughs and fire trucks.
 import { bowPoint } from './arc.js';
 import { quietAcross } from './cross.js';
+import { cityNext } from './city.js';
 import { N, G, AIRCRAFT } from '../config.js';
 import { idx, inMap, clamp, turnTo, LEN, rnd, rr, chance, pick } from './util.js';
 import { compilePath, pointAt, speedAt, corners, rwPoint, rwAlong, rwLat, graphOf } from './graph.js';
@@ -171,7 +172,7 @@ export function stepVehicles(g, dt) {
     if (v.delay > 0) { v.delay -= dt; continue; }
     if (v.state === 'go' || v.state === 'back' || v.state === 'drive' || v.state === 'sweep') {
       if (v.rd) { v.rd = 0; v.ox = v.oy = 0; } let c = vPath(g, v); if (!v.land && !v.inc && (v.state === 'go' || v.state === 'back') && (v.lk = (v.lk || 0) - dt) <= 0) { v.lk = .5; if (barred(g, c, v.s, 1.4)) { v.wp = detour(g, c, v.wp, v.s, v.x, v.y); v.s = 0; v.ox = v.oy = 0; v.lk = 3; c = vPath(g, v); } } // somebody has parked in its way
-      const rem = c.len - v.s; let vt = speedAt(c, v.s); if ((v.kind === 'plough' || v.kind === 'blower') && v.state === 'drive') vt = Math.min(vt, 3.4); else if (v.state === 'sweep') vt = Math.min(vt, 2.6); else if (v.town) vt *= 1.5; // lights and siren
+      const rem = c.len - v.s; let vt = speedAt(c, v.s); if ((v.kind === 'plough' || v.kind === 'blower') && v.state === 'drive') vt = Math.min(vt, 3.4); else if (v.state === 'sweep') vt = Math.min(vt, 2.6); else if (v.city) vt = Math.min(vt, 2.3); else if (v.town) vt *= 1.5; // lights and siren
       vt = Math.max(vt, .15);
       if (v.land) { if (carAhead(g, v)) vt = 0; } else { if (v.force > 0) v.force -= dt; if (v.pin) vt = 0; else if (yields(g, v, c) || v.town && carAhead(g, v)) vt = 0; }
       if (vt === 0) { v.wait += dt; if (v.land && v.wait > 7) { vt = .8; if (v.wait > 9) v.wait = 0; } } else if (v.wait > 0) v.wait = Math.max(0, v.wait - dt);
@@ -243,7 +244,7 @@ function arrive(g, v) {
 }
 
 // ---- landside ----------------------------------------------------------------------------------
-const isRoad = t => t === G.ROAD || t === G.HIGHWAY;
+export const isRoad = t => t === G.ROAD || t === G.HIGHWAY;
 export function roadTrees(g) { // shortest-path trees from both ends of the highway
   if (g._rt && g._rt.rev === g.state.mapRev) return g._rt; const { ground } = g.state, RL = graphOf(g).roads;
   const tree = s => { const p = new Int32Array(NN).fill(-2), q = [s]; p[s] = -1; for (let i = 0; i < q.length; i++) { const t = q[i], x = t % N, y = (t / N) | 0; for (let d = 0; d < 8; d++) { const nx = x + D8[d][0], ny = y + D8[d][1]; if (!inMap(nx, ny)) continue; const nt = idx(nx, ny); if (p[nt] !== -2 || !isRoad(ground[nt])) continue; if (ground[t] === G.ROAD && ground[nt] === G.ROAD ? !(RL[t] >> d & 1) : d & 1) continue; p[nt] = t; q.push(nt); } } return p; };
@@ -253,12 +254,15 @@ export function roadTrees(g) { // shortest-path trees from both ends of the high
 }
 const lane = pts => beside(pts, .2); // keep right
 const chainOf = (tree, t) => { const o = []; for (let k = t; k >= 0; k = tree[k]) o.push(k); return o; }; // t -> highway end
+export function roadPts(g, tiles) { // the right hand side of these pieces of road
+  const { bow: B, sweeps: W } = graphOf(g), L = lane(corners(tiles.map(t => { const o = B.get(t), w = o && W.trim.get(o.id); return o ? bowPoint(o, t % N + .5, Math.floor(t / N) + .5, w ? w[0] + .02 : .02, w ? w[1] - .02 : .98).slice(0, 2) : W.at.get(t) || tileC(t); }))); return L;
+}
 function newCar(g, kind, tiles, target) {
-  const { bow: B, sweeps: W } = graphOf(g), pts = lane(corners(tiles.map(t => { const o = B.get(t), w = o && W.trim.get(o.id); return o ? bowPoint(o, t % N + .5, Math.floor(t / N) + .5, w ? w[0] + .02 : .02, w ? w[1] - .02 : .98).slice(0, 2) : W.at.get(t) || tileC(t); }))); const v = newV(g, kind, pts[0][0], pts[0][1], Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0]), Math.floor(rnd(g) * 8)); v.land = true; v.wp = corners(pts); v.target = target; return v;
+  const pts = roadPts(g, tiles); const v = newV(g, kind, pts[0][0], pts[0][1], Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0]), Math.floor(rnd(g) * 8)); v.land = true; v.wp = corners(pts); v.target = target; return v;
 }
 // Through traffic, townsfolk, and people coming to and from the airport. More of them as the airport grows, few at night.
 export function spawnCars(g, dt) {
-  let n = 0; for (const v of g.state.vehicles) if (v.land) n++; const want = g._night ? 5 : 10 + Math.min(12, g._paxDay / 300); if (n < want && chance(g, dt * (n < want * .75 ? 2.4 : .6))) newTrip(g);
+  let n = 0; for (const v of g.state.vehicles) if (v.land && !v.city) n++; const want = g._night ? 5 : 10 + Math.min(12, g._paxDay / 300); if (n < want && chance(g, dt * (n < want * .75 ? 2.4 : .6))) newTrip(g);
 }
 export function seedCars(g, n) { // the road is already busy when a game starts
   for (let k = 0; k < n; k++) { const v = newTrip(g); if (!v) continue; const c = vPath(g, v), P = [0, 0]; v.s = rnd(g) * c.len * .85; pointAt(c, v.s, P); v.x = P[0]; v.y = P[1]; pointAt(c, v.s + .1, P); v.hdg = Math.atan2(P[1] - v.y, P[0] - v.x); v.sp = 2; }
@@ -271,7 +275,7 @@ function newTrip(g) {
   const way = chainOf(tree, sp.t); if (way.length < 2) return null; if (!sp.kerb && chance(g, .48)) return newCar(g, pick(g, kinds), way, null); // somebody setting out
   return newCar(g, pick(g, kinds), way.reverse(), sp);
 }
-function carArrive(g, v) { if (v.target && v.target.kerb) { v.state = 'kerb'; v.sp = 0; v.t = rr(g, 2, 6); } else v.state = 'gone'; }
+function carArrive(g, v) { if (v.city) { cityNext(g, v); return; } if (v.target && v.target.kerb) { v.state = 'kerb'; v.sp = 0; v.t = rr(g, 2, 6); } else v.state = 'gone'; }
 function carLeave(g, v) {
   const rt = roadTrees(g), t = idx(Math.floor(v.x), Math.floor(v.y)), tree = chance(g, .5) ? rt.E : rt.W; if (tree[t] === -2) { v.state = 'gone'; return; }
   const ch = chainOf(tree, t); if (ch.length < 2) { v.state = 'gone'; return; } const pts = lane(corners(ch.map(tileC))); pts[0] = [v.x, v.y, .3]; v.wp = corners(pts); v.s = 0; v.state = 'go'; v.target = null; v.wait = 0;

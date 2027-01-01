@@ -19,7 +19,7 @@ export const flightName = ac => ac.flight;
 export const flyIn = (g, type) => clamp((g.x.inMin[AIRCRAFT[type].stand] || 36) * 1.05 + 9, 42, 170);
 // A slot in the timetable is the minute the wheels touch. WHEELS: minutes from the turn on to base to the touchdown. The stand is reached as long after that as
 // the taxi in usually takes here, and the departure follows a turnaround later.
-export const LEAD = 58, WHEELS = 22; export const inGate = (g, due, type) => due + flyIn(g, type) - WHEELS, offGate = (g, due, type) => Math.round((inGate(g, due, type) + AIRCRAFT[type].turn * 1.1 + 40) / 5) * 5;
+export const LEAD = 58, WHEELS = 22; /* state.pad: minutes more in the timetable, for a field with a long way to the runway */ export const inGate = (g, due, type) => due + flyIn(g, type) - WHEELS, offGate = (g, due, type) => Math.round((inGate(g, due, type) + AIRCRAFT[type].turn * 1.1 + 40 + (g.state.pad || 0)) / 5) * 5;
 export const baseFee = t => { const T = AIRCRAFT[t]; return T.pax < 12 ? 750 + T.fuel * 260 : 1500 + T.pax * 32 + T.cargo * (T.freighter ? 230 : 90); };
 const PHON = { A: 'ALFA', B: 'BRAVO', C: 'CHARLIE', D: 'DELTA', E: 'ECHO', F: 'FOXTROT', G: 'GOLF', H: 'HOTEL', I: 'INDIA', J: 'JULIETT', K: 'KILO', L: 'LIMA', M: 'MIKE', N: 'NOVEMBER', O: 'OSCAR', P: 'PAPA', Q: 'QUEBEC', R: 'ROMEO', S: 'SIERRA', T: 'TANGO', U: 'UNIFORM', V: 'VICTOR', W: 'WHISKEY', X: 'XRAY', Y: 'YANKEE', Z: 'ZULU' };
 const AL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', lt = (g, n) => { let s = ''; for (let i = 0; i < n; i++) s += AL[Math.floor(rnd(g) * 26)]; return s; };

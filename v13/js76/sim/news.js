@@ -40,7 +40,7 @@ const T = {
 export const templateCount = Object.values(T).reduce((n, l) => n + l.length, 0);
 const GAP = { delay: 1500, divert: 600, firstType: 0, contract: 200, more: 700, special: 0, airshow: 0, level: 0, fuelUp: 900, fuelDown: 900, record: 0 };
 // A windsock points where the wind is going, not where it comes from.
-export function windWords(w) { const D = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'], at = d => D[Math.round((((d % 360) + 360) % 360) / 45) % 8]; return w.windKt < 3 ? { sock: 'at the ground', windline: 'There is no wind.' } : { sock: at(w.windDir + 180), windline: 'The wind is out of the ' + at(w.windDir) + '.' }; }
+export function windWords(w) { const D = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'], at = d => D[Math.round((((d % 360) + 360) % 360) / 45) % 8]; w = { ...w, windDir: w.windDir + (w.rot || 0) }; return w.windKt < 3 ? { sock: 'at the ground', windline: 'There is no wind.' } : { sock: at(w.windDir + 180), windline: 'The wind is out of the ' + at(w.windDir) + '.' }; }
 export function news(g, key, ctx = {}) {
   const l = T[key], x = g.x; if (!l) return; const t = g.state.time, gap = GAP[key] === undefined ? 300 : GAP[key]; if (x.newsAt[key] !== undefined && t - x.newsAt[key] < gap) return; x.newsAt[key] = t;
   let i = Math.floor(rnd(g) * l.length); if (l.length > 1 && x.newsI[key] === i) i = (i + 1) % l.length; x.newsI[key] = i;

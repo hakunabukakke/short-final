@@ -90,9 +90,9 @@ export function contracts(body, ui) {
 const KIND = { clear: 'Clear', cloud: 'Scattered cloud', overcast: 'Overcast', rain: 'Rain', snow: 'Snow', fog: 'Fog', storm: 'Thunderstorm' };
 export const kindName = k => KIND[k] || k;
 export function activeRunways(st) { return Object.values(st.objects || {}).filter(o => o.type === 'runway'); }
-export function rwyHeading(r, end = r.active) { // four ways a runway can lie; the painted number settles the diagonal ones
+export function rwyHeading(r, end = r.active) { // four ways a runway can lie; on the map: an airport from the real world can lie turned (weather.rot)
   if (!(r.axis > 1)) return ((r.axis ? 180 : 90) + (end ? 180 : 0)) % 360 || 360;
-  const n = parseInt((r.names || [])[end ? 1 : 0], 10); return n ? Math.round(n * 10 / 45) * 45 % 360 || 360 : 45;
+  return (r.axis === 2 ? 135 : 45) + (end ? 180 : 0);
 }
 export function windOn(w, hdg) { const a = (w.windDir - hdg) * Math.PI / 180; return { head: Math.round(w.windKt * Math.cos(a)), cross: Math.round(w.windKt * Math.sin(a)) }; }
 function drawRose(k, w, r) {
@@ -102,13 +102,13 @@ function drawRose(k, w, r) {
   for (let a = 0; a < 360; a += 10) { const q = a * Math.PI / 180, l = a % 30 ? 4 : 8; g.beginPath(); g.moveTo(Math.sin(q) * 76, -Math.cos(q) * 76); g.lineTo(Math.sin(q) * (76 - l), -Math.cos(q) * (76 - l)); g.stroke(); }
   for (const [a, t] of [[0, 'N'], [90, 'E'], [180, 'S'], [270, 'W']]) { const q = a * Math.PI / 180; g.fillText(t, Math.sin(q) * 60, -Math.cos(q) * 60); }
   if (r) {
-    const hdg = rwyHeading(r) * Math.PI / 180; g.save(); g.rotate(hdg);
+    const hdg = (rwyHeading(r) + (w.rot || 0)) * Math.PI / 180; g.save(); g.rotate(hdg);
     g.fillStyle = '#4b5058'; g.fillRect(-9, -46, 18, 92); g.fillStyle = '#fbf9f2'; for (let y = -24; y < 24; y += 12) g.fillRect(-1, y, 2, 7);
     for (const x of [-6, -3, 1, 4]) { g.fillRect(x, 38, 2, 6); g.fillRect(x, -44, 2, 6); }
     g.font = "bold 14px 'B612 Mono', monospace"; const nm = r.names || ['', '']; g.fillText(nm[r.active || 0], 0, 31); g.rotate(Math.PI); g.fillText(nm[r.active ? 0 : 1], 0, 31); g.restore();
   }
   if (w.windKt > 0) { // arrow flies with the wind, from the rim inwards
-    g.rotate(w.windDir * Math.PI / 180); g.fillStyle = '#c22f26'; g.strokeStyle = '#fbf9f2'; g.lineWidth = 3;
+    g.rotate((w.windDir + (w.rot || 0)) * Math.PI / 180); g.fillStyle = '#c22f26'; g.strokeStyle = '#fbf9f2'; g.lineWidth = 3;
     g.beginPath(); g.moveTo(-3, -84); g.lineTo(3, -84); g.lineTo(3, -64); g.lineTo(9, -64); g.lineTo(0, -49); g.lineTo(-9, -64); g.lineTo(-3, -64); g.closePath(); g.stroke(); g.fill();
   }
   g.restore();
@@ -163,7 +163,7 @@ export function weather(body, ui) {
     show(rl, R.length > 1);
     if (R.length > 1) keyed(rl, R, q => q.id, q => h('button', { type: 'button', class: 'btn', onclick: () => { pick = q.id; ui.refresh(); } }), (n, q) => { set(n, (q.names || []).join('/')); cls(n, 'on', q === r); });
     const rows = [
-      ['Sky', kindName(w.kind)], ['Wind', w.windKt ? `${p3(wind10(w.windDir))}\u00b0 at ${Math.round(w.windKt)} kt${w.gust > w.windKt ? ', gusting ' + Math.round(w.gust) : ''}` : 'Calm'],
+      ['Sky', kindName(w.kind)], ['Wind', w.windKt ? `${p3(wind10(w.windDir + (w.rot || 0)))}\u00b0 at ${Math.round(w.windKt)} kt${w.gust > w.windKt ? ', gusting ' + Math.round(w.gust) : ''}` : 'Calm'],
       ['Visibility', w.visSM >= 15 ? '15 statute miles or more' : `${+(+w.visSM).toFixed(2)} statute miles`], ['Ceiling', w.ceiling ? num(w.ceiling) + ' ft above ground' : 'None'],
       ['Temperature', `${Math.round(w.temp)}\u00b0C, dew point ${Math.round(w.dew)}\u00b0C`], ['Altimeter', (+w.altim).toFixed(2) + ' inHg']];
     { const i = icing(ui.game); rows.push(['De-icing', i === 'frost' ? 'Needed, there is frost' : i ? 'Needed, it is snowing' : 'Not needed']); }

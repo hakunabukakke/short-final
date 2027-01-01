@@ -7,6 +7,7 @@ import { D8, beside, frameOf, tilesOf } from './geom.js';
 import { graphOf, corners, standEntry } from './graph.js';
 import { depots, driveTo, newV, door, tileC, okTile, sendHome } from './vehicles.js';
 import { quietAcross } from './cross.js';
+import { roadsOf } from './city.js';
 
 const NN = N * N, FULL = 200, LOW = 8, TODO = 26, LIMIT = 620;               // as good as clear, worth clearing, seconds after which they give up
 const par = new Int32Array(NN), seen = new Int32Array(NN); let sn = 0;
@@ -24,7 +25,8 @@ export function rampShut(g, id) { const r = ramps(g).by.get(id); if (!r || r.in_
 export function taxiShut(g) { const S = g.state.tsnow, L = graphOf(g).taxis; if (!S || !L.length) return false; let n = 0; for (const t of L) if (S[t] >= SHUT) n++; return n > L.length * .12; }
 export function firstSnow(g) { const st = g.state, v = Math.min(FULL, Math.round((st.weather && st.weather.snowDepth || 0) * FULL)); for (const t of ramps(g).tiles) st.tsnow[t] = v; } // a save from before ramps had their own
 export function snowFalls(g, d) { // d: how much came down, or melted, in the last ten minutes
-  const st = g.state, S = st.tsnow, x = g.x; if (!S) return; const v = d * FULL + (x.tsc || 0), k = Math.trunc(v); x.tsc = +(v - k).toFixed(4); if (k) for (const L of [graphOf(g).taxis, ramps(g).tiles]) for (const t of L) S[t] = clamp(S[t] + k, 0, FULL);
+  const st = g.state, S = st.tsnow, x = g.x; if (!S) return; const v = d * FULL + (x.tsc || 0), k = Math.trunc(v); x.tsc = +(v - k).toFixed(4); const A = [graphOf(g).taxis, ramps(g).tiles, roadsOf(g).all]; if (k) for (const L of A) for (const t of L) S[t] = clamp(S[t] + k, 0, FULL);
+  sn++; for (const L of A) for (const t of L) seen[t] = sn; for (let t = 0; t < NN; t++) if (S[t] && seen[t] !== sn) S[t] = 0; // nothing stays behind where the pavement has gone
 }
 export const sweepCost = g => g._byKind.snow && g._byKind.snow.length ? 0 : 2500 + 25 * graphOf(g).taxis.length;
 export function startSweep(g, hire) {

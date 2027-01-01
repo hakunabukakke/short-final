@@ -10,8 +10,9 @@ import { centreOf } from './sim/geom.js';
 import { Area, ICAO } from './area.js';
 import { topsSheet } from './ui/icons.js';
 import { offline, startOffline } from './offline.js';
+import { FIELDS, fieldFile } from './fields.js';
 
-const KEY = 'shortfinal.save.v1', SKEY = 'shortfinal.settings.v1', VKEY = 'shortfinal.view.v1', $ = id => document.getElementById(id);
+const MINE = 'shortfinal.save.v1', SLOT = 'shortfinal.slot.v1', SKEY = 'shortfinal.settings.v1', VKEY = 'shortfinal.view.v1', $ = id => document.getElementById(id);
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
 
 const app = {
@@ -43,18 +44,21 @@ async function boot() {
   try { await app.renderer.load('assets/', p => { bar.style.width = Math.min(100, p * 100).toFixed(0) + '%'; }); }
   catch (e) { console.error(e); msg.textContent = 'The artwork did not finish loading. Check your connection and reload the page.'; return; }
   app.audio = new AudioEngine(); app.audio.setVolume(app.settings.volume); app.audio.setMusic(app.settings.music ?? .5);
-  const hot = window.claude && window.claude.hot; let snap = hot && hot.data && hot.data.save; if (hot && hot.ready) await Promise.race([new Promise(r => hot.ready(d => { snap = d && d.save; r(); })), new Promise(r => setTimeout(r, 800))]);
-  const local = store.get(KEY); app.bootAt = +store.get(KEY + '.at') || 0; let game = null, fresh = false;
+  const hot = window.claude && window.claude.hot; let snap = hot && hot.data; if (hot && hot.ready) await Promise.race([new Promise(r => hot.ready(d => { snap = d; r(); })), new Promise(r => setTimeout(r, 800))]);
+  let slot = (snap && snap.slot) ?? store.get(SLOT) ?? '', ask = null; try { ask = new URLSearchParams(location.search).get('airport'); if (ask !== null) history.replaceState(null, '', location.pathname + location.hash); } catch (e) {} // ?airport=cyyc opens a ready-made one
+  if (ask !== null) { ask = ask.toLowerCase(); if (ask in FIELDS || ask === 'mine') { slot = ask === 'mine' ? '' : ask; if (snap && (snap.slot || '') !== slot) snap = null; } } if (slot && !(slot in FIELDS)) slot = ''; snap = snap && snap.save || null;
+  let local = store.get(keyOf(slot)); if (slot && !local && !snap) { try { local = await readyMade(slot); } catch (e) { console.warn(e); slot = ''; local = store.get(MINE); } } app.slot = slot; store.set(SLOT, slot); const KEY = keyOf(slot); app.bootAt = +store.get(KEY + '.at') || 0; let game = null, fresh = false;
   for (const s of [snap, local]) { if (!s || game) continue; try { const o = typeof s === 'string' ? JSON.parse(s) : s; game = Game.load(o); if (o.held) game.setSpeed(o.held); } catch (e) { console.warn('save not readable', e); } }
-  if (!game) { game = new Game({ seed: (Math.random() * 1e9) | 0, name: 'Short Final', icao: 'CYSF', starter: true, start: 'field' }); fresh = true; }
+  if (!game) { game = starter(); fresh = true; }
   for (const o of Object.values(game.state.objects)) { const q = housed(o); if (app.renderer.late(q)) app.renderer.ready(q.type + '_r' + (q.rot || 0)); }
   if (game.state.aircraft.some(a => !app.renderer.ready(a.type))) { msg.textContent = 'Fetching the big ones'; await Promise.race([app.renderer.rest.then(() => Promise.all(game.state.aircraft.map(a => { const s = app.renderer.atlas.sprites[a.type + '@0']; return s && app.renderer.atlas.want(s.page); }))), new Promise(r => setTimeout(r, 9000))]); }
-  app.game = game; app.fresh = fresh; app.tool = new ToolState(app); if (hot && hot.snapshot) hot.snapshot(() => ({ save: app.fresh ? null : app.game.save() }));
+  app.game = game; app.fresh = fresh; app.tool = new ToolState(app); if (hot && hot.snapshot) hot.snapshot(() => ({ save: app.fresh ? null : app.game.save(), slot: app.slot }));
   app.ui = new UI($('ui'), {
     game: () => app.game, act: (n, ...a) => app.act(n, ...a), tool: app.tool, area: () => app.area, overlay: () => app.renderer && app.renderer.overlay, focus: (x, y, id) => app.focus(x, y, id), following: () => app.area && app.area.on ? app.area.follow : app.follow, unfollow: () => { app.unfollow(); if (app.area) app.area.follow = 0; }, audio: app.audio, saveNow: () => app.save(true), settings: app.settings, firstRun: fresh,
     setSetting(k, v) { app.settings[k] = v; store.set(SKEY, JSON.stringify(app.settings)); if (k === 'volume') app.audio.setVolume(v); if (k === 'music') app.audio.setMusic(v); if (k === 'sideways') setForce(v === true); if (k === 'gfx') app.graphics(); },
     newGame(o) { app.start(new Game({ seed: (Math.random() * 1e9) | 0, name: (o && o.name) || 'Short Final', icao: (o && o.icao) || 'CYSF', region: o && o.region, start: (o && o.start) || 'field', purse: o && o.purse })); app.fresh = false; app.save(); },
     started() { app.fresh = false; app.save(); }, exportSave: () => app.exportSave(), importSave: t => app.importSave(t),
+    slot: () => app.slot, fly: (id, over) => app.fly(id, over),
     aircraftIcon: (type, w, h, c1, c2) => { const L = Object.values(AIRLINES).find(a => a.types.includes(type)) || SPECIAL_OPERATORS[type] || {}; return app.renderer.atlas.icon(type + '@2', w, h, c1 || L.c1, c2 || L.c2); },
     itemIcon: (id, w, h) => { const it = ITEMS[id], P = app.renderer.paver, n = it && (id === 'taxi_g' || id === 'tarmac' || id === 'brick' || id === 'flowers' || id === 'lawn' ? P.sample(id) : id === 'letters' ? 'g_grass_0' : it.cat === 'stands' ? `g_${id}_r1` : it.tool === 'place' ? id + (it.rots > 1 ? '_r1' : '_r0') : { taxi: 'g_taxi_5', road: 'g_road_15', apron: 'g_apron_0', runway: 'g_rwy_0_n09', trees: 's_3' }[id]); return n ? app.renderer.atlas.icon(n, w, h) : null; },
   });
@@ -72,7 +76,7 @@ async function boot() {
   };
   requestAnimationFrame(loop); setInterval(() => { if (!document.hidden) app.save(); }, 20000); addEventListener('visibilitychange', () => { if (document.hidden) { app.hid = Date.now(); app.save(); } else { app.away(app.hid); app.hid = 0; wake(); } }); if (!fresh) app.away(app.bootAt); addEventListener('pageshow', e => { if (e.persisted) wake(); });
   // Back from the background. If the pictures cannot be brought back the page starts over from the save made on the way out, at most once a minute.
-  const R = app.renderer, again = () => { const t = +store.get(KEY + '.re') || 0; if (document.hidden || Date.now() - t < 60000) return; store.set(KEY + '.re', String(Date.now())); app.save(); location.reload(); };
+  const R = app.renderer, again = () => { const t = +store.get(MINE + '.re') || 0; if (document.hidden || Date.now() - t < 60000) return; store.set(MINE + '.re', String(Date.now())); app.save(); location.reload(); };
   const watch = () => { setTimeout(() => { if (R.gl.isContextLost()) again(); }, 5000); setTimeout(() => { if (!R.ok) again(); }, 20000); }, wake = () => { touched = performance.now(); R.check(); if (!R.ok || R.gl.isContextLost()) watch(); }; R.onBlank = again; cv.addEventListener('webglcontextlost', watch);
   addEventListener('pagehide', () => app.save()); cloud(); offline.onReady = () => app.ui.toast('Saved to your phone. The game now opens without internet.', 'good'); offline.onNext = () => app.ui.newVersion(); if (offline.on) app.ui.savingNote(offline); startOffline();
 }
@@ -87,13 +91,26 @@ app.importSave = async function (text) {
   } catch (e) { console.warn('code not readable', e); return { ok: false, reason: 'The code is damaged or cut short. Copy it again, all of it.' }; }
 };
 
+// The player's own airport and each ready-made one have a save of their own. Going from one to the other puts the first away and never writes into the second.
+const keyOf = slot => MINE + (slot ? '.' + slot : ''), viewKey = () => VKEY + (app.slot ? '.' + app.slot : ''), readyMade = async id => { const r = await fetch(fieldFile(id)); if (!r.ok) throw new Error('airport ' + r.status); return r.text(); };
+app.fly = async function (id, over) {
+  if (this.flying || !(id === '' || id in FIELDS) || id === this.slot && !over) return { ok: false, reason: 'You are there already' }; this.flying = true;
+  try {
+    let s = over && id ? null : store.get(keyOf(id)), at = s ? +store.get(keyOf(id) + '.at') || 0 : 0; if (!id && this.mine) { s = this.mine.save; at = this.mine.at; }
+    if (!s && id) try { s = await readyMade(id); } catch (e) { return { ok: false, reason: 'That airport could not be fetched. Check your connection.' }; }
+    if (!over && !this.fresh && !this.save(true)) return { ok: false, reason: 'This airport could not be saved first, so you stay here. Storage may be full.' }; const o = s && JSON.parse(s), g = o && Game.load(o);
+    this.slot = id; store.set(SLOT, id); if (!id) this.mine = null; this.fresh = !g; if (o && o.held) g.setSpeed(o.held); this.ui.held = 0; this.start(g || starter(), true); if (g) { this.save(); this.away(at); } return { ok: true, fresh: this.fresh };
+  } catch (e) { console.error(e); return { ok: false, reason: 'That airport could not be opened.' }; } finally { this.flying = false; }
+};
+const starter = () => new Game({ seed: (Math.random() * 1e9) | 0, name: 'Short Final', icao: 'CYSF', starter: true, start: 'field' });
+
 // Closed or in the background since at: the airport earned on in real time.
 app.away = function (at) { if (!(at > 0) || this.fresh || !this.game) return; const r = this.game.whileAway((Date.now() - at) / 3600000); if (r) { this.ui.whileAway(r); this.save(); } };
 app.start = function (game, first) {
   if (this.area) { this.area.close(); this.area.sel = 0; this.area.cam.set = 0; this.area.paths.clear(); this.area.own.clear(); this.area.seen.clear(); } this.game = game; this.follow = 0; const R = this.renderer, st = game.state; R.rev = -1; R.parts = []; R.overlay.sel = R.overlay.selId = null; this.tool.select(null); R.resize();
   let x = 48, y = 56, n = 0; const t = [0, 0]; for (const id in st.objects) { const o = st.objects[id]; t[0] += o.x + o.w / 2; t[1] += o.y + o.h / 2; n++; } if (n) { x = t[0] / n; y = t[1] / n; }
   R.cam.s = R.view.dpr * (view.mode === 'desk' ? .7 : .46); R.centre(x, y); this.pops = [];
-  if (first) try { const v = JSON.parse(store.get(VKEY) || 'null'); if (v && v.seed === st.seed && isFinite(v.x + v.y + v.z)) { R.cam.x = v.x; R.cam.y = v.y; R.zoomAt(R.view.w / R.view.dpr / 2, R.view.h / R.view.dpr / 2, v.z * R.view.dpr / R.cam.s); } } catch (e) {} // come back to the same view
+  if (first) try { const v = JSON.parse(store.get(viewKey()) || 'null'); if (v && v.seed === st.seed && isFinite(v.x + v.y + v.z)) { R.cam.x = v.x; R.cam.y = v.y; R.zoomAt(R.view.w / R.view.dpr / 2, R.view.h / R.view.dpr / 2, v.z * R.view.dpr / R.cam.s); } } catch (e) {} // come back to the same view
 };
 app.step = function (dt) {
   const g = this.game, R = this.renderer, st = g.state, k = this.keys || {}; g.tick(dt);
@@ -135,13 +152,14 @@ app.labels = function (dt) {
   for (; i < this.pool.length; i++) { const p = this.pool[i]; if (p.on) { p.d.style.display = 'none'; p.on = false; } }
 };
 // ---- saving: this browser first, then the viewer's private row in the page's database when there is one
-app.save = function (loud) { if (!this.game || this.fresh) return false; let s; try { const o = this.game.save(); if (this.ui && this.ui.held) o.held = this.ui.held; s = JSON.stringify(o); } catch (e) { console.error(e); return false; } const ok = store.set(KEY, s) || !!app.row; store.set(KEY + '.at', String(Date.now())); { const c = this.renderer.cam; store.set(VKEY, JSON.stringify({ seed: this.game.state.seed, x: c.x, y: c.y, z: c.s / this.renderer.view.dpr })); } if (app.row && (loud || Date.now() - (app.rowAt || 0) > 120000)) { app.rowAt = Date.now(); if (!app.rowBusy) { app.rowBusy = true; app.row.set({ save: s, day: Math.floor(this.game.state.time), at: Date.now() }).catch(() => {}).finally(() => { app.rowBusy = false; }); } } return ok; };
+app.save = function (loud) { if (!this.game || this.fresh) return false; let s; try { const o = this.game.save(); if (this.ui && this.ui.held) o.held = this.ui.held; s = JSON.stringify(o); } catch (e) { console.error(e); return false; } const KEY = keyOf(this.slot), ok = store.set(KEY, s) || !this.slot && !!app.row; store.set(KEY + '.at', String(Date.now())); { const c = this.renderer.cam; store.set(viewKey(), JSON.stringify({ seed: this.game.state.seed, x: c.x, y: c.y, z: c.s / this.renderer.view.dpr })); } if (app.row && !this.slot && (loud || Date.now() - (app.rowAt || 0) > 120000)) { app.rowAt = Date.now(); if (!app.rowBusy) { app.rowBusy = true; app.row.set({ save: s, day: Math.floor(this.game.state.time), at: Date.now() }).catch(() => {}).finally(() => { app.rowBusy = false; }); } } return ok; };
 async function cloud() {
   try {
     if (!window.claude || !window.claude.use) return; const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]); if (!db || !user) return; const id = await user.id(); if (!id) return;
     const row = db.doc('data/users/' + id + '/save'), snap = await row.get(); const d = snap.exists ? snap.data() : null;
+    if (app.slot) { if (d && d.save && d.at > (+store.get(MINE + '.at') || 0) + 5000) app.mine = d; if (!snap.metadata || !snap.metadata.fromCache) app.row = row; return; } // looking around elsewhere: kept for the way home
     const newer = d && d.save && !app.fresh && !app.dirty && d.at > app.bootAt + 5000 && performance.now() < 90000;   // played later on another device
-    if (d && d.save && (app.fresh && app.game.state.time < 480 || newer)) { const g = Game.load(JSON.parse(d.save)); app.fresh = false; app.start(g); app.ui.closeWelcome && app.ui.closeWelcome(); app.ui.toast('Welcome back. Your saved airport is loaded.', 'good'); store.set(KEY, d.save); if (newer) app.away(d.at); }
+    if (d && d.save && (app.fresh && app.game.state.time < 480 || newer)) { const g = Game.load(JSON.parse(d.save)); app.fresh = false; app.start(g); app.ui.closeWelcome && app.ui.closeWelcome(); app.ui.toast('Welcome back. Your saved airport is loaded.', 'good'); store.set(MINE, d.save); if (newer) app.away(d.at); }
     if (!snap.metadata || !snap.metadata.fromCache) app.row = row;
   } catch (e) { /* saving in this browser still works */ }
 }

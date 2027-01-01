@@ -12,7 +12,7 @@ import { Windows } from './windows.js';
 import { flights, contracts, weather, log, kindName } from './panels_ops.js';
 import { finance, goals, upgrades } from './panels_money.js';
 import { airline } from './panels_airline.js';
-import { settings, help, menu, works, inspect } from './panels_misc.js';
+import { settings, help, menu, airports, works, inspect } from './panels_misc.js';
 import { dev } from './panels_dev.js';
 import { paper, welcome, TIPS } from './news.js';
 import { openRenew } from './panels_detail.js';
@@ -51,6 +51,7 @@ export class UI {
       works: { title: 'Construction', icon: 'demolish', width: 420, build: b => works(b, this) },
       weather: { title: 'Weather', icon: 'weather', width: 400, build: b => weather(b, this) },
       log: { title: "Spotter's log", short: 'Spotting', icon: 'log', width: 440, build: b => log(b, this) },
+      airports: { title: 'Airports', icon: 'tower', width: 400, build: b => airports(b, this) },
       settings: { title: 'Settings', icon: 'settings', width: 380, build: b => settings(b, this) },
     };
     this.panelIds = Object.keys(this.panels);
@@ -305,7 +306,7 @@ export class UI {
       // the arrow lies on the map: compass headings projected the way the ground is
       const a = w.windDir * Math.PI / 180, dx = -Math.sin(a), dy = Math.cos(a), ang = Math.atan2((dx + dy) * .5, dx - dy) * 180 / Math.PI;
       sty(this.eArrow, 'transform', `rotate(${ang.toFixed(0)}deg)`); cls(this.eArrow, 'calm', w.windKt < 1);
-      set(this.eWind, w.windKt < 1 ? 'Calm' : `${p3(wind10(w.windDir))}/${Math.round(w.windKt)}`); const t = `${kindName(w.kind)}, wind ${w.windKt < 1 ? 'calm' : `from ${p3(wind10(w.windDir))} at ${Math.round(w.windKt)} knots`}`; if (this.wt !== t) { this.wt = t; this.bWind.title = t; this.bWind.setAttribute('aria-label', t + ', open weather'); }
+      set(this.eWind, w.windKt < 1 ? 'Calm' : `${p3(wind10(w.windDir + (w.rot || 0)))}/${Math.round(w.windKt)}`); const t = `${kindName(w.kind)}, wind ${w.windKt < 1 ? 'calm' : `from ${p3(wind10(w.windDir + (w.rot || 0)))} at ${Math.round(w.windKt)} knots`}`; if (this.wt !== t) { this.wt = t; this.bWind.title = t; this.bWind.setAttribute('aria-label', t + ', open weather'); }
     }
     if (s.speed) this.lastSpeed = s.speed; for (const k in this.spd) cls(this.spd[k], 'on', +k === s.speed); setIcon(this.cycIc, 'play' + Math.min(4, s.speed || this.lastSpeed)); set(this.cycT, (s.speed || this.lastSpeed) + 'x'); { const t = `Speed ${s.speed || this.lastSpeed} times, tap to change`; if (this.cyc.__a !== t) { this.cyc.__a = t; this.cyc.setAttribute('aria-label', t); } } cls(this.cyc, 'on', s.speed > 0);
     set(this.eName, s.name); set(this.eClass, `${s.icao}, ${LEVELS[s.level] ? LEVELS[s.level].name.toLowerCase() : ''}`);
