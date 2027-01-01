@@ -406,3 +406,12 @@
 .bayh { display: flex; align-items: center; gap: 5px; height: 38px; margin-top: 3px; padding: 0 0 0 5px; color: var(--white); background: rgba(23, 33, 46, .92); border-radius: 4px; box-shadow: 0 0 0 1px var(--edge); } .bayr { background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; color: var(--amber); font: 700 13px/34px var(--body); padding: 0 4px; height: 34px; } .bayr:disabled { color: var(--white); } .bayn { font-size: 12px; white-space: nowrap; } .pos { background: none; border: 1px solid #5f6c7c; border-radius: 3px; color: #b9c2cc; font: 12px/24px var(--body); height: 26px; padding: 0 7px; } .pos.on { background: #f7f2e2; border-color: #f7f2e2; color: var(--ink); font-weight: 700; } .bayh .wclose { margin-left: auto; color: var(--white); }
 .sheet .bay, .trayopen .bay, .armed .bay, .manned .coach { display: none; } .howto { padding-left: 18px; margin: 8px 0; } .howto li { margin: 5px 0; }
 [data-layout=desk] .bay { left: 146px; right: auto; bottom: 14px; width: 420px; } [data-layout=land] .bay { left: calc(var(--rail) + var(--ed) + 8px); right: auto; width: 360px; bottom: calc(6px + var(--sb)); }
+
+/* tapped on the ground: its strip, apart from those of the others */
+.strip.mine { height: 52px; margin-top: 4px; box-shadow: 0 0 0 2px #ffd84a, 0 3px 9px rgba(20, 18, 14, .5); } .strip.info { border-left-color: #8d8a80; } .strip.mine .sno.more { color: var(--mut); }
+.ui .bayn { background: none; border: 0; padding: 0 6px; height: 34px; } .ui .bayn.some { background: #f2c230; color: #1b1a17; font-weight: 700; border-radius: 3px; height: 28px; }
+/* name plates with the tower in hand */
+#labels .tag.ask{background:#f2c230;color:#1b1a17;box-shadow:0 0 0 1px #1b1a1799;animation:ask 1.4s ease-in-out infinite}
+#labels .tag.now{background:#ff8b5e}
+#labels .tag.told{background:#2f7431f0;color:#fff}
+@keyframes ask{50%{box-shadow:0 0 0 3px #f2c23066}}
