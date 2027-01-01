@@ -29,7 +29,7 @@ function plan(g, from, t, want) { // next spell of weather
   let s = 0; for (const k in w) s += w[k]; let r = rnd(g) * s, kind = 'clear'; for (const k in w) { r -= w[k]; if (r <= 0) { kind = k; break; } }
   if (want) kind = want; const p = P[kind], dur = kind === 'fog' ? rr(g, 90, 260) : kind === 'storm' ? rr(g, 40, 80) : kind === 'clear' || kind === 'cloud' ? rr(g, 360, 1100) : rr(g, 200, 620);
   const heavy = rnd(g), wind = Math.min(28, rr(g, p.wind[0], p.wind[1]) * (C.wind ?? 1));
-  return { kind, until: Math.ceil((t + dur) / 10) * 10, heavy, dir: rr(g, p.dirs[0], p.dirs[1]), wind, gust: kind === 'chinook' || kind === 'storm' ? wind * rr(g, 1.35, 1.7) : wind > 11 && chance(g, .55) ? wind * rr(g, 1.3, 1.55) : wind,
+  return { kind, until: Math.ceil((t + dur) / 10) * 10, heavy, dir: rr(g, p.dirs[0], p.dirs[1]) - (g.state.weather && g.state.weather.rot || 0), wind, gust: kind === 'chinook' || kind === 'storm' ? wind * rr(g, 1.35, 1.7) : wind > 11 && chance(g, .55) ? wind * rr(g, 1.3, 1.55) : wind,
     vis: kind === 'snow' ? lerp(4, .5, heavy * heavy) : kind === 'rain' ? lerp(9, 3, heavy) : kind === 'fog' ? lerp(.75, .125, heavy) : p.vis,
     ceil: kind === 'clear' ? 0 : kind === 'cloud' ? rr(g, 4500, 9000) : kind === 'chinook' ? rr(g, 14000, 20000) : kind === 'overcast' ? rr(g, 1400, 4200) : kind === 'rain' ? rr(g, 900, 2800) : kind === 'snow' ? lerp(2400, 400, heavy) : kind === 'fog' ? lerp(300, 100, heavy) : rr(g, 2500, 4500),
     alt: kind === 'clear' ? rr(g, 30.0, 30.35) : kind === 'cloud' ? rr(g, 29.85, 30.15) : kind === 'chinook' ? rr(g, 29.35, 29.65) : rr(g, 29.5, 29.9),
@@ -97,7 +97,7 @@ const ZULU = { wcan: 6, ccan: 4, ecan: 3, usnw: 7, ussw: 7, ussc: 5, usmw: 5, us
 const zulu = t => { const d = dateOf(Math.floor(t / 1440) + 1), m = MNAME.indexOf(d.month), dst = m > 2 && m < 10 || m === 2 && d.d > 10; return ZULU[ZR] + (dst || ZR === 'ussw' ? 0 : 1); };
 export function metar(icao, w, t, c) {
   const z = Math.floor(t) + zulu(t) * 60, dt = dateOf(Math.floor(z / 1440) + 1), hh = Math.floor(z / 60) % 24, onHour = z % 60 < 10, mm = onHour ? 0 : z % 60;
-  const dir10 = Math.round(w.windDir / 10) % 36 || 36, wind = w.windKt < 1 ? '00000KT' : pad2(dir10).padStart(2, '0') + '0' + pad2(w.windKt) + (w.gust - w.windKt >= 5 ? 'G' + pad2(w.gust) : '') + 'KT';
+  const dir10 = Math.round(((w.windDir + (w.rot || 0)) % 360) / 10) % 36 || 36, wind = w.windKt < 1 ? '00000KT' : pad2(dir10).padStart(2, '0') + '0' + pad2(w.windKt) + (w.gust - w.windKt >= 5 ? 'G' + pad2(w.gust) : '') + 'KT';
   const v = w.visSM, k = w.kind; let wx = '', sky;
   if (k === 'rain') wx = v <= 3 ? 'RA' : '-RA'; else if (k === 'snow') wx = v <= .5 ? '+SN' : v <= 1.5 ? 'SN' : '-SN'; else if (k === 'fog') wx = v < .625 ? (w.temp < 0 ? 'FZFG' : 'FG') : v <= 6 ? 'BR' : ''; else if (k === 'storm') wx = 'TSRA';
   if ((k === 'rain' || k === 'overcast') && !wx && v < 7) wx = 'BR';

@@ -1,4 +1,5 @@
 // The simulation. See SPEC.md for the contract. Everything the renderer and UI need is in game.state.
+import { setTower, command, strips } from './local.js';
 import { schoolTick, schoolNight } from './school.js';
 import { N, UPGRADES, AIRLINES, TIME, ITEMS } from '../config.js';
 import { clamp, rr, idx, money } from './util.js';
@@ -119,6 +120,10 @@ export class Game {
   undoInfo() { return B.undoInfo(this); }   // {text, cash} or null
   undo() { const r = B.undo(this); if (r.ok) this.after(); return r; }
   after() { E.goalsTick(this); E.adviceTick(this); for (const o of this.state.offers) o.needs = F.needsFor(this, o); }
+  tower(on, rw, pos) { return setTower(this, on, rw, pos); }   // the player takes the tower: for one runway or for all, as 'g'round, 't'ower, 'a'pproach
+  command(id, what) { return command(this, id, what); }     // 'clear', 'hold', 'slow', 'fast', 'round', 'first'
+  strips() { return strips(this); }
+  
   useRunway(id, use) { return B.useRunway(this, id, use); }   // '' the tower decides, 'mix', 'arr', 'dep'
   upgradeRunway(id, key) { const r = B.upgradeRunway(this, id, key); if (r.ok) this.after(); return r; }
   buyUpgrade(key) { const r = B.buyUpgrade(this, key); if (r.ok) this.after(); return r; }

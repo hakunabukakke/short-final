@@ -1,4 +1,5 @@
 // Short Final user interface. Builds everything inside #ui. See SPEC.md for the contract.
+import { Bay, towerPanel } from './bay.js';
 import { cornersOf } from '../sim/geom.js';
 import { everybody } from '../sim/util.js';
 import { N, RWY_UPGRADES, ITEMS, CATS, FAMILIES, menuOf, LEVELS, AIRCRAFT, AIRLINES, SPECIALS, rwyFt, isHangar, showColours } from '../config.js';
@@ -12,7 +13,7 @@ import { Windows } from './windows.js';
 import { flights, contracts, weather, log, kindName } from './panels_ops.js';
 import { finance, goals, upgrades } from './panels_money.js';
 import { airline } from './panels_airline.js';
-import { settings, help, menu, works, inspect } from './panels_misc.js';
+import { settings, help, menu, airports, works, inspect } from './panels_misc.js';
 import { dev } from './panels_dev.js';
 import { paper, welcome, TIPS } from './news.js';
 import { openRenew } from './panels_detail.js';
@@ -49,8 +50,10 @@ export class UI {
       goals: { title: 'Goals', icon: 'goals', width: 400, build: b => goals(b, this) },
       upgrades: { title: 'Upgrades', icon: 'upgrades', width: 420, build: b => upgrades(b, this) },
       works: { title: 'Construction', icon: 'demolish', width: 420, build: b => works(b, this) },
+      tower: { title: 'Tower', icon: 'tower', width: 400, build: b => towerPanel(b, this) },
       weather: { title: 'Weather', icon: 'weather', width: 400, build: b => weather(b, this) },
       log: { title: "Spotter's log", short: 'Spotting', icon: 'log', width: 440, build: b => log(b, this) },
+      airports: { title: 'Airports', icon: 'globe', width: 400, build: b => airports(b, this) },
       settings: { title: 'Settings', icon: 'settings', width: 380, build: b => settings(b, this) },
     };
     this.panelIds = Object.keys(this.panels);
@@ -59,9 +62,9 @@ export class UI {
     this.panels.menu = { title: 'Offices', icon: 'menu', build: b => menu(b, this) };
     this.trayCat = null; this.placement = null; this.queue = []; this.modal = null; this.acc = 0; this.pacc = 0; this.aacc = 0; this.real = 0; this.lastSpeed = 1; this.cashAt = 0; this.callT = 0; this.toasts = [];
     root.classList.add('ui'); root.setAttribute('lang', 'en-CA');
-    this.buildTop(); this.buildTools(); this.buildPlace();
+    this.buildTop(); this.buildTools(); this.buildPlace(); this.bay = new Bay(this);
     this.winRoot = h('div', { class: 'wins' }); this.modalRoot = h('div', { class: 'modals' });
-    root.append(this.mini, this.top, this.goal, this.notices, this.tray, this.placeEl, this.coach, this.dock, this.tools, this.winRoot, this.modalRoot);
+    root.append(this.mini, this.top, this.goal, this.notices, this.tray, this.placeEl, this.coach, this.bay.el, this.dock, this.tools, this.winRoot, this.modalRoot);
     this.wins = new Windows(this, this.winRoot);
     if (document.fonts && document.fonts.load) document.fonts.load("22px 'Jersey 15'").then(() => { this.cashW = 0; }, () => {}), ['900 30px', '700 15px'].forEach(f => document.fonts.load(f + " 'Playfair Display'").catch(() => {}));
     bindScroll(root); this.layout(); onView(() => this.layout());
@@ -288,7 +291,7 @@ export class UI {
     this.real += dt; this.acc += dt; this.pacc += dt; this.aacc += dt;
     if (!this.started) { this.started = true; if (this.ctx.firstRun !== undefined ? this.ctx.firstRun : !this.settings.welcomed) this.showWelcome(); }
     if (this.acc >= .25) { this.acc = 0; this.numbers(); if (this.trayCat && this.real - (this.trayT0 || 0) > 1) { this.trayT0 = this.real; this.fillTray(); } this.paintUndo(); this.expire(); }
-    if (this.pacc >= .3) { this.pacc = 0; this.wins.update(); this.route(); if (this.fronted && !this.wins.get('inspect')) this.front({}); }
+    this.bay.frame(dt); if (this.pacc >= .3) { this.pacc = 0; this.wins.update(); this.route(); if (this.fronted && !this.wins.get('inspect')) this.front({}); }
     if (this.board && this.board.el.isConnected && this.board.frame(dt)) { if ((this.flapT = (this.flapT || 0) - dt) <= 0) { this.flapT = .07; this.sound('flap'); } }
     if (this.aacc >= 1) { this.aacc = 0; const s = this.game.state; if (this.audio && this.audio.setAmbience) this.audio.setAmbience({ weather: s.weather, time: s.time, paused: s.speed === 0, season: seasonOf(s).key }); this.tips(); this.watchPloughs(s); if (this.lvlEv && this.real - this.lvlAt > .5) this.levelPaper(); this.nextModal(); }
   }
@@ -305,7 +308,7 @@ export class UI {
       // the arrow lies on the map: compass headings projected the way the ground is
       const a = w.windDir * Math.PI / 180, dx = -Math.sin(a), dy = Math.cos(a), ang = Math.atan2((dx + dy) * .5, dx - dy) * 180 / Math.PI;
       sty(this.eArrow, 'transform', `rotate(${ang.toFixed(0)}deg)`); cls(this.eArrow, 'calm', w.windKt < 1);
-      set(this.eWind, w.windKt < 1 ? 'Calm' : `${p3(wind10(w.windDir))}/${Math.round(w.windKt)}`); const t = `${kindName(w.kind)}, wind ${w.windKt < 1 ? 'calm' : `from ${p3(wind10(w.windDir))} at ${Math.round(w.windKt)} knots`}`; if (this.wt !== t) { this.wt = t; this.bWind.title = t; this.bWind.setAttribute('aria-label', t + ', open weather'); }
+      set(this.eWind, w.windKt < 1 ? 'Calm' : `${p3(wind10(w.windDir + (w.rot || 0)))}/${Math.round(w.windKt)}`); const t = `${kindName(w.kind)}, wind ${w.windKt < 1 ? 'calm' : `from ${p3(wind10(w.windDir + (w.rot || 0)))} at ${Math.round(w.windKt)} knots`}`; if (this.wt !== t) { this.wt = t; this.bWind.title = t; this.bWind.setAttribute('aria-label', t + ', open weather'); }
     }
     if (s.speed) this.lastSpeed = s.speed; for (const k in this.spd) cls(this.spd[k], 'on', +k === s.speed); setIcon(this.cycIc, 'play' + Math.min(4, s.speed || this.lastSpeed)); set(this.cycT, (s.speed || this.lastSpeed) + 'x'); { const t = `Speed ${s.speed || this.lastSpeed} times, tap to change`; if (this.cyc.__a !== t) { this.cyc.__a = t; this.cyc.setAttribute('aria-label', t); } } cls(this.cyc, 'on', s.speed > 0);
     set(this.eName, s.name); set(this.eClass, `${s.icao}, ${LEVELS[s.level] ? LEVELS[s.level].name.toLowerCase() : ''}`);
@@ -450,7 +453,7 @@ const cut = r && (r.ok || r.busy) ? this.game.strandText(r.cut) : ''; return (cu
   tips() {
     this.renewals();
     if (this.tip && !this.coach.hidden && !this.tip.when(this.game.state, this, this.real)) show(this.coach, false); // the moment has passed
-    if (!this.settings.tips || this.modal || !this.coach.hidden || this.wins.open.size || this.trayCat || this.tool.current || this.real < (this.tipAt || 0)) return;
+    if (!this.settings.tips || this.modal || this.bay.man || !this.coach.hidden || this.wins.open.size || this.trayCat || this.tool.current || this.real < (this.tipAt || 0)) return;
     const seen = this.settings.tipsSeen || [], s = this.game.state, t = TIPS.find(t => !seen.includes(t.id) && t.when(s, this, this.real)); if (!t) return;
     this.tip = t; const done = () => { show(this.coach, false); this.tipAt = this.real + 14; const L = [...(this.settings.tipsSeen || []), t.id]; this.setSetting('tipsSeen', L); };
     clear(this.coach); this.coach.append(h('p', { text: this.desk && t.desk || t.text }), t.go ? btn(t.go[0], () => { done(); t.go[1](this); }, { cls: 'primary' }) : '', h('button', { type: 'button', class: 'wclose', 'aria-label': 'Got it', onclick: done }, icon('close'))); show(this.coach, true);
@@ -475,6 +478,7 @@ const cut = r && (r.ok || r.busy) ? this.game.strandText(r.cut) : ''; return (cu
       case 'incident': this.toast(ev.text, ev.ok ? 'good' : 'warn'); break;
       case 'siren': this.sound('siren', at); break;
       case 'alert': this.sound('error'); if (!/closed by snow/.test(ev.text || '')) this.toast(ev.text, 'warn'); this.autopause(); break;
+      case 'tower': this.toast(ev.text, ev.good ? 'good' : 'bad'); break;
       case 'goaround': this.sound('radio', at); { const a = (this.game.state.aircraft || []).find(a => a.id === ev.id); this.toast(`${a ? a.flight : 'Aircraft'} is going around`, 'warn'); } break;
       case 'weather': { const text = ev.text || WX[ev.kind]; if (text) this.toast(text, 'wx_' + (ev.kind === 'clear' ? 'cloud' : ev.kind)); break; }
       case 'season': { const q = ev.key; this.sound('paper'); this.toast(`${ev.name || 'A new season'}. ${REGIONS[this.game.state.region || 'wcan'].year[q] || ''}`, q); break; }

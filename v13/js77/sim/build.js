@@ -123,7 +123,7 @@ export function refresh(g) {
   const trains = g._trains = (K.concourse || []).filter(o => o.type === 'apm'); let rode = false; // one line under the field: whoever gets to one station gets to them all
   for (let i = 0; i < cq.length; i++) { const c = cq[i]; if (c.type === 'apm' && !rode) { rode = true; trains.forEach(take); } for (const L of g._links) if (L.a === c.id) take(objects[L.b]); else if (L.b === c.id) take(objects[L.a]); if (isDiag(c)) for (const o of K.concourse || []) if (isDiag(o) && sharesWall(o, c)) take(o); if (!isArc(c)) for (const t of touching(c, -1)) if (!isArc(objects[occ[t]])) take(objects[occ[t]]); }
   for (const s of g._stands) { join(g, s); turnRound(g, s); if (s.kind === 'cargo') { s.ok = !!K.warehouse; s.issue = s.ok ? null : 'Needs a cargo warehouse on the field'; } }
-  findCrossings(g); nameRunways(g._rws); codeStands(g); try { nameTaxiways(g); } catch (e) { console.warn('signs', e); g._signs = []; }
+  findCrossings(g); nameRunways(g._rws, g.state.rwn); codeStands(g); try { nameTaxiways(g); } catch (e) { console.warn('signs', e); g._signs = []; }
   const sec = 1 + .2 * (st.upgrades.security || 0); let cap = 0; for (const o of K.term || []) if (o.ok) cap += ITEMS[o.type].cap; for (const o of K.concourse || []) if (o.ok) cap += ITEMS[o.type].cap || 0; g._termCap = Math.round(cap * sec);
   g._spaces = 0; for (const o of K.lot || []) if (o.ok) g._spaces += ITEMS[o.type].spaces; const nt = (K.tower || []).length, nl = (K.tower_l || []).length; g._towers = nt + nl * 2; g._moveCap = 2 + (nt ? 9 + (nt - 1) * 4 : 0) + nl * 14;
   st.fuel.cap = (K.fuel || []).length * ITEMS.fuel.tonnes; if (st.fuel.tonnes > st.fuel.cap) st.fuel.tonnes = st.fuel.cap;
@@ -185,15 +185,15 @@ export function noGate(st, s, kind) {
   let o = null, side = 0; const f = F.n / 2 + .35; for (const k of [0, .5, 1, 1.4, -.5, -1, -1.4]) if (Math.abs(k) < F.w / 2 && (o = hit(f, k))) { side = k; break; } if (!o) return null; if (!o.ok) return 'No jet bridge: the terminal needs a road first'; if (isArc(o)) return 'No jet bridge: slide it along until it looks straight at the curved wall'; if (isDiag(o) !== isDiag(s)) return 'No jet bridge: the wall is at an angle to the stand';
   if (ITEMS[o.type].terminal && face8(o.rot) === ((face8(s.rot) + 4) & 7)) return 'No jet bridge on the road side of a terminal'; return 'No jet bridge: slide it along until its front left corner is at the wall too';
 }
-function nameRunways(rws) {
+function nameRunways(rws, own) { // own: an airport taken from the real world has its own numbers, { axis: [low, high] }
   for (const ax of [0, 1, 2, 3]) {
     const A = AXIS[ax], pos = r => { const o = rwOrg(r); return o[0] * A.v[0] + o[1] * A.v[1]; }, l = rws.filter(r => r.axis === ax).sort((a, b) => pos(a) - pos(b) || a.id - b.id), n = l.length;
     l.forEach((r, i) => { // facing 090, 135 or 045 the first (smallest offset) runway is on the left; facing 180 the first is on the right
-      let b = A.names, k = i, m = n; if (n > 3) { if (i >= 3) { b = A.alt; k = i - 3; m = n - 3; } else m = 3; } const S = m === 1 ? [''] : m === 2 ? ['L', 'R'] : ['L', 'C', 'R'], a = S[Math.min(k, S.length - 1)], z = S[Math.max(0, S.length - 1 - k)]; r.names = ax !== 1 ? [b[0] + a, b[1] + z] : [b[0] + z, b[1] + a];
+      let b = own && own[ax] || A.names, k = i, m = n; if (n > 3) { if (i >= 3) { b = A.alt; k = i - 3; m = n - 3; } else m = 3; } const S = m === 1 ? [''] : m === 2 ? ['L', 'R'] : ['L', 'C', 'R'], a = S[Math.min(k, S.length - 1)], z = S[Math.max(0, S.length - 1 - k)]; r.names = ax !== 1 ? [b[0] + a, b[1] + z] : [b[0] + z, b[1] + a];
     });
   }
 }
-function previewNames(g, axis, x, y, h) { const l = g._rws.map(r => ({ id: r.id, axis: r.axis, x: r.x, y: r.y, h: r.h })), n = { id: Infinity, axis, x, y, h }; l.push(n); nameRunways(l); return n.names; }
+function previewNames(g, axis, x, y, h) { const l = g._rws.map(r => ({ id: r.id, axis: r.axis, x: r.x, y: r.y, h: r.h })), n = { id: Infinity, axis, x, y, h }; l.push(n); nameRunways(l, g.state.rwn); return n.names; }
 function codeStands(g) {
   const terms = g._byKind.term || []; let letters = g.x.letters || (g.x.letters = {}), used = new Set(g._stands.map(s => s.code).filter(Boolean));
   for (const s of g._stands) {

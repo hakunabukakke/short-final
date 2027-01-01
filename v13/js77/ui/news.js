@@ -88,7 +88,7 @@ export function welcome(ui, done) {
   const go = () => { if (!f.ok()) return ui.toast('ICAO codes have four letters', 'bad'); done({ ...f.get(), ...sp.get(), region: rp.get() }); };
   const form = h('form', { class: 'win modalwin', onsubmit: e => { e.preventDefault(); go(); }, onkeydown: e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); go(); } } },
     h('header', { class: 'wbar' }, icon('tower'), h('h2', { text: 'Short Final' })),
-    h('div', { class: 'wbody' }, h('p', { text: 'Build an airport. Land the traffic, turn it around, spend what it earns on more concrete.' }), sp.el, rp.el, h('div', { class: 'pair' }, f.el), btn('Open the airport', go, { cls: 'primary wide' })));
+    h('div', { class: 'wbody' }, h('p', { text: 'Build an airport. Land the traffic, turn it around, spend what it earns on more concrete.' }), sp.el, rp.el, h('div', { class: 'pair' }, f.el), btn('Open the airport', go, { cls: 'primary wide' }), ui.ctx.fly ? h('div', { class: 'row end' }, btn('Or visit a real one', () => { ui.closeWelcome(); ui.open('airports'); }, { cls: 'quiet' })) : ''));
   return h('div', { class: 'scrim', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Welcome' }, form);
 }
 

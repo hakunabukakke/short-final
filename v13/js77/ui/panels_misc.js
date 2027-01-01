@@ -8,11 +8,20 @@ import { icon, base } from './icons.js';
 import { view } from '../view.js';
 import { kv } from './panels_ops.js';
 import { PAINTS, ITEMS } from '../config.js';
+import { FIELDS, fieldLink, linkable } from '../fields.js';
 
 export function menu(body, ui) {
   const grid = h('div', { class: 'mgrid' }); body.append(grid); const B = {};
   for (const id of ui.panelIds) { const s = ui.panels[id], c = h('span', { class: 'cnt', hidden: true }); B[id] = c; grid.append(h('button', { type: 'button', class: 'mbtn', onclick: () => ui.open(id) }, icon(s.icon, 48), h('span', { text: s.short || s.title }), c)); }
   return () => { const n = (ui.game.state.offers || []).length; show(B.contracts, n); set(B.contracts, n); const a = (ui.game.state.advice || []).length; show(B.goals, a); set(B.goals, a); const j = (ui.game.x.orders || []).length; show(B.works, j); set(B.works, j); };
+}
+// The player's own airport and the ready-made ones. Each keeps its own save.
+export function airports(body, ui) {
+  const at = ui.ctx.slot ? ui.ctx.slot() : '', say = h('p', { class: 'mut', 'aria-live': 'polite' }), B = [];
+  const go = async (id, over) => { B.forEach(b => { b.disabled = true; }); set(say, 'On the way…'); const r = await ui.ctx.fly(id, over); if (!r.ok) { B.forEach(b => { b.disabled = false; }); return set(say, r.reason); } ui.wins.closeAll(); ui.numbers(); if (r.fresh) return ui.showWelcome(); ui.toast(`Welcome to ${ui.game.state.name}`, 'good'); ui.sound('chime'); };
+  const row = (id, name, text) => { const b = h('button', { type: 'button', class: id === at ? 'on' : '', 'aria-current': id === at ? 'true' : null, onclick: () => id === at ? ui.wins.closeAll() : go(id) }, h('b', { text: name }), h('span', { text: id === at ? 'You are here. ' + text : text })); B.push(b); return b; };
+  body.append(h('p', { class: 'mut', text: 'Real airports to play or just to watch. Your own airport stays exactly as you left it.' }), h('div', { class: 'slist' }, row('', 'My airport', at ? 'Back to the one you built.' : ui.game.state.name), Object.keys(FIELDS).map(id => row(id, `${FIELDS[id].name}, ${FIELDS[id].icao}`, FIELDS[id].text))), say);
+  if (at) body.append(h('div', { class: 'row wrap' }, askBtn('Put it back', `This undoes everything you changed at ${FIELDS[at].name}. Your own airport is not touched.`, `Start ${FIELDS[at].name} again`, () => go(at, true), {}), linkable() && navigator.clipboard ? btn('Copy link', async () => { try { await navigator.clipboard.writeText(fieldLink(at)); set(say, 'Link copied. It opens this airport for anybody.'); } catch (_) { set(say, fieldLink(at)); } }, { icon: 'copy' }) : ''));
 }
 // What the crews still have to do, and closing the airport for it.
 export function works(body, ui) {
@@ -93,7 +102,7 @@ export function settings(body, ui) {
   }
   body.append(vol, music, h('div', { class: 'gfx' }, h('b', { text: 'Graphics' }), gc, gn), off || '', tg('pauseAlerts', 'Pause when something goes wrong'), tg('labels', 'Names on the map', 'Stand codes and flight numbers.'), tg('news', 'The Windsock, every midnight', 'Off keeps the news to one line.'), tg('tips', 'Coaching tips'), tg('sideways', 'Always landscape', 'Off: the game turns with your phone. On: it stays on its side, even with rotation locked.'),
     h('div', { class: 'row' }, btn('Save now', async () => { try { const r = await ui.ctx.saveNow(); set(saved, r === false ? 'Could not save. Storage may be full or blocked.' : 'Saved.'); } catch (_) { set(saved, 'Could not save. Storage may be full or blocked.'); } }), btn('How to play', () => ui.open('help')), h('claude-share')), saved,
-    h('h3', { class: 'sec', text: 'Airport' }), h('div', { class: 'pair' }, f.el), h('div', { class: 'row' }, ren), ...moveAirport(ui), h('h3', { class: 'sec', text: 'Start again' }), ng, box, devLine(ui));
+    h('h3', { class: 'sec', text: 'Airport' }), h('div', { class: 'pair' }, f.el), h('div', { class: 'row' }, ren), ...(ui.ctx.slot && ui.ctx.slot() ? [h('p', { class: 'mut', text: 'This is a ready-made airport. Your own, its save code and a new game are back at My airport.' }), h('div', { class: 'row' }, btn('Airports', () => ui.open('airports')))] : [...moveAirport(ui), h('h3', { class: 'sec', text: 'Start again' }), ng, box]), devLine(ui));
 }
 
 // Seven taps on the version number turn the dev menu on.
