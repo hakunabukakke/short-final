@@ -5,7 +5,7 @@ import { ITEMS, AIRCRAFT, AIRLINES } from './config.js';
 const c3b = g => (g.state.spotted.c3b || {}).count || 0, ford = g => (g.state.spotted.ford || {}).count || 0, linked = (g, f) => g._stands.some(s => f(s) && s.linked) ? 1 : 0;
 export const ERAS = {
   e28: {
-    name: '1928', year: 1928, last: 1935, money: .02, cash: 150000, rating: 45, title: 'Dirt strip', dirt: 1, fee: 2.5, offers: 2, contracts: 6, rwy: 30, rwys: 2, traffic: .4, top: 9000, /* feet: as high as anybody goes in an open cockpit */
+    look: 'y28', icons: 'y28_', /* the interface of the time: css .y28, and the icons that go with it */ name: '1928', year: 1928, last: 1935, money: .02, cash: 150000, rating: 45, title: 'Dirt strip', dirt: 1, fee: 2.5, offers: 2, contracts: 6, rwy: 30, rwys: 2, traffic: .4, top: 9000, /* feet: as high as anybody goes in an open cockpit */
     blurb: 'A hay field, a shack and a windsock. Airplanes fly by day, when they can see the ground, and the mail pays for everything.',
     open: ['1928: council buys a hay field', 'It has a dirt strip, a shack with a stove and a man with a telephone. The Post Office says it will send an airplane. Pilots are asked to close the gate behind them, because of the cows.'],
     done: ['The Trimotor stays', 'Thirteen seats, three engines, and a boy selling sandwiches. Nobody calls it a hay field any more. What comes next is paved, lit and a good deal faster.'],
@@ -41,7 +41,7 @@ export const ERAS = {
     owners: [['dh60', 'the flying club'], ['dh60', 'a doctor who hates the roads'], ['dh60', 'two brothers who sold the cows'], ['dh60', 'a schoolteacher'], ['jn4', 'a barnstormer'], ['jn4', 'a retired war pilot'], ['c3b', 'an oil man in a hurry'], ['c3b', 'a newspaper owner'], ['fksu', 'a mining company']],
     veh: { car: 'oldcar', taxi: 'oldcar', van: 'oldtruck', bus: 'oldcar', fuel: 'oldfuel', cater: 'oldtruck', tug: 'oldtruck', pushback: 'oldcar', plough: 'oldtruck', blower: 'oldtruck' },
     cars: ['#25241f', '#25241f', '#2b2a26', '#25241f', '#3b2b22', '#1f3a2c', '#25241f', '#4a1f1c'],
-    off: ['airline', 'upgrades', 'tower'],
+    off: ['airline', 'upgrades', 'tower', 'deice'],
     goals: [
       ['mail', 'Sign an air mail contract', g => Math.min(1, g.state.contracts.filter(c => c.type === 'c3b').length + c3b(g)), 1, 'contracts'],
       ['owner', 'Build a hangar and let an owner move in', g => (g.state.based || []).some(b => b.came) ? 1 : 0, 1, 'stands', 'ph_s'],

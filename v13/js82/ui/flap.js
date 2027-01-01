@@ -27,6 +27,13 @@ export class FlapBoard {
     this.x0 = []; let x = pad; for (const c of this.cols) { this.x0.push(x); x += c.n * this.cw + this.gap; }
     this.dirty = true;
   }
+  // before there were flaps: somebody writes it on a slate
+  chalk() {
+    const g = this.g, d = this.dpr, H = this.head, ph = this.pitch; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = '#272d28'; g.fillRect(0, 0, this.w, this.h); const rnd = k => { const s = Math.sin(k * 127.1) * 43758.5; return s - Math.floor(s); };
+    for (let i = 0; i < 26; i++) { const x = rnd(i) * this.w, y = rnd(i + 50) * this.h, r = 30 + rnd(i + 90) * 70, q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, 'rgba(226,232,220,.055)'); q.addColorStop(1, 'rgba(226,232,220,0)'); g.fillStyle = q; g.fillRect(x - r, y - r, r * 2, r * 2); }   // where it was wiped
+    g.textBaseline = 'middle'; g.textAlign = 'left'; g.font = "11.5px 'Elite Text', monospace"; g.fillStyle = '#d9c88e'; this.cols.forEach((c, j) => g.fillText(c.label, this.x0[j], H / 2 + 2)); g.strokeStyle = 'rgba(235,235,222,.5)'; g.lineWidth = 1.2; const rule = (y, a) => { g.globalAlpha = a; g.beginPath(); for (let x = 6; x <= this.w - 6; x += 14) g.lineTo(x, y + rnd(x + y) * 1.1); g.stroke(); g.globalAlpha = 1; }; rule(H - 1, 1);
+    const fs = Math.min(this.cw * 1.62, 21); g.font = `${fs.toFixed(1)}px 'Elite Text', monospace`; for (let r = 0, i = 0; r < this.rows; r++) { const y = H + r * ph + ph / 2 + 1; this.cols.forEach((c, j) => { let s = ''; const hot = this.hot[i]; for (let k = 0; k < c.n; k++, i++) s += SEQ[this.cur[i] = this.want[i]]; s = s.trimEnd(); if (!s) return; if (c.key === 'place' || c.key === 'status') s = s[0] + s.slice(1).toLowerCase(); const w = c.n * this.cw + this.gap * .6, m = g.measureText(s).width, x = this.x0[j], t = (rnd(r * 9 + j) - .5) * .022; g.save(); g.translate(x, y); g.rotate(t); if (m > w) g.scale(w / m, 1); g.fillStyle = hot === 2 ? '#f0a184' : hot === 1 ? '#f2d98a' : '#eeeee2'; g.globalAlpha = .93; g.fillText(s, 0, 0); g.globalAlpha = .22; g.fillText(s, .8, .5); g.restore(); }); if (r < this.rows - 1) rule(H + (r + 1) * ph, .22); }
+  }
   setRow(r, row) {
     let i = r * this.n;
     for (const c of this.cols) {
@@ -36,7 +43,7 @@ export class FlapBoard {
         if (this.hot[i] !== hot) { this.hot[i] = hot; this.dirty = true; }
         if (this.want[i] !== v) {
           this.want[i] = v;
-          if (reduced()) { this.cur[i] = this.prev[i] = v; this.t[i] = 1; this.dirty = true; continue; }
+          if (this.o.chalk || reduced()) { this.cur[i] = this.prev[i] = v; this.t[i] = 1; this.dirty = true; continue; }
           this.left[i] = 3 + ((k * 7 + r * 5) % 5); this.wait[i] = k * .012 + r * .03; this.busy = true;
         }
       }
@@ -60,7 +67,7 @@ export class FlapBoard {
       }
       this.busy = any; this.dirty = true;
     }
-    if (this.dirty) { this.dirty = false; this.draw(); }
+    if (this.dirty) { this.dirty = false; this.o.chalk ? this.chalk() : this.draw(); }
     return moved;
   }
   draw() {

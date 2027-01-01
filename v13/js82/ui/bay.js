@@ -13,7 +13,7 @@ export class Bay {
   constructor(ui) {
     this.ui = ui; this.slots = []; this.acc = 0; this.sel = 0; this.asks = new Map(); this.heard = new Map(); this.calls = h('div', { class: 'calls', 'aria-label': 'Radio calls' });
     this.list = h('div', { class: 'strips' }); this.eR = h('button', { type: 'button', class: 'bayr', 'aria-label': 'Which runway', onclick: () => this.turn() }); this.eN = h('button', { type: 'button', class: 'bayn', 'aria-label': 'Show the next one waiting on the ground', onclick: () => this.next() });
-    this.posB = POS.map(([k, n]) => h('button', { type: 'button', class: 'pos', text: n, onclick: () => this.pos(k) }));
+    this.posB = POS.map(([k, n]) => h('button', { type: 'button', class: 'bpos', text: n, onclick: () => this.pos(k) }));
     this.el = h('aside', { class: 'bay', hidden: true, 'aria-label': 'Tower' }, this.list, h('div', { class: 'bayh' }, this.posB, this.eR, this.eN, h('button', { type: 'button', class: 'wclose', 'aria-label': 'Hand the tower back', onclick: () => this.stop() }, icon('close', 16))));
   }
   get man() { const m = this.ui.game.state.man; return m && m.on ? m : null; }

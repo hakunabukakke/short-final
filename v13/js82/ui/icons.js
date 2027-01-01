@@ -1,3 +1,4 @@
+import { era } from '../eras.js';
 // Icons. Things (a hangar, a tail fin, a snowflake) are small renders from one sheet, assets/icons.webp.
 // Interface marks (close, back, play, tick) are drawn here as SVG so they stay sharp and take the colour of the text around them.
 const S = (d, x = '') => `<path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="${d}"/>${x}`;
@@ -27,13 +28,13 @@ const ALIAS = {
   airfield: ['item_runway', 'runway'], stands: ['item_stand_m', 'stand_m'], terminal: ['item_term_m', 'term_m'], services: ['item_tower', 'tower'], landside: ['item_parking', 'parking'], arrival: ['flights'], departure: ['flights'],
 };
 let sheet = null, sides = null, tops = null, failed = false; const live = []; export const base = new URL('../../assets/', import.meta.url).href;
-const find = n => { const I = sheet && sheet.icons; if (!I) return null; for (const k of [n, n.startsWith('pk_') || n.startsWith('item_pk_') ? 'parked' : '', 'item_' + n, ...(ALIAS[n] || [])]) if (I[k]) return I[k]; return null; };
+const find = n => { const I = sheet && sheet.icons; if (!I) return null; for (const k of [era.icons ? era.icons + n : '', n, n.startsWith('pk_') || n.startsWith('item_pk_') ? 'parked' : '', 'item_' + n, ...(ALIAS[n] || [])]) if (I[k]) return I[k]; return null; };
 
 const img = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
 async function fetchSheet() {
   try {
-    const r = await fetch(base + 'icons17.json'); if (!r.ok) throw 0; const j = await r.json();
-    const pic = async n => { for (const f of [n === 'regions' ? '' : n + (n === 'icons' ? '17.webp' : '14.webp'), n + '.webp', n + '.png']) if (f) try { return await img(base + f); } catch (_) { /* try the next kind */ } throw 0; };
+    const r = await fetch(base + 'icons18.json'); if (!r.ok) throw 0; const j = await r.json();
+    const pic = async n => { for (const f of [n === 'regions' ? '' : n + (n === 'icons' ? '18.webp' : '14.webp'), n + '.webp', n + '.png']) if (f) try { return await img(base + f); } catch (_) { /* try the next kind */ } throw 0; };
     const i = await pic('icons'); sheet = { url: i.src, size: j.size || [i.naturalWidth, i.naturalHeight], icons: j.icons }; paintAll();
     if (j.tops) pic('tops').then(i => { tops = { img: i, map: j.tops }; }, () => {});
     if (j.sides) { sides = { img: await pic('sides'), map: j.sides }; for (const f of live.splice(0)) f(); }
@@ -56,6 +57,8 @@ function paint(el) {
   const k = px / r[2], hh = Math.round(px * r[3] / r[2]);
   st.width = px + 'px'; st.height = hh + 'px'; st.backgroundImage = `url("${sheet.url}")`; st.backgroundSize = `${sheet.size[0] * k}px ${sheet.size[1] * k}px`; st.backgroundPosition = `${-r[0] * k}px ${-r[1] * k}px`; st.imageRendering = sheet.px ? 'pixelated' : 'auto';
 }
+// another era, other things on the icons
+export function repaint(root) { for (const el of root.querySelectorAll('.ic')) if (el.__i) paint(el); }
 // name, and the width in stage pixels
 export function icon(name, px = 24) {
   const el = document.createElement('span'); el.className = 'ic'; el.setAttribute('aria-hidden', 'true'); el.__px = px; el.__i = name; paint(el); return el;

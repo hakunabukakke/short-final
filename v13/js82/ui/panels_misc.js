@@ -2,27 +2,19 @@
 import { everybody } from '../sim/util.js';
 import { offline, keepCopy, version } from '../offline.js';
 import { REGIONS, REGION_KEYS, CITY } from '../regions.js';
-import { era, ERAS } from '../eras.js';
+import { era } from '../eras.js';
 import { moneyS } from './dom.js';
 import { h, canvas, set, cls, show, keyed, btn, askBtn, slider, toggle, bar, chips } from './dom.js';
 import { icon, base } from './icons.js';
 import { view } from '../view.js';
 import { kv } from './panels_ops.js';
 import { PAINTS, ITEMS } from '../config.js';
-import { FIELDS, fieldLink, linkable, STORY } from '../fields.js';
+import { FIELDS } from '../fields.js';
 
 export function menu(body, ui) {
   const grid = h('div', { class: 'mgrid' }); body.append(grid); const B = {};
   for (const id of ui.panelIds) { if (era.off.includes(id)) continue; const s = ui.panels[id], c = h('span', { class: 'cnt', hidden: true }); B[id] = c; grid.append(h('button', { type: 'button', class: 'mbtn', onclick: () => ui.open(id) }, icon(s.icon, 48), h('span', { text: s.short || s.title }), c)); }
   return () => { const n = (ui.game.state.offers || []).length; show(B.contracts, n); set(B.contracts, n); const a = (ui.game.state.advice || []).length; show(B.goals, a); set(B.goals, a); const j = (ui.game.x.orders || []).length; show(B.works, j); set(B.works, j); };
-}
-// The player's own airport and the ready-made ones. Each keeps its own save.
-export function airports(body, ui) {
-  const at = ui.ctx.slot ? ui.ctx.slot() : '', say = h('p', { class: 'mut', 'aria-live': 'polite' }), B = [];
-  const go = async (id, over) => { B.forEach(b => { b.disabled = true; }); set(say, 'On the way…'); const r = await ui.ctx.fly(id, over); if (!r.ok) { B.forEach(b => { b.disabled = false; }); return set(say, r.reason); } ui.wins.closeAll(); ui.numbers(); if (r.fresh) return ui.showWelcome(); ui.toast(`Welcome to ${ui.game.state.name}`, 'good'); ui.sound('chime'); };
-  const row = (id, name, text) => { const b = h('button', { type: 'button', class: id === at ? 'on' : '', 'aria-current': id === at ? 'true' : null, onclick: () => id === at ? ui.wins.closeAll() : go(id) }, h('b', { text: name }), h('span', { text: id === at ? 'You are here. ' + text : text })); B.push(b); return b; }, E = Object.values(ERAS)[0];
-  body.append(h('p', { class: 'mut', text: 'Each of these has a save of its own. Your airport stays exactly as you left it.' }), h('div', { class: 'slist' }, row('', 'My airport', at ? 'Back to the one you built.' : ui.game.state.name)), h('h3', { class: 'sec', text: 'The story' }), h('div', { class: 'slist' }, row(STORY, 'Through the years', `Start in ${E.name} with a dirt strip and the air mail. More years are on the way.`)), h('h3', { class: 'sec', text: 'Real airports' }), h('div', { class: 'slist' }, Object.keys(FIELDS).map(id => row(id, `${FIELDS[id].name}, ${FIELDS[id].icao}`, FIELDS[id].text))), say);
-  if (at) body.append(h('div', { class: 'row wrap' }, at === STORY ? askBtn('Start the story again', 'Your field goes back to a dirt strip in the hay. Your own airport is not touched.', `Back to ${E.name}`, () => go(at, true), {}) : askBtn('Put it back', `This undoes everything you changed at ${FIELDS[at].name}. Your own airport is not touched.`, `Start ${FIELDS[at].name} again`, () => go(at, true), {}), linkable() && navigator.clipboard ? btn('Copy link', async () => { try { await navigator.clipboard.writeText(fieldLink(at)); set(say, 'Link copied. It opens this airport for anybody.'); } catch (_) { set(say, fieldLink(at)); } }, { icon: 'copy' }) : ''));
 }
 // What the crews still have to do, and closing the airport for it.
 export function works(body, ui) {
@@ -40,6 +32,7 @@ export function works(body, ui) {
   up(); return up;
 }
 const HOW = [
+  ['Three ways to play', 'Career takes one airport through the years, from a dirt strip in 1928. Tycoon starts small in the present and has to earn its way up. Sandbox gives you everything at once. Each keeps its own save. Change between them under Offices, Main menu.'],
   ['Move around', 'Drag to pan, pinch or scroll to zoom. Tap anything to inspect it. Tap an aircraft, then Follow, to ride along.'],
   ['Build', 'Pick a category, pick an item, then tap or drag on the map. By touch, nothing is paid for until you press Build. With a mouse, a click or a finished drag builds at once. Undo takes back the last thing you did for one minute, demolishing and land included.'],
   ['Move things', 'Tap a building or a stand and choose Move. It costs less than building it again. Taxiways and runways can run straight or on the diagonal.'],
@@ -72,12 +65,17 @@ export function regionPicker(cur, f) {
   const im = new Image(); im.onload = () => REGION_KEYS.forEach((k, i) => B[k].cv.getContext('2d').drawImage(im, i % 3 * 336, Math.floor(i / 3) * 208, 336, 208, 0, 0, 336, 208)); im.src = base + 'regions2.webp';
   return { el, get: () => key };
 }
-// How to begin: from nothing, with a going concern, or on an empty plot with everything open.
-export const STARTS = { field: ['Private airfield', 'One short runway and $420,000. Earn your way up to a major hub.'], regional: ['Regional airport', 'A small airport that is ready for its first airline, and $1.5 million.'], free: ['Free build', 'An empty plot, all the land, every building and airplane open from the start.'] };
+// How to begin: from nothing, or with a going concern.
+export const STARTS = { field: ['Private airfield', 'One short runway and $420,000. Earn your way up to a major hub.'], regional: ['Regional airport', 'A small airport that is ready for its first airline, and $1.5 million.'] };
 export function startPicker() {
-  let key = 'field', purse = 250e6; const B = {}, money = chips([[50e6, '$50M'], [250e6, '$250M'], [-1, 'Endless']], () => purse, v => { purse = v; }, 'Money to start with'), more = h('div', { class: 'purse', hidden: true }, h('span', { text: 'Money' }), money), show_ = () => { for (const k in B) { cls(B[k], 'on', k === key); B[k].setAttribute('aria-checked', String(k === key)); } more.hidden = key !== 'free'; };
-  const el = h('div', { class: 'starts' }, h('h3', { class: 'sec', text: 'How to start' }), h('div', { class: 'slist', role: 'radiogroup', 'aria-label': 'How to start' }, Object.keys(STARTS).map(k => (B[k] = h('button', { type: 'button', role: 'radio', onclick: () => { key = k; show_(); } }, h('b', { text: STARTS[k][0] }), h('span', { text: STARTS[k][1] }))))), more); show_();
-  return { el, get: () => ({ start: key, purse }) };
+  let key = 'field'; const B = {}, show_ = () => { for (const k in B) { cls(B[k], 'on', k === key); B[k].setAttribute('aria-checked', String(k === key)); } };
+  const el = h('div', { class: 'starts' }, h('h3', { class: 'sec', text: 'How to start' }), h('div', { class: 'slist', role: 'radiogroup', 'aria-label': 'How to start' }, Object.keys(STARTS).map(k => (B[k] = h('button', { type: 'button', role: 'radio', onclick: () => { key = k; show_(); } }, h('b', { text: STARTS[k][0] }), h('span', { text: STARTS[k][1] })))))); show_();
+  return { el, get: () => ({ start: key }) };
+}
+// Free building: only the money is a question.
+export function pursePicker() {
+  let purse = 250e6; const el = h('div', { class: 'starts' }, h('h3', { class: 'sec', text: 'Money' }), h('div', { class: 'purse' }, chips([[50e6, '$50M'], [250e6, '$250M'], [-1, 'Endless']], () => purse, v => { purse = v; }, 'Money to start with')), h('p', { class: 'mut', text: 'All the land is yours, and every building and airplane is open from the start.' }));
+  return { el, get: () => ({ start: 'free', purse }) };
 }
 export function settings(body, ui) {
   const S = ui.settings, st = ui.game.state;
@@ -87,11 +85,6 @@ export function settings(body, ui) {
   const saved = h('p', { class: 'mut', 'aria-live': 'polite' });
   const f = nameFields(st, { name: st.name, icao: st.icao });
   const ren = btn('Rename airport', () => { if (!f.ok()) return ui.toast('ICAO codes have four letters', 'bad'); const v = f.get(); if (ui.act('renameAirport', v.name, v.icao).ok) ui.toast('Signs repainted', 'good'); });
-  const n = nameFields({ name: REGIONS[st.region || 'wcan'].title, icao: REGIONS[st.region || 'wcan'].icao });
-  const rp = regionPicker(st.region, n); const sp = startPicker();
-  const box = h('div', { class: 'newgame', hidden: true }, h('p', { class: 'warnline', text: 'This replaces your current airport and its save. It cannot be undone.' }), sp.el, rp.el, h('div', { class: 'pair' }, n.el),
-    h('div', { class: 'row' }, btn('Start over', () => { if (!n.ok()) return ui.toast('ICAO codes have four letters', 'bad'); ui.wins.closeAll(); ui.ctx.newGame({ ...n.get(), ...sp.get(), region: rp.get() }); }, { cls: 'danger' }), btn('Keep playing', () => { box.hidden = true; ng.hidden = false; })));
-  const ng = btn('New game', () => { ng.hidden = true; box.hidden = false; box.scrollIntoView({ block: 'nearest' }); });
   const NOTE = { auto: 'Starts at High and steps down by itself if your phone cannot keep up.', high: 'As sharp as your screen. Uses the most battery.', medium: 'A little softer, easier on the phone.', low: 'For older phones, or a hot or nearly empty one. Softer picture, no glow at night, less memory.' };
   const gn = h('small', { class: 'mut' }), gfx = () => S.gfx in NOTE ? S.gfx : 'auto', gc = chips([['auto', 'Auto'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], gfx, v => { ui.setSetting('gfx', v); set(gn, NOTE[v]); }, 'Graphics'); set(gn, NOTE[gfx()]);
   // Only on the website: the phone keeps its own copy of the game.
@@ -103,7 +96,7 @@ export function settings(body, ui) {
   }
   body.append(vol, music, h('div', { class: 'gfx' }, h('b', { text: 'Graphics' }), gc, gn), off || '', tg('pauseAlerts', 'Pause when something goes wrong'), tg('labels', 'Names on the map', 'Stand codes and flight numbers.'), tg('news', 'The Windsock, every midnight', 'Off keeps the news to one line.'), tg('tips', 'Coaching tips'), tg('sideways', 'Always landscape', 'Off: the game turns with your phone. On: it stays on its side, even with rotation locked.'),
     h('div', { class: 'row' }, btn('Save now', async () => { try { const r = await ui.ctx.saveNow(); set(saved, r === false ? 'Could not save. Storage may be full or blocked.' : 'Saved.'); } catch (_) { set(saved, 'Could not save. Storage may be full or blocked.'); } }), btn('How to play', () => ui.open('help')), h('claude-share')), saved,
-    h('h3', { class: 'sec', text: 'Airport' }), h('div', { class: 'pair' }, f.el), h('div', { class: 'row' }, ren), ...(ui.ctx.slot && ui.ctx.slot() ? [h('p', { class: 'mut', text: (era.id ? 'This is the story.' : 'This is a ready-made airport.') + ' Your own, its save code and a new game are back at My airport.' }), h('div', { class: 'row' }, btn('Airports', () => ui.open('airports')))] : [...moveAirport(ui), h('h3', { class: 'sec', text: 'Start again' }), ng, box]), devLine(ui));
+    ...(ui.title.on ? [] : [h('h3', { class: 'sec', text: 'Airport' }), h('div', { class: 'pair' }, f.el), h('div', { class: 'row' }, ren), ...(ui.ctx.slot && ui.ctx.slot() in FIELDS ? [h('p', { class: 'mut', text: 'This is a ready-made airport. Your own ones are in the main menu.' })] : moveAirport(ui)), h('div', { class: 'row' }, btn('Main menu', () => ui.open('airports')))]), devLine(ui));
 }
 
 // Seven taps on the version number turn the dev menu on.
@@ -112,7 +105,7 @@ function devLine(ui) {
 }
 
 // Carry the whole airport to another phone or browser as a piece of text.
-function moveAirport(ui) {
+export function moveAirport(ui, only) {
   const app = () => ({ ...(window.__app && window.__app.exportSave ? { exportSave: () => window.__app.exportSave(), importSave: t => window.__app.importSave(t) } : {}), ...(ui.ctx.exportSave ? ui.ctx : {}) });
   const say = h('p', { class: 'mut', 'aria-live': 'polite' }), out = h('textarea', { class: 'codebox', readonly: true, rows: 3, hidden: true, 'aria-label': 'Save code', onfocus: () => out.select() });
   const area = h('textarea', { class: 'codebox', rows: 3, placeholder: 'Paste a code here', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', 'aria-label': 'Save code to load' });
@@ -125,11 +118,12 @@ function moveAirport(ui) {
     copy.disabled = false; if (!text) return set(say, 'The code could not be made. Try again in a moment.'); out.value = text; show(out, !ok); set(say, ok ? `Copied, ${Math.ceil(text.length / 1024)} KB. Paste it into Settings on the other phone.` : 'Copying is blocked here. Select the text and copy it by hand.'); if (!ok) out.select();
   }, { icon: 'copy' });
   const paste = navigator.clipboard && navigator.clipboard.readText && btn('Paste', async () => { try { area.value = (await navigator.clipboard.readText()).trim(); up(); } catch (_) { set(say, 'Pasting is blocked here. Hold a finger in the box and choose Paste.'); } });
-  const load = askBtn('Load it', 'This replaces the airport you have now. Copy its code first if you want it back.', 'Replace my airport', async () => {
+  const load = askBtn('Load it', 'This replaces the career, tycoon or sandbox airport you have now, whichever the code is for.', 'Load it', async () => {
     const a = app(); if (!a.importSave) return set(say, 'This version cannot load a code yet.'); load.first.disabled = true; let r; try { r = await a.importSave(area.value.trim()); } catch (_) { r = { ok: false }; } load.first.disabled = false;
     if (r && r.ok) { ui.wins.closeAll(); ui.numbers(); ui.toast(`Welcome to ${ui.game.state.name}`, 'good'); ui.sound('chime'); } else set(say, (r && r.reason) || 'That is not a complete save code. Copy it again, all of it.');
   }, { cls: 'primary', check: () => { const no = !/SF[01]\.[A-Za-z0-9+\/=\s]{200,}/.test(area.value); set(say, no ? 'That is not a save code. It is long, and starts with SF1.' : ''); return no; } });
   const up = () => { load.first.disabled = area.value.trim().length < 20; }; area.addEventListener('input', up); up();
+  if (only) return [area, h('div', { class: 'row wrap' }, paste, load), say];
   return [h('h3', { class: 'sec', text: 'Move your airport' }), h('p', { class: 'mut', text: 'A code holds everything: the field, the fleet, the money. Copy it here, load it on another phone or in another browser.' }), h('div', { class: 'row' }, copy), out, area, h('div', { class: 'row wrap' }, paste, load), say];
 }
 

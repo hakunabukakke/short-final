@@ -1,14 +1,10 @@
-// The Windsock (newspaper), the welcome card and coaching tips.
-import { REGIONS } from '../regions.js';
+// The Windsock (newspaper) and coaching tips.
 import { AIRCRAFT, LEVELS } from '../config.js';
-import { STORY } from '../fields.js';
 import { era, eraYear } from '../eras.js';
 import { view } from '../view.js';
 import { h, set, btn, canvas, money, moneyS, num, plural, dayOf, pct, clear, seasonOf } from './dom.js';
-import { icon } from './icons.js';
 import { drawPlane } from './plane.js';
 import { totals, lineName } from './panels_money.js';
-import { nameFields, regionPicker, startPicker } from './panels_misc.js';
 
 const pick = (a, n) => a[Math.abs(Math.floor(n)) % a.length];
 
@@ -85,14 +81,6 @@ export function paper(ui, e) {
   el.append(pg); return el;
 }
 
-export function welcome(ui, done) {
-  const st = ui.game.state, f = nameFields({ name: st.name, icao: st.icao }), rp = regionPicker(st.region, f); f.icao.value = REGIONS[rp.get()].icao; const sp = startPicker();
-  const go = () => { if (!f.ok()) return ui.toast('ICAO codes have four letters', 'bad'); done({ ...f.get(), ...sp.get(), region: rp.get() }); };
-  const form = h('form', { class: 'win modalwin', onsubmit: e => { e.preventDefault(); go(); }, onkeydown: e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); go(); } } },
-    h('header', { class: 'wbar' }, icon('tower'), h('h2', { text: 'Short Final' })),
-    h('div', { class: 'wbody' }, h('p', { text: 'Build an airport. Land the traffic, turn it around, spend what it earns on more concrete.' }), sp.el, rp.el, h('div', { class: 'pair' }, f.el), btn('Open the airport', go, { cls: 'primary wide' }), ui.ctx.fly ? h('div', { class: 'row end' }, btn('Start in 1928 instead', () => { ui.closeWelcome(); ui.ctx.fly(STORY); }, { cls: 'quiet' }), btn('Visit a real one', () => { ui.closeWelcome(); ui.open('airports'); }, { cls: 'quiet' })) : ''));
-  return h('div', { class: 'scrim', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Welcome' }, form);
-}
 
 // Contextual tips. when() decides, each shows once.
 export const TIPS = [

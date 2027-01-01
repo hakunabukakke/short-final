@@ -9,14 +9,15 @@ import { REGIONS } from '../regions.js';
 import { drawPlane } from './plane.js';
 import { view, rect, onView, screenFill } from '../view.js';
 import { bindScroll } from './scroll.js';
-import { icon, setIcon, iconsReady, hasIcon } from './icons.js';
+import { icon, setIcon, iconsReady, hasIcon, repaint } from './icons.js';
 import { Windows } from './windows.js';
 import { flights, contracts, weather, log, kindName } from './panels_ops.js';
 import { finance, goals, upgrades } from './panels_money.js';
 import { airline } from './panels_airline.js';
-import { settings, help, menu, airports, works, inspect } from './panels_misc.js';
+import { settings, help, menu, works, inspect } from './panels_misc.js';
 import { dev } from './panels_dev.js';
-import { paper, welcome, TIPS } from './news.js';
+import { paper, TIPS } from './news.js';
+import { Title } from './title.js';
 import { openRenew } from './panels_detail.js';
 
 const SHORT = { // what it is for, in one breath; shown on the build cards. The full description is in config
@@ -36,7 +37,7 @@ const HINT = {
   demolish: 'Tap or drag over what has to go', land: 'Tap a parcel outside your fence',
 };
 const WX = { rain: 'Rain moving in', snow: 'Snow moving in', fog: 'Fog rolling in', storm: 'Thunderstorm over the field. Nothing lands or takes off until it has passed.' };
-const DEFAULTS = { volume: .5, music: .5, pauseAlerts: false, labels: true, news: true, sideways: false, tips: true, tipsSeen: [], welcomed: false };
+const DEFAULTS = { volume: .5, music: .5, pauseAlerts: false, labels: true, news: true, sideways: false, tips: true, tipsSeen: [] };
 const CATLABEL = { airfield: 'Airfield', stands: 'Stands', terminal: 'Terminal', services: 'Services', landside: 'Landside', decor: 'Scenery' };
 
 export class UI {
@@ -54,7 +55,7 @@ export class UI {
       tower: { title: 'Tower', icon: 'tower', width: 400, build: b => towerPanel(b, this) },
       weather: { title: 'Weather', icon: 'weather', width: 400, build: b => weather(b, this) },
       log: { title: "Spotter's log", short: 'Spotting', icon: 'log', width: 440, build: b => log(b, this) },
-      airports: { title: 'Airports', icon: 'globe', width: 400, build: b => airports(b, this) },
+      airports: { title: 'Main menu', icon: 'globe' },
       settings: { title: 'Settings', icon: 'settings', width: 380, build: b => settings(b, this) },
     };
     this.panelIds = Object.keys(this.panels);
@@ -65,7 +66,7 @@ export class UI {
     root.classList.add('ui'); root.setAttribute('lang', 'en-CA');
     this.buildTop(); this.buildTools(); this.buildPlace(); this.bay = new Bay(this); this.notices.prepend(this.bay.calls);
     this.winRoot = h('div', { class: 'wins' }); this.modalRoot = h('div', { class: 'modals' });
-    root.append(this.mini, this.top, this.goal, this.notices, this.tray, this.placeEl, this.coach, this.bay.el, this.dock, this.tools, this.winRoot, this.modalRoot);
+    root.append(this.mini, this.top, this.goal, this.notices, this.tray, this.placeEl, this.coach, this.bay.el, this.dock, this.tools, (this.title = new Title(this)).el, this.winRoot, this.modalRoot);
     this.wins = new Windows(this, this.winRoot);
     if (document.fonts && document.fonts.load) document.fonts.load("22px 'Jersey 15'").then(() => { this.cashW = 0; }, () => {}), ['900 30px', '700 15px'].forEach(f => document.fonts.load(f + " 'Playfair Display'").catch(() => {}));
     bindScroll(root); this.layout(); onView(() => this.layout());
@@ -156,6 +157,7 @@ export class UI {
     addEventListener('keydown', e => this.key(e));
   }
   key(e) {
+    if (this.title.on) { if (e.key === 'Escape') { if (this.wins.open.size) this.wins.closeAll(); else if (this.title.now !== 'main') this.title.view('main'); } return; }
     const t = e.target, typing = t && (t.isContentEditable || (t.tagName === 'INPUT' && !/^(range|checkbox)$/.test(t.type)) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
     if (this.modal) { if (e.key === 'Escape' && this.modal.fold) { e.preventDefault(); this.modal.fold(); } return; }
     if (typing) { if (e.key === 'Escape') t.blur(); return; }
@@ -207,7 +209,10 @@ export class UI {
   setSetting(k, v) { this.settings[k] = v; if (this.ctx.setSetting) this.ctx.setSetting(k, v); if (k === 'volume' && this.audio) this.audio.setVolume(v); if (k === 'music' && this.audio && this.audio.setMusic) this.audio.setMusic(v); if (k === 'tips' && v) this.setSetting('tipsSeen', []); if (k === 'tips' && !v) show(this.coach, false); }
   setDev(on) { this.setSetting('dev', !!on); show(this.bDev, on); if (!on) { this.wins.close('dev'); if (this.game.state.speed > 4) this.speed(1); } this.toast(on ? 'Dev mode is on. The DEV button opens its menu.' : 'Dev mode is off', 'good'); }
   speed(n) { if (n) this.lastSpeed = n; this.act('setSpeed', n); this.numbers(); }
+  // the interface of the time the airport is in
+  dress() { const k = era.look || ''; if (this.look === k) return; if (this.look) document.body.classList.remove(this.look); this.look = k; if (k) document.body.classList.add(k); repaint(this.root); this.cashW = 0; }
   open(id) {
+    if (id === 'airports') { this.sound('click'); return this.title.open(); }
     if (id === 'route' || !this.panels[id]) return;
     if (!this.desk) { this.openTray(null); if (this.tool.current && id !== 'inspect') this.tool.select(null); }
     this.wins.show(id, this.panels[id]);
@@ -291,11 +296,10 @@ export class UI {
   // ---- per frame
   frame(dt) {
     this.real += dt; this.acc += dt; this.pacc += dt; this.aacc += dt;
-    if (!this.started) { this.started = true; if (this.ctx.firstRun !== undefined ? this.ctx.firstRun : !this.settings.welcomed) this.showWelcome(); }
     if (this.acc >= .25) { this.acc = 0; this.numbers(); if (this.trayCat && this.real - (this.trayT0 || 0) > 1) { this.trayT0 = this.real; this.fillTray(); } this.paintUndo(); this.expire(); }
     this.bay.frame(dt); if (this.pacc >= .3) { this.pacc = 0; this.wins.update(); this.route(); if (this.fronted && !this.wins.get('inspect')) this.front({}); }
     if (this.board && this.board.el.isConnected && this.board.frame(dt)) { if ((this.flapT = (this.flapT || 0) - dt) <= 0) { this.flapT = .07; this.sound('flap'); } }
-    if (this.aacc >= 1) { this.aacc = 0; const s = this.game.state; if (this.audio && this.audio.setAmbience) this.audio.setAmbience({ weather: s.weather, time: s.time, paused: s.speed === 0, season: seasonOf(s).key }); if (era.id && !this.game.x.told) { this.game.x.told = era.id; this.chapter(false); } this.tips(); this.watchPloughs(s); if (this.lvlEv && this.real - this.lvlAt > .5) this.levelPaper(); this.nextModal(); }
+    if (this.title.on) return; if (this.aacc >= 1) { this.aacc = 0; const s = this.game.state; if (this.audio && this.audio.setAmbience) this.audio.setAmbience({ weather: s.weather, time: s.time, paused: s.speed === 0, season: seasonOf(s).key }); if (era.id && !this.game.x.told) { this.game.x.told = era.id; this.chapter(false); } this.tips(); this.watchPloughs(s); if (this.lvlEv && this.real - this.lvlAt > .5) this.levelPaper(); this.nextModal(); }
   }
   numbers() {
     const s = this.game && this.game.state; if (!s) return;
@@ -433,12 +437,7 @@ const cut = r && (r.ok || r.busy) ? this.game.strandText(r.cut) : ''; return (cu
     this.showInspect({ kind: 'aircraft', id: a.id, title: a.flight, lines: [], ...(this.game.inspectAircraft && this.game.inspectAircraft(a.id)) });
   }
 
-  // ---- newspaper, welcome, tips
-  showWelcome() {
-    const sp = this.game.state.speed || 1; this.act('setSpeed', 0);
-    this.pushModal(close => { const el = welcome(this, v => { if (v.region && v.region !== (this.game.state.region || 'wcan') || v.start && v.start !== 'field') this.ctx.newGame(v); else this.act('renameAirport', v.name, v.icao); this.setSetting('welcomed', true); if (this.ctx.started) this.ctx.started(); this.sound('chime'); this.act('setSpeed', sp); this.numbers(); close(); }); this.welcomeEl = el; el.shut = () => { this.act('setSpeed', this.game.state.speed || sp); close(); }; return el; }, true);
-  }
-  closeWelcome() { if (this.modal && this.modal === this.welcomeEl) this.modal.shut(); }
+  // ---- newspaper, tips
   // the front page at the start and at the end of a year in the story
   chapter(done) { const [headline, body] = done ? era.done : era.open; this.sound('fanfare'); this.showPaper({ headline, body, type: done ? 'ford' : 'c3b', clips: done ? [['What comes next', era.next]] : [['How it works', 'Offers from the mail lines are under Offices, Contracts. What has to be done this year is under the flag at the top left.']] }, true); }
   showPaper(e, must) {
@@ -449,7 +448,7 @@ const cut = r && (r.ok || r.busy) ? this.game.strandText(r.cut) : ''; return (cu
   pushModal(make, now) { this.queue.push(make); if (now) this.nextModal(); }
   nextModal() {
     if (this.modal || !this.queue.length || this.placement) return; const make = this.queue.shift();
-    const el = make(() => { el.remove(); this.modal = null; cls(this.root, 'modal', false); cls(this.root, 'welcoming', false); this.numbers(); }); this.modal = el; cls(this.root, 'modal', true); cls(this.root, 'welcoming', el === this.welcomeEl); this.modalRoot.append(el); if (el.fit) el.fit();
+    const el = make(() => { el.remove(); this.modal = null; cls(this.root, 'modal', false); this.numbers(); }); this.modal = el; cls(this.root, 'modal', true); this.modalRoot.append(el); if (el.fit) el.fit();
   }
   // A contract has run its term and the airline would like to stay: ask, as soon as nothing else is open. Once for each; closed without an answer it does not come back.
   renewals() {

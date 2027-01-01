@@ -5,3 +5,7 @@
 @font-face{font-family:'B612 Mono';font-weight:700;font-display:swap;src:url(../fonts/b612-mono-latin-700-normal.woff2) format('woff2')}
 @font-face{font-family:'Playfair Display';font-weight:700;font-display:swap;src:url(../fonts/playfair-display-latin-700-normal.woff2) format('woff2')}
 @font-face{font-family:'Playfair Display';font-weight:900;font-display:swap;src:url(../fonts/playfair-display-latin-900-normal.woff2) format('woff2')}
+/* for the years before the war: Special Elite (Apache Licence 2.0), at the two sizes the interface needs, and Limelight (SIL Open Font Licence). Fetched only when they are used. */
+@font-face{font-family:'Elite Head';font-weight:400 700;font-display:swap;src:url(../fonts/elite-head.woff2) format('woff2')}
+@font-face{font-family:'Elite Text';font-weight:400 700;font-display:swap;src:url(../fonts/elite-text.woff2) format('woff2')}
+@font-face{font-family:'Limelight';font-weight:400 700;font-display:swap;src:url(../fonts/limelight-latin-400-normal.woff2) format('woff2')}

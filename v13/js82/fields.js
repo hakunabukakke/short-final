@@ -6,4 +6,5 @@ export const FIELDS = {
 };
 export const fieldFile = id => `assets/field_${id}1.json`, fieldLink = id => location.origin + location.pathname.replace(/index\.html$/, '') + '?airport=' + id, linkable = () => /^https?:$/.test(location.protocol) && !window.claude;
 // The story is a place of its own too: one field through the years, see eras.js.
-export const STORY = 'story', known = id => id === '' || id === STORY || id in FIELDS;
+// So is the sandbox: free building, next to the airport that has to earn its keep ('').
+export const STORY = 'story', SANDBOX = 'sandbox', known = id => id === '' || id === STORY || id === SANDBOX || id in FIELDS;

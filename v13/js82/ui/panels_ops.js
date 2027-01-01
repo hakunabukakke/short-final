@@ -20,7 +20,7 @@ export function flights(body, ui) {
   const N = 12;
   const hot = r => (r.late > 5 ? 1 : 0);
   const cols = [{ key: 't', n: 5, label: 'Time', hot }, { key: 'flight', n: 6, label: 'Flight' }, { key: 'place', n: 11, label: 'From' }, { key: 'stand', n: 3, label: 'Stand' }, { key: 'status', n: 10, label: 'Status', hot: statusHot }];
-  const board = new FlapBoard(cols, N);
+  const board = new FlapBoard(cols, N, { chalk: !!era.look });
   const hits = h('div', { class: 'fhits' });
   const wrap = h('div', { class: 'fboard' }, board.el, hits);
   const tb = id => h('button', { type: 'button', role: 'tab', class: 'tab', onclick: () => { mode = ui.flightTab = id; off = 0; load(); } }, icon(id === 'arrivals' ? 'arrival' : 'departure'), h('span', { text: id === 'arrivals' ? 'Arrivals' : 'Departures' }));
@@ -99,14 +99,15 @@ export function windOn(w, hdg) { const a = (w.windDir - hdg) * Math.PI / 180; re
 function drawRose(k, w, r) {
   const S = view.mode === 'land' ? 150 : 180, d = Math.min(3, devicePixelRatio || 1); if (k.width !== S * d) { k.width = k.height = S * d; k.style.width = k.style.height = S + 'px'; }
   const g = k.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, S, S); g.save(); g.translate(S / 2, S / 2); g.scale(S / 180, S / 180);
-  g.strokeStyle = '#6d6a62'; g.fillStyle = '#1c1b1a'; g.lineWidth = 1; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = "15px 'B612 Mono', monospace";
+  g.strokeStyle = '#6d6a62'; g.fillStyle = '#1c1b1a'; g.lineWidth = 1; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = era.look ? "16px 'Limelight', serif" : "15px 'B612 Mono', monospace";
   for (let a = 0; a < 360; a += 10) { const q = a * Math.PI / 180, l = a % 30 ? 4 : 8; g.beginPath(); g.moveTo(Math.sin(q) * 76, -Math.cos(q) * 76); g.lineTo(Math.sin(q) * (76 - l), -Math.cos(q) * (76 - l)); g.stroke(); }
   for (const [a, t] of [[0, 'N'], [90, 'E'], [180, 'S'], [270, 'W']]) { const q = a * Math.PI / 180; g.fillText(t, Math.sin(q) * 60, -Math.cos(q) * 60); }
   if (r) {
     const hdg = (rwyHeading(r) + (w.rot || 0)) * Math.PI / 180; g.save(); g.rotate(hdg);
+    if (era.dirt) { g.fillStyle = '#b08d5d'; g.beginPath(); g.roundRect(-10, -48, 20, 96, 7); g.fill(); g.restore(); } else {
     g.fillStyle = '#4b5058'; g.fillRect(-9, -46, 18, 92); g.fillStyle = '#fbf9f2'; for (let y = -24; y < 24; y += 12) g.fillRect(-1, y, 2, 7);
     for (const x of [-6, -3, 1, 4]) { g.fillRect(x, 38, 2, 6); g.fillRect(x, -44, 2, 6); }
-    g.font = "bold 14px 'B612 Mono', monospace"; const nm = r.names || ['', '']; g.fillText(nm[r.active || 0], 0, 31); g.rotate(Math.PI); g.fillText(nm[r.active ? 0 : 1], 0, 31); g.restore();
+    g.font = "bold 14px 'B612 Mono', monospace"; const nm = r.names || ['', '']; g.fillText(nm[r.active || 0], 0, 31); g.rotate(Math.PI); g.fillText(nm[r.active ? 0 : 1], 0, 31); g.restore(); }
   }
   if (w.windKt > 0) { // arrow flies with the wind, from the rim inwards
     g.rotate((w.windDir + (w.rot || 0)) * Math.PI / 180); g.fillStyle = '#c22f26'; g.strokeStyle = '#fbf9f2'; g.lineWidth = 3;
@@ -134,7 +135,7 @@ function runwayTable(ui) {
       const n = h('div', { class: 'rrow' }, h('button', { type: 'button', class: 'rhead', onclick: () => ui.inspectObject(r.id) }, h('span', { class: 'rnm' }, nm, icon('next', 16)), stt), h('div', { class: 'meters' }, h('span', { text: 'Snow' }), sn, cr), b); Object.assign(n, { nm, stt, sn, cr, b }); return n;
     }, (n, r) => {
       const s = r.snow || 0, c = r.crfi == null ? .8 : r.crfi, p = r.plough || 'none', cost = ui.ploughCost(r.id);
-      set(n.nm, (r.names || []).join('/')); n.sn.set(s); set(n.cr, `CRFI ${c.toFixed(2)}`); n.cr.title = 'Canadian Runway Friction Index'; cls(n.sn, 'low', s > .5);
+      set(n.nm, (r.names || []).join('/')); n.sn.set(s); set(n.cr, era.look ? '' : `CRFI ${c.toFixed(2)}`); n.cr.title = 'Canadian Runway Friction Index'; cls(n.sn, 'low', s > .5);
       set(n.stt, p === 'working' ? 'Plow on the runway' : p === 'coming' ? 'Plow on its way' : r.snowed ? 'Closed, snowed in' : r.closed ? 'Closed' : `Open, braking ${braking(c).toLowerCase()}`); cls(n.stt, 'neg', r.snowed && p === 'none');
       set(n.b.lastChild, p === 'working' ? 'Working' : p === 'coming' ? 'Coming' : cost && s >= .08 ? 'Plow ' + moneyS(cost) : 'Plow'); n.b.disabled = p !== 'none' || s < .08; cls(n.b, 'primary', !n.b.disabled && (r.snowed || s > .3));
     });
@@ -142,6 +143,11 @@ function runwayTable(ui) {
     const cold = snowy(st) || R.some(r => r.snow > .02); show(auto, cold); cls(el, 'warm', !cold); auto.set(own && st.autoPlough !== false); inp.disabled = !own; cls(auto, 'off', !own); set(auto.querySelector('small'), own ? 'Your crews go out as soon as a runway needs it.' : 'Needs Winter operations, under Services.');
   };
   return el;
+}
+// 1928: the weather comes by wire from the man at the railway station
+function wire(ui, w) {
+  const P = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'], k = Math.round(w.windKt * 1.151), d = P[Math.round(((w.windDir % 360) + 360) % 360 / 45) % 8];
+  return `To the man at ${ui.game.state.name} stop ${{ clear: 'sky clear', cloud: 'clouds about', fair: 'sky fair', rain: 'raining here', snow: 'snowing here', fog: 'cannot see the barn', storm: 'thunder, tie everything down' }[w.kind] || 'sky as usual'} stop ${k < 2 ? 'no wind at all' : `wind from the ${d}, ${k} miles an hour`}${w.gust > w.windKt + 2 ? ', gusty' : ''} stop you can see ${w.visSM >= 15 ? 'for ever' : w.visSM < 1 ? 'hardly anything' : Math.round(w.visSM) + (Math.round(w.visSM) === 1 ? ' mile' : ' miles')} stop ${w.ceiling ? 'clouds at ' + num(Math.round(w.ceiling / 100) * 100) + ' feet stop ' : ''}${Math.round(w.temp * 1.8 + 32)} degrees on the porch stop`;
 }
 export function weather(body, ui) {
   const strip = seasonStrip(ui), cond = runwayTable(ui);
@@ -152,14 +158,14 @@ export function weather(body, ui) {
   let sig = '', pick = null;
   return () => {
     const st = ui.game.state, w = st.weather, R = activeRunways(st); let r = R.find(r => r.id === pick) || R[0];
-    set(metar, w.metar); set(fc, w.forecast || 'No significant change.');
+    set(metar, era.look ? wire(ui, w) : w.metar); set(fc, era.look ? 'Outlook: ' + (w.forecast || 'no change').replace(/[.]?$/, ' stop') : w.forecast || 'No significant change.');
     const s = [w.windDir, w.windKt, r && r.active, r && r.id, r && r.names].join(); if (s !== sig) { sig = s; drawRose(rose, w, r); }
     const T = wt.children;
     if (r) {
       const q = windOn(w, rwyHeading(r));
       set(T[0], 'Runway ' + (r.names || [])[r.active || 0]); set(T[1], q.head >= 0 ? `Headwind ${q.head} kt` : `Tailwind ${-q.head} kt`);
       set(T[2], q.cross ? `Crosswind ${Math.abs(q.cross)} kt from the ${q.cross > 0 ? 'right' : 'left'}` : 'No crosswind');
-      set(T[3], [r.ils && 'ILS', r.lights ? 'lit' : 'unlit', r.closed && 'closed'].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()));
+      set(T[3], [r.ils && 'ILS', era.look ? '' : r.lights ? 'lit' : 'unlit', r.closed && 'closed'].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()));
     } else { set(T[0], 'No runway'); set(T[1], 'Wind has nothing to blow across.'); set(T[2], ''); set(T[3], ''); }
     show(rl, R.length > 1);
     if (R.length > 1) keyed(rl, R, q => q.id, q => h('button', { type: 'button', class: 'btn', onclick: () => { pick = q.id; ui.refresh(); } }), (n, q) => { set(n, (q.names || []).join('/')); cls(n, 'on', q === r); });
@@ -167,7 +173,7 @@ export function weather(body, ui) {
       ['Sky', kindName(w.kind)], ['Wind', w.windKt ? `${p3(wind10(w.windDir + (w.rot || 0)))}\u00b0 at ${Math.round(w.windKt)} kt${w.gust > w.windKt ? ', gusting ' + Math.round(w.gust) : ''}` : 'Calm'],
       ['Visibility', w.visSM >= 15 ? '15 statute miles or more' : `${+(+w.visSM).toFixed(2)} statute miles`], ['Ceiling', w.ceiling ? num(w.ceiling) + ' ft above ground' : 'None'],
       ['Temperature', `${Math.round(w.temp)}\u00b0C, dew point ${Math.round(w.dew)}\u00b0C`], ['Altimeter', (+w.altim).toFixed(2) + ' inHg']];
-    { const i = icing(ui.game); rows.push(['De-icing', i === 'frost' ? 'Needed, there is frost' : i ? 'Needed, it is snowing' : 'Not needed']); }
+    if (!era.off.includes('deice')) { const i = icing(ui.game); rows.push(['De-icing', i === 'frost' ? 'Needed, there is frost' : i ? 'Needed, it is snowing' : 'Not needed']); }
     if (w.snowDepth > .02) rows.push(['Snow on the ground', w.snowDepth > .5 ? 'Deep' : 'Patchy']);
     kv(dl, rows); cond.up(); strip.up();
   };

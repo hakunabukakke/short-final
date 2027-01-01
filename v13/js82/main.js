@@ -10,8 +10,9 @@ import { centreOf } from './sim/geom.js';
 import { Area, ICAO } from './area.js';
 import { topsSheet } from './ui/icons.js';
 import { offline, startOffline } from './offline.js';
-import { FIELDS, fieldFile, STORY, known } from './fields.js';
-import { era, ERAS } from './eras.js';
+import { FIELDS, fieldFile, STORY, SANDBOX, known } from './fields.js';
+import { era, ERAS, eraYear } from './eras.js';
+import { seasonOf, moneyS } from './ui/dom.js';
 
 const MINE = 'shortfinal.save.v1', SLOT = 'shortfinal.slot.v1', SKEY = 'shortfinal.settings.v1', VKEY = 'shortfinal.view.v1', $ = id => document.getElementById(id);
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
@@ -50,23 +51,24 @@ async function boot() {
   const hot = window.claude && window.claude.hot; let snap = hot && hot.data; if (hot && hot.ready) await Promise.race([new Promise(r => hot.ready(d => { snap = d; r(); })), new Promise(r => setTimeout(r, 800))]);
   let slot = (snap && snap.slot) ?? store.get(SLOT) ?? '', ask = null; try { ask = new URLSearchParams(location.search).get('airport'); if (ask !== null) history.replaceState(null, '', location.pathname + location.hash); } catch (e) {} // ?airport=cyyc opens a ready-made one
   if (ask !== null) { ask = ask.toLowerCase(); if (ask === '1928') ask = STORY; if (known(ask) || ask === 'mine') { slot = ask === 'mine' ? '' : ask; if (snap && (snap.slot || '') !== slot) snap = null; } } if (!known(slot)) slot = ''; snap = snap && snap.save || null;
-  let local = store.get(keyOf(slot)); if (slot && slot !== STORY && !local && !snap) { try { local = await readyMade(slot); } catch (e) { console.warn(e); slot = ''; local = store.get(MINE); } } app.slot = slot; store.set(SLOT, slot); const KEY = keyOf(slot); app.bootAt = +store.get(KEY + '.at') || 0; let game = null, fresh = false;
+  let local = store.get(keyOf(slot)); if (slot in FIELDS && !local && !snap) { try { local = await readyMade(slot); } catch (e) { console.warn(e); slot = ''; local = store.get(MINE); } } app.slot = slot; store.set(SLOT, slot); const KEY = keyOf(slot); app.bootAt = +store.get(KEY + '.at') || 0; let game = null, fresh = false;
   for (const s of [snap, local]) { if (!s || game) continue; try { const o = typeof s === 'string' ? JSON.parse(s) : s; game = Game.load(o); if (o.held) game.setSpeed(o.held); } catch (e) { console.warn('save not readable', e); } }
+  if (game && !slot && game.x.free) { app.toSandbox(local || JSON.stringify(game.save())); slot = app.slot; }   // built before there was a menu
   if (!game && slot === STORY) { game = story(); if (ask !== null) store.set(KEY, JSON.stringify(game.save())); } if (!game) { game = starter(); fresh = true; }
   for (const o of Object.values(game.state.objects)) { const q = housed(o); if (app.renderer.late(q)) app.renderer.ready(q.type + '_r' + (q.rot || 0)); }
   if (game.state.aircraft.some(a => !app.renderer.ready(a.type)) || era.id && !app.renderer.ready(era.planes[0])) { msg.textContent = 'Fetching the big ones'; await Promise.race([app.renderer.rest.then(() => Promise.all([...game.state.aircraft.map(a => a.type), ...(era.planes || [])].map(a => { const s = app.renderer.atlas.sprites[a + '@0']; return s && app.renderer.atlas.want(s.page); }))), new Promise(r => setTimeout(r, 9000))]); }
+  app.menu = ask === null && !snap && (fresh || Date.now() - app.bootAt > 300000);   // the menu first, unless a link says where to go or the phone only dropped the page for a moment
   app.game = game; app.fresh = fresh; app.tool = new ToolState(app); if (hot && hot.snapshot) hot.snapshot(() => ({ save: app.fresh ? null : app.game.save(), slot: app.slot }));
   app.ui = new UI($('ui'), {
-    game: () => app.game, act: (n, ...a) => app.act(n, ...a), tool: app.tool, area: () => app.area, overlay: () => app.renderer && app.renderer.overlay, focus: (x, y, id) => app.focus(x, y, id), following: () => app.area && app.area.on ? app.area.follow : app.follow, unfollow: () => { app.unfollow(); if (app.area) app.area.follow = 0; }, audio: app.audio, saveNow: () => app.save(true), settings: app.settings, firstRun: fresh,
+    game: () => app.game, act: (n, ...a) => app.act(n, ...a), tool: app.tool, area: () => app.area, overlay: () => app.renderer && app.renderer.overlay, focus: (x, y, id) => app.focus(x, y, id), following: () => app.area && app.area.on ? app.area.follow : app.follow, unfollow: () => { app.unfollow(); if (app.area) app.area.follow = 0; }, audio: app.audio, saveNow: () => app.save(true), settings: app.settings, fresh: () => app.fresh, sums: () => app.sums(), begin: (id, o) => app.begin(id, o), shown: () => { if (app.owed) { const t = app.owed; app.owed = 0; app.away(t); } },
     setSetting(k, v) { app.settings[k] = v; store.set(SKEY, JSON.stringify(app.settings)); if (k === 'volume') app.audio.setVolume(v); if (k === 'music') app.audio.setMusic(v); if (k === 'sideways') setForce(v === true); if (k === 'gfx') app.graphics(); },
-    newGame(o) { app.start(new Game({ seed: (Math.random() * 1e9) | 0, name: (o && o.name) || 'Short Final', icao: (o && o.icao) || 'CYSF', region: o && o.region, start: (o && o.start) || 'field', purse: o && o.purse })); app.fresh = false; app.save(); },
-    started() { app.fresh = false; app.save(); }, exportSave: () => app.exportSave(), importSave: t => app.importSave(t),
+    exportSave: () => app.exportSave(), importSave: t => app.importSave(t),
     slot: () => app.slot, fly: (id, over) => app.fly(id, over),
     aircraftIcon: (type, w, h, c1, c2) => { const L = Object.values(AIRLINES).find(a => a.types.includes(type)) || SPECIAL_OPERATORS[type] || {}; return app.renderer.atlas.icon(type + '@2', w, h, c1 || L.c1, c2 || L.c2); },
     itemIcon: (id, w, h) => { const it = ITEMS[id], P = app.renderer.paver, n = it && (id === 'taxi_g' || id === 'tarmac' || id === 'brick' || id === 'flowers' || id === 'lawn' ? P.sample(id) : id === 'letters' ? 'g_grass_0' : it.cat === 'stands' ? `g_${id}_r1` : it.tool === 'place' ? id + (it.rots > 1 ? '_r1' : '_r0') : { taxi: 'g_taxi_5', road: 'g_road_15', apron: 'g_apron_0', runway: 'g_rwy_0_n09', trees: 's_3' }[id]); return n ? app.renderer.atlas.icon(n, w, h) : null; },
   });
   app.renderer.onThunder = () => setTimeout(() => app.audio.play('thunder'), 700);
-  app.area = new Area(app, $('area')); app.start(game, true); bindInput(app, cv); $('load').remove(); document.body.classList.add('on');
+  app.area = new Area(app, $('area')); app.start(game, true); if (app.menu) app.ui.title.open(); else if (fresh) app.ui.title.open('setup', ''); bindInput(app, cv); $('load').remove(); document.body.classList.add('on');
   let last = performance.now(), slow = 1, frames = 0, touched = last; for (const e of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'wheel', 'keydown', 'resize', 'orientationchange']) addEventListener(e, () => { touched = performance.now(); }, { capture: true, passive: true });
   // How many pictures a second are worth the battery: all of them under a finger, half while watching, all again while something fast is in sight, a few when nothing moves.
   app.pace = now => {
@@ -90,7 +92,7 @@ app.exportSave = async function () { const s = new TextEncoder().encode(JSON.str
 app.importSave = async function (text) {
   try {
     const m = /SF([01])\.([A-Za-z0-9+/=\s]+)/.exec(String(text || '')); if (!m) return { ok: false, reason: 'That is not a save code. It is long, and starts with SF1.' }; let u = Uint8Array.from(atob(m[2].replace(/\s/g, '')), c => c.charCodeAt(0)); if (m[1] === '1') u = await pipe(u, new DecompressionStream('deflate-raw'));
-    const g = Game.load(JSON.parse(new TextDecoder().decode(u))); this.fresh = false; this.start(g); this.ui.closeWelcome && this.ui.closeWelcome(); this.save(true); return { ok: true };
+    const g = Game.load(JSON.parse(new TextDecoder().decode(u))), to = g.state.era ? STORY : g.x.free ? SANDBOX : ''; if (to !== this.slot) { if (!this.fresh) this.save(true); this.slot = to; store.set(SLOT, to); if (!to) this.mine = null; } this.fresh = false; this.ui.held = 0; this.start(g); this.ui.title.close(true); this.save(true); return { ok: true };
   } catch (e) { console.warn('code not readable', e); return { ok: false, reason: 'The code is damaged or cut short. Copy it again, all of it.' }; }
 };
 
@@ -100,18 +102,37 @@ app.fly = async function (id, over) {
   if (this.flying || !known(id) || id === this.slot && !over) return { ok: false, reason: 'You are there already' }; this.flying = true;
   try {
     let s = over && id ? null : store.get(keyOf(id)), at = s ? +store.get(keyOf(id) + '.at') || 0 : 0; if (!id && this.mine) { s = this.mine.save; at = this.mine.at; }
-    if (!s && id && id !== STORY) try { s = await readyMade(id); } catch (e) { return { ok: false, reason: 'That airport could not be fetched. Check your connection.' }; }
+    if (!s && id in FIELDS) try { s = await readyMade(id); } catch (e) { return { ok: false, reason: 'That airport could not be fetched. Check your connection.' }; }
     if (!over && !this.fresh && !this.save(true)) return { ok: false, reason: 'This airport could not be saved first, so you stay here. Storage may be full.' }; const o = s && JSON.parse(s), g = o ? Game.load(o) : id === STORY ? story() : null;
     this.slot = id; store.set(SLOT, id); if (!id) this.mine = null; this.fresh = !g; if (o && o.held) g.setSpeed(o.held); this.ui.held = 0; this.start(g || starter(), true); if (g) { this.save(); this.away(at); } return { ok: true, fresh: this.fresh };
   } catch (e) { console.error(e); return { ok: false, reason: 'That airport could not be opened.' }; } finally { this.flying = false; }
 };
+// A new airport in one of the three modes. What was there before is gone.
+app.begin = async function (id, o = {}) {
+  if (this.flying || !known(id)) return { ok: false, reason: 'One moment' }; this.flying = true;
+  try {
+    if (!this.fresh && id !== this.slot && !this.save(true)) return { ok: false, reason: 'The airport that is open could not be saved first. Storage may be full.' };
+    this.slot = id; store.set(SLOT, id); if (!id) this.mine = null; this.ui.held = 0; this.start(id === STORY ? story() : new Game({ seed: (Math.random() * 1e9) | 0, name: o.name || 'Short Final', icao: o.icao || 'CYSF', region: o.region, start: id === SANDBOX ? 'free' : o.start || 'field', purse: o.purse })); this.fresh = false; if (!this.save()) return { ok: false, reason: 'Storage is full, so this airport cannot be saved.' }; return { ok: true };
+  } catch (e) { console.error(e); return { ok: false, reason: 'That did not work.' }; } finally { this.flying = false; }
+};
+// A few words about each airport that is saved, for the menu. Kept next to the save, so nobody has to unpack that.
+const sumOf = st => { const q = seasonOf(st); return { name: st.name, when: `${q.name} ${q.day}, ${st.era ? eraYear(q) : 'year ' + q.year}`, money: moneyS(st.cash) }; };
+app.sums = function () {
+  const S = {}; for (const id of ['', STORY, SANDBOX, ...Object.keys(FIELDS)]) {
+    if (id === this.slot) { if (!this.fresh) S[id] = sumOf(this.game.state); continue; } const k = keyOf(id); let t = null; try { t = JSON.parse(store.get(k + '.sum') || 'null'); } catch (e) {} const raw = t && store.get(k + '.at') ? 1 : store.get(k); if (!raw) { if (!id && this.mine) S[id] = { name: 'Your airport' }; continue; }
+    if (!t) try { const st = JSON.parse(raw).state; t = { name: st.name, when: st.era ? '1928' : '', money: '' }; } catch (e) { t = { name: 'Saved airport' }; } S[id] = t;
+  } return S;
+};
+// Free building used to share a save with the real thing.
+app.toSandbox = function (s) { if (!store.get(keyOf(SANDBOX))) { store.set(keyOf(SANDBOX), s); store.set(keyOf(SANDBOX) + '.at', store.get(MINE + '.at') || String(Date.now())); } for (const k of ['', '.at', '.sum']) store.del(MINE + k); this.slot = SANDBOX; store.set(SLOT, SANDBOX); const v = store.get(VKEY); if (v) store.set(viewKey(), v); };
 // The story has a save of its own as well, and begins in a hay field.
 const story = () => new Game({ seed: (Math.random() * 1e9) | 0, era: Object.keys(ERAS)[0], name: 'Prairie Field', icao: 'CYPF' });
 const starter = () => new Game({ seed: (Math.random() * 1e9) | 0, name: 'Short Final', icao: 'CYSF', starter: true, start: 'field' });
 
 // Closed or in the background since at: the airport earned on in real time.
-app.away = function (at) { if (!(at > 0) || this.fresh || !this.game) return; const r = this.game.whileAway((Date.now() - at) / 3600000); if (r) { this.ui.whileAway(r); this.save(); } };
+app.away = function (at) { if (this.ui && this.ui.title.on) { this.owed = this.owed || at; return; } if (!(at > 0) || this.fresh || !this.game) return; const r = this.game.whileAway((Date.now() - at) / 3600000); if (r) { this.ui.whileAway(r); this.save(); } };
 app.start = function (game, first) {
+  this.ui.dress();
   if (this.area) { this.area.close(); this.area.sel = 0; this.area.cam.set = 0; this.area.paths.clear(); this.area.own.clear(); this.area.seen.clear(); } this.game = game; this.follow = 0; const R = this.renderer, st = game.state; R.rev = -1; R.parts = []; R.overlay.sel = R.overlay.selId = null; this.tool.select(null); R.resize();
   let x = 48, y = 56, n = 0; const t = [0, 0]; for (const id in st.objects) { const o = st.objects[id]; t[0] += o.x + o.w / 2; t[1] += o.y + o.h / 2; n++; } if (n) { x = t[0] / n; y = t[1] / n; }
   R.cam.s = R.view.dpr * (view.mode === 'desk' ? .7 : .46); R.centre(x, y); this.pops = [];
@@ -158,14 +179,14 @@ app.labels = function (dt) {
   for (; i < this.pool.length; i++) { const p = this.pool[i]; if (p.on) { p.d.style.display = 'none'; p.on = false; } }
 };
 // ---- saving: this browser first, then the viewer's private row in the page's database when there is one
-app.save = function (loud) { if (!this.game || this.fresh) return false; let s; try { const o = this.game.save(); if (this.ui && this.ui.held) o.held = this.ui.held; s = JSON.stringify(o); } catch (e) { console.error(e); return false; } const KEY = keyOf(this.slot), ok = store.set(KEY, s) || !this.slot && !!app.row; store.set(KEY + '.at', String(Date.now())); { const c = this.renderer.cam; store.set(viewKey(), JSON.stringify({ seed: this.game.state.seed, x: c.x, y: c.y, z: c.s / this.renderer.view.dpr })); } if (app.row && !this.slot && (loud || Date.now() - (app.rowAt || 0) > 120000)) { app.rowAt = Date.now(); if (!app.rowBusy) { app.rowBusy = true; app.row.set({ save: s, day: Math.floor(this.game.state.time), at: Date.now() }).catch(() => {}).finally(() => { app.rowBusy = false; }); } } return ok; };
+app.save = function (loud) { if (!this.game || this.fresh) return false; let s; try { const o = this.game.save(); if (this.ui && this.ui.held) o.held = this.ui.held; s = JSON.stringify(o); } catch (e) { console.error(e); return false; } const KEY = keyOf(this.slot), ok = store.set(KEY, s) || !this.slot && !!app.row; store.set(KEY + '.at', String(Date.now())); store.set(KEY + '.sum', JSON.stringify(sumOf(this.game.state))); { const c = this.renderer.cam; store.set(viewKey(), JSON.stringify({ seed: this.game.state.seed, x: c.x, y: c.y, z: c.s / this.renderer.view.dpr })); } if (app.row && !this.slot && (loud || Date.now() - (app.rowAt || 0) > 120000)) { app.rowAt = Date.now(); if (!app.rowBusy) { app.rowBusy = true; app.row.set({ save: s, day: Math.floor(this.game.state.time), at: Date.now() }).catch(() => {}).finally(() => { app.rowBusy = false; }); } } return ok; };
 async function cloud() {
   try {
     if (!window.claude || !window.claude.use) return; const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]); if (!db || !user) return; const id = await user.id(); if (!id) return;
     const row = db.doc('data/users/' + id + '/save'), snap = await row.get(); const d = snap.exists ? snap.data() : null;
     if (app.slot) { if (d && d.save && d.at > (+store.get(MINE + '.at') || 0) + 5000) app.mine = d; if (!snap.metadata || !snap.metadata.fromCache) app.row = row; return; } // looking around elsewhere: kept for the way home
     const newer = d && d.save && !app.fresh && !app.dirty && d.at > app.bootAt + 5000 && performance.now() < 90000;   // played later on another device
-    if (d && d.save && (app.fresh && app.game.state.time < 480 || newer)) { const g = Game.load(JSON.parse(d.save)); app.fresh = false; app.start(g); app.ui.closeWelcome && app.ui.closeWelcome(); app.ui.toast('Welcome back. Your saved airport is loaded.', 'good'); store.set(MINE, d.save); if (newer) app.away(d.at); }
+    if (d && d.save && (app.fresh && app.game.state.time < 480 || newer)) { const g = Game.load(JSON.parse(d.save)); app.fresh = false; if (g.x.free) app.toSandbox(d.save); app.start(g); app.ui.title.on ? app.ui.title.view('main') : app.ui.toast('Welcome back. Your saved airport is loaded.', 'good'); store.set(keyOf(app.slot), d.save); if (newer) app.away(d.at); }
     if (!snap.metadata || !snap.metadata.fromCache) app.row = row;
   } catch (e) { /* saving in this browser still works */ }
 }
