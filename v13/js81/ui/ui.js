@@ -63,7 +63,7 @@ export class UI {
     this.panels.menu = { title: 'Offices', icon: 'menu', build: b => menu(b, this) };
     this.trayCat = null; this.placement = null; this.queue = []; this.modal = null; this.acc = 0; this.pacc = 0; this.aacc = 0; this.real = 0; this.lastSpeed = 1; this.cashAt = 0; this.callT = 0; this.toasts = [];
     root.classList.add('ui'); root.setAttribute('lang', 'en-CA');
-    this.buildTop(); this.buildTools(); this.buildPlace(); this.bay = new Bay(this);
+    this.buildTop(); this.buildTools(); this.buildPlace(); this.bay = new Bay(this); this.notices.prepend(this.bay.calls);
     this.winRoot = h('div', { class: 'wins' }); this.modalRoot = h('div', { class: 'modals' });
     root.append(this.mini, this.top, this.goal, this.notices, this.tray, this.placeEl, this.coach, this.bay.el, this.dock, this.tools, this.winRoot, this.modalRoot);
     this.wins = new Windows(this, this.winRoot);
@@ -363,6 +363,7 @@ export class UI {
   // While the first copy for offline play comes in, a line on the screen says how far it is and to keep the game open.
   savingNote(o) { const t = h('span'), el = h('div', { class: 'saving', hidden: true, role: 'status' }, t), paint = () => { const on = o.busy && !o.ready; show(el, on); if (on) t.textContent = `Saving for offline: ${o.pct}%. Keep the game open.`; el.style.setProperty('--p', o.pct + '%'); }; this.notices.append(el); o.watch.add(paint); paint(); }
   toast(text, kind = 'info') {
+    if (this.bay && this.bay.man && (kind === 'news' || kind === 'visitor')) return;   // the tower has no time for the paper
     if (!text) return; const old = this.toasts.find(t => t.text === text); if (old) { old.until = this.real + 4; cls(old.el, 'out', false); return; }
     const el = h('div', { class: 'toast ' + kind }, icon(/^(spring|summer|autumn|winter|visitor|wx_\w+)$/.test(kind) ? kind : kind === 'news' ? 'news' : kind === 'good' ? 'good' : kind === 'bad' ? 'bad' : kind === 'warn' ? 'warn' : 'info', 26), h('span', { text }));
     el.addEventListener('pointerdown', () => { const t = this.toasts.find(t => t.el === el); if (t) t.until = 0; }); el.style.pointerEvents = 'auto';
@@ -483,8 +484,8 @@ const cut = r && (r.ok || r.busy) ? this.game.strandText(r.cut) : ''; return (cu
       case 'incident': this.toast(ev.text, ev.ok ? 'good' : 'warn'); break;
       case 'siren': this.sound('siren', at); break;
       case 'alert': this.sound('error'); if (!/closed by snow/.test(ev.text || '')) this.toast(ev.text, 'warn'); this.autopause(); break;
-      case 'tower': this.toast(ev.text, ev.good ? 'good' : 'bad'); break;
-      case 'goaround': this.sound('radio', at); { const a = (this.game.state.aircraft || []).find(a => a.id === ev.id); this.toast(`${a ? a.flight : 'Aircraft'} is going around`, 'warn'); } break;
+      case 'tower': if (!ev.good) this.round = this.real; this.toast(ev.text, ev.good ? 'good' : 'bad'); break;
+      case 'goaround': this.sound('radio', at); if (!(this.real - this.round < .5)) { const a = (this.game.state.aircraft || []).find(a => a.id === ev.id); this.toast(`${a ? a.flight : 'Aircraft'} is going around`, 'warn'); } break;
       case 'weather': { const text = ev.text || WX[ev.kind]; if (text) this.toast(text, 'wx_' + (ev.kind === 'clear' ? 'cloud' : ev.kind)); break; }
       case 'season': { const q = ev.key; this.sound('paper'); this.toast(`${ev.name || 'A new season'}. ${REGIONS[this.game.state.region || 'wcan'].year[q] || ''}`, q); break; }
       case 'visitor': this.sound('radio', at); this.toast(ev.text || 'A private aircraft is stopping by', 'visitor'); break;
