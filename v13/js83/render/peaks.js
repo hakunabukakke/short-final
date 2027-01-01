@@ -37,10 +37,11 @@ void main(){
   if(vP.x>95.999&&abs(vP.y-74.5)<0.5) o.rgb=vec3(0.27,0.27,0.28)*uAmb*(abs(vP.y-74.5)<0.03?1.9:1.0);
   float dep=(vP.x+vP.y)*0.61237+vP.z*0.5-0.02; gl_FragDepth=h<0.02?1.0:1.0-clamp((dep+12.0)/160.0,0.0,1.0);
 }`;
+const GRASS = [.33, .40, .22];
 export class Peaks {
   constructor(R) { this.R = R; this.name = ''; this.gen = -1; }
   sync(st) { // the net for this valley, once
-    const v = valeOf(st), R = this.R, gl = R.gl, want = v ? st.vale : ''; if (this.name === want && (this.gen === R.gen || !v)) return !!v; if (this.vao && this.gen === R.gen) { gl.deleteVertexArray(this.vao); gl.deleteBuffer(this.vb); gl.deleteBuffer(this.ib); } this.vao = null; this.name = want; this.gen = R.gen; if (!v) return false;
+    const v = valeOf(st), R = this.R, gl = R.gl, want = v ? st.vale : ''; if (this.name === want && (this.gen === R.gen || !v)) return !!v; if (this.vao && this.gen === R.gen) { gl.deleteVertexArray(this.vao); gl.deleteBuffer(this.vb); gl.deleteBuffer(this.ib); } this.vao = null; this.name = want; this.gen = R.gen; if (!v) return false; this.grass(); /* now, not while drawing: reading a picture turns the painting to another sheet */
     if (this.pg !== R.gen) { this.pg = R.gen; this.P = R.prog(VS, FS); }
     const n = M1 - M0 + 1, H = new Float32Array(n * n), at = (i, j) => H[(j < 0 ? 0 : j >= n ? n - 1 : j) * n + (i < 0 ? 0 : i >= n ? n - 1 : i)]; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) H[j * n + i] = elev(v, i + M0, j + M0);
     const V = new Float32Array(n * n * 8); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const o = (j * n + i) * 8, h = H[j * n + i], dx = (at(i - 1, j) - at(i + 1, j)) * .72, dy = (at(i, j - 1) - at(i, j + 1)) * .72, l = Math.hypot(dx, dy, 1), c = h > 0 ? cover(v, i + M0, j + M0, h) : [0, 0]; V[o] = i + M0; V[o + 1] = j + M0; V[o + 2] = h; V[o + 3] = dx / l; V[o + 4] = dy / l; V[o + 5] = 1 / l; /* a little steeper to the light than it is */ V[o + 6] = c[0]; V[o + 7] = c[1]; }
@@ -48,9 +49,9 @@ export class Peaks {
       if (I.length > s) { const x = ci + M0, y = cj + M0, e = CH; B.push([s, I.length - s, (x - y - e) * 48, (x + y) * 24 - hi * 58.79, (x + e - y) * 48, (x + y + 2 * e) * 24]); } }
     this.vao = gl.createVertexArray(); this.vb = gl.createBuffer(); this.ib = gl.createBuffer(); gl.bindVertexArray(this.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.vb); gl.bufferData(gl.ARRAY_BUFFER, V, gl.STATIC_DRAW); for (const [k, c, o] of [[0, 3, 0], [1, 3, 12], [2, 2, 24]]) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, c, gl.FLOAT, false, 32, o); } gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(I), gl.STATIC_DRAW); gl.bindVertexArray(null); return true;
   }
-  grass() { if (this.gc) return this.gc; const c = this.R.atlas.toCanvas('g_grass_0'); if (!c) return [.33, .40, .22]; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let r = 0, g = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; } return this.gc = n ? [r / n / 255, g / n / 255, b / n / 255] : [.33, .40, .22]; }
+  grass() { if (this.gc) return this.gc; const c = this.R.atlas.toCanvas('g_grass_0'); if (!c) return GRASS; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let r = 0, g = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; } return this.gc = n ? [r / n / 255, g / n / 255, b / n / 255] : GRASS; }
   draw(lit, X, Y, w, h, still, box) { // into the squares of the kept picture that are being painted
-    if (!this.vao) return; const gl = this.R.gl, u = this.P.u; lit(this.P, X, Y, w, h, still); gl.uniform3f(u.uGrass, ...this.grass()); gl.uniform1f(u.uTop, this.top); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.bindVertexArray(this.vao);
+    if (!this.vao) return; const gl = this.R.gl, u = this.P.u; lit(this.P, X, Y, w, h, still); gl.uniform3f(u.uGrass, ...(this.gc || GRASS)); gl.uniform1f(u.uTop, this.top); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.bindVertexArray(this.vao);
     for (const [s, c, x0, y0, x1, y1] of this.chunks) if (x0 < box[2] && x1 > box[0] && y0 < box[3] && y1 > box[1]) gl.drawElements(gl.TRIANGLES, c, gl.UNSIGNED_INT, s * 4); gl.bindVertexArray(null);
   }
   // trees on the lower slopes, in front of the painted forest

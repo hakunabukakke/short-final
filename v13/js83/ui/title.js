@@ -15,7 +15,7 @@ export const modeName = slot => MODES[slot] ? MODES[slot].name : FIELDS[slot] ? 
 export class Title {
   constructor(ui) { this.ui = ui; this.on = false; this.el = h('section', { class: 'title', hidden: true, 'aria-label': 'Main menu' }); }
   open(view, id) {
-    const ui = this.ui; if (!this.on) { this.on = true; ui.wins.closeAll(); if (!ui.desk) ui.openTray(null); ui.tool.select(null); const a = ui.ctx.area && ui.ctx.area(); if (a && a.on) a.close(); const s = ui.game.state.speed; this.sp = s || ui.held || 1; this.ran = s > 0; if (s) { ui.held = s; ui.act('setSpeed', 0); } }
+    const ui = this.ui; if (!this.on) { this.on = true; ui.wins.closeAll(); for (const t of ui.toasts.splice(0)) t.el.remove(); ui.bay.wipe(); if (!ui.desk) ui.openTray(null); ui.tool.select(null); const a = ui.ctx.area && ui.ctx.area(); if (a && a.on) a.close(); const s = ui.game.state.speed; this.sp = s || ui.held || 1; this.ran = s > 0; if (s) { ui.held = s; ui.act('setSpeed', 0); } }
     show(this.el, true); cls(ui.root, 'titled', true); cls(document.body, 'inmenu', true); this.view(view || 'main', id);
   }
   close(ran = this.ran) { if (!this.on) return; const ui = this.ui; this.on = false; show(this.el, false); clear(this.el); cls(ui.root, 'titled', false); cls(document.body, 'inmenu', false); ui.wins.closeAll(); ui.held = 0; if (ran && !ui.game.state.speed) ui.act('setSpeed', this.sp || 1); ui.numbers(); if (ui.ctx.shown) ui.ctx.shown(); }
@@ -31,7 +31,7 @@ export class Title {
     return [
       h('div', { class: 'tleft' }, h('div', { class: 'tname' }, h('span', { class: 'papi', 'aria-hidden': 'true' }, h('i'), h('i'), h('i', { class: 'r' }), h('i', { class: 'r' })), h('h1', { text: 'Short Final' })),
         !fresh && cur ? h('button', { type: 'button', class: 'tcont', onclick: () => this.play(at) }, h('b', { text: 'Continue' }), h('span', { text: (MODES[at] ? modeName(at) + ' · ' : '') + line(cur) })) : h('p', { class: 'tlead', text: 'Build an airport. What would you like to play?' }), this.say,
-        h('nav', { class: 'tmore' }, small('Real airports', () => this.view('fields')), small('Load a save', () => this.view('load')), small('Settings', () => this.ui.open('settings')), small('How to play', () => this.ui.open('help')))),
+        h('nav', { class: 'tmore' }, small('Ready-made airports', () => this.view('fields')), small('Load a save', () => this.view('load')), small('Settings', () => this.ui.open('settings')), small('How to play', () => this.ui.open('help')))),
       h('div', { class: 'mcards' }, [STORY, '', SANDBOX].map(card))];
   }
   setup(id) {
@@ -42,9 +42,9 @@ export class Title {
   }
   fields() {
     const c = this.ui.ctx, S = c.sums();
-    return [this.head('Real airports'), h('div', { class: 'tform' }, h('p', { text: 'Ready to run or just to watch. Nothing you do here touches your own airports.' }), h('div', { class: 'slist' }, Object.keys(FIELDS).map(id => h('div', { class: 'frow' }, h('button', { type: 'button', class: 'fgo', onclick: () => this.play(id) }, h('b', { text: `${FIELDS[id].name}, ${FIELDS[id].icao}` }), h('span', { text: FIELDS[id].text })),
-      S[id] ? h('button', { type: 'button', class: 'fre', text: 'Put it back', 'aria-label': 'Undo everything you changed at ' + FIELDS[id].name, onclick: e => { const b = e.currentTarget; if (!b.sure) { b.sure = true; b.textContent = 'Undo all changes?'; return; } this.go(() => c.fly(id, true)); } }) : '',
-      linkable() && navigator.clipboard ? h('button', { type: 'button', class: 'fre', text: 'Copy link', onclick: async () => { try { await navigator.clipboard.writeText(fieldLink(id)); set(this.say, `Link copied. It opens ${FIELDS[id].name} for anybody.`); } catch (_) { set(this.say, fieldLink(id)); } } }) : ''))), this.say)];
+    return [this.head('Ready-made airports'), this.say, h('p', { class: 'tlead', text: 'Run one, or just watch. Your own airports are not touched.' }), h('div', { class: 'fcards' }, Object.keys(FIELDS).map(id => { const F = FIELDS[id], s = S[id]; return h('div', { class: 'mcard' }, h('button', { type: 'button', class: 'mgo', style: { backgroundImage: `url("${base}menu1_${id}.webp")`, '--tall': '50%' }, onclick: () => this.play(id) }, h('span', { class: 'mtx' }, h('b', { text: F.name }), h('span', { text: F.text }), h('small', { text: F.size + (s ? ' · ' + [s.when, s.money].filter(Boolean).join(' · ') : '') }))),
+      h('span', { class: 'mtop' }, linkable() && navigator.clipboard ? h('button', { type: 'button', text: 'Copy link', onclick: async () => { try { await navigator.clipboard.writeText(fieldLink(id)); set(this.say, `Link copied. It opens ${F.name} for anybody.`); } catch (_) { set(this.say, fieldLink(id)); } this.el.scrollTop = 0; } }) : '',
+        s ? h('button', { type: 'button', class: 'fre', text: 'Put it back', 'aria-label': 'Undo everything you changed at ' + F.name, onclick: e => { const b = e.currentTarget; if (!b.sure) { b.sure = true; b.textContent = 'Undo all changes?'; return; } this.go(() => c.fly(id, true)); } }) : '')); }))];
   }
   load() { return [this.head('Load a save'), h('div', { class: 'tform' }, h('p', { text: 'Made a save code on another phone or in another browser? Paste it here. You find the code of an airport in its Settings.' }), ...moveAirport(this.ui, true))]; }
 }
