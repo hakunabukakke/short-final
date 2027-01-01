@@ -15,6 +15,7 @@ import { airline } from './panels_airline.js';
 import { settings, help, menu, works, inspect } from './panels_misc.js';
 import { dev } from './panels_dev.js';
 import { paper, welcome, TIPS } from './news.js';
+import { openRenew } from './panels_detail.js';
 
 const SHORT = { // what it is for, in one breath; shown on the build cards. The full description is in config
   taxi: 'Lets aircraft roll between the runway and the stands', runway: 'For landing and taking off. Longer takes bigger aircraft', apron: 'Plain concrete. Trucks drive faster on it',
@@ -310,18 +311,19 @@ export class UI {
     set(this.eName, s.name); set(this.eClass, `${s.icao}, ${LEVELS[s.level] ? LEVELS[s.level].name.toLowerCase() : ''}`);
     const g = (s.goals || []).find(g => !g.done); set(this.eGoal, g ? g.text + (g.target > 100 ? `, ${Math.floor(Math.min(1, g.value / g.target) * 100)}%` : g.target > 1 ? ` (${Math.floor(Math.min(g.value, g.target))} of ${g.target})` : '') : 'All goals met');
     const o = (s.offers || []).length; for (const c of [this.mCount, this.oCount]) { show(c, o); set(c, o); }
-    this.paintAlerts((s.advice || []).filter(a => !/^(snowed|plough)/.test(a.id)));
+    this.paintAlerts((s.advice || []).filter(a => !/^(snowed|plough)/.test(a.id) && !(a.id === 'twsnow' && a.sev === 'bad')));
   }
   paintAlerts(A) {
     const kinds = new Map(); for (const a of A) { const k = a.id.replace(/\d+$/, ''), l = kinds.get(k); if (l) l.push(a); else kinds.set(k, [a]); } const L = [...kinds].map(([k, l]) => ({ id: k, sev: l.some(a => a.sev === 'bad') ? 'bad' : 'warn', text: l[0].text, all: l })).sort((a, b) => (b.sev === 'bad') - (a.sev === 'bad')), S = Object.values(this.game.state.objects || {}).filter(r => r.type === 'runway' && r.snowed && (r.plough || 'none') === 'none'), max = this.desk ? 6 : this.land ? 3 : 4, vis = L.slice(0, L.length > max ? max - 1 : max), more = L.length - vis.length;
-    const list = (this.game.x.closed ? [{ k: 'closed', c: 1 }] : []).concat(S.slice(0, 1).map(r => ({ k: 'snow' + r.id, r })), (this.game.x.orders || []).length ? [{ k: 'works', w: this.game.x.orders.length }] : [],vis.map(a => ({ k: 'a' + a.id, a }))); if (more) list.push({ k: 'more', n: more });
+    const list = (this.game.x.closed ? [{ k: 'closed', c: 1 }] : []).concat(S.length ? S.slice(0, 1).map(r => ({ k: 'snow' + r.id, r })) : this.game.taxiShut() ? [{ k: 'snowtw', r: null, tw: 1 }] : [], (this.game.x.orders || []).length ? [{ k: 'works', w: this.game.x.orders.length }] : [],vis.map(a => ({ k: 'a' + a.id, a }))); if (more) list.push({ k: 'more', n: more });
     keyed(this.alerts, list, x => x.k, x => {
       if (x.k === 'more') { const n = h('button', { type: 'button', class: 'abtn', 'aria-label': 'More alerts', onclick: () => this.open('goals') }, h('b')); return n; }
       if (x.w) { const n = h('button', { type: 'button', class: 'abtn wbtn', onclick: () => this.open('works') }, icon('demolish', 28)); n.b = h('span', { class: 'cnt' }); n.append(n.b); return n; }
       if (x.c) { const t = h('span', {}), n = h('div', { class: 'schip', role: 'status' }, h('button', { type: 'button', class: 'schipt', onclick: () => this.open('works') }, t), btn('Open', () => { if (this.act('setClosed', false).ok) this.toast('Open again', 'good'); }, { cls: 'primary' })); n.t = t; return n; }
+      if (x.tw) { const t = h('span', {}), p = btn('Plow', () => this.sweep(), { cls: 'primary' }), n = h('div', { class: 'schip', role: 'status' }, icon('plough', 32), t, p); n.t = t; n.p = p; return n; }
       if (x.r) { const id = x.r.id, t = h('span', {}), p = btn('Plow', () => this.plough(id), { cls: 'primary' }), n = h('div', { class: 'schip', role: 'status' }, icon('plough', 32), t, p); n.t = t; n.p = p; return n; }
       const ic = icon('warn', 26), c = h('span', { class: 'cnt' }), n = h('button', { type: 'button', class: 'abtn', onclick: () => { const l = n.a.all; n.i = ((n.i ?? -1) + 1) % l.length; this.jump(l[n.i], l.length > 1 ? n.i + 1 + ' of ' + l.length + '. ' : ''); } }, ic, c); n.ic = ic; n.c = c; return n;
-    }, (n, x) => { if (x.k === 'more') set(n.firstChild, '+' + x.n); else if (x.w) { set(n.b, x.w); n.setAttribute('aria-label', x.w + ' construction jobs waiting'); } else if (x.c) { const C = this.game.x.closed, k = this.game.state.aircraft.filter(a => a.visible && !a.inH).length; set(n.t, C && C.clear ? 'Closed, field is clear' : 'Closed, ' + k + ' still to leave'); } else if (x.r) { set(n.t, `${(x.r.names || []).join('/')} is snowed in`); const c = this.ploughCost(x.r.id); set(n.p.lastChild, c ? 'Plow ' + moneyS(c) : 'Plow'); } else { n.a = x.a; show(n.c, x.a.all.length > 1); set(n.c, x.a.all.length); setIcon(n.ic, x.a.sev === 'bad' ? 'bad' : 'warn'); if (n.__l !== x.a.text) { n.__l = x.a.text; n.setAttribute('aria-label', x.a.text); n.title = x.a.text; } } });
+    }, (n, x) => { if (x.k === 'more') set(n.firstChild, '+' + x.n); else if (x.w) { set(n.b, x.w); n.setAttribute('aria-label', x.w + ' construction jobs waiting'); } else if (x.c) { const C = this.game.x.closed, k = this.game.state.aircraft.filter(a => a.visible && !a.inH).length; set(n.t, C && C.clear ? 'Closed, field is clear' : 'Closed, ' + k + ' still to leave'); } else if (x.tw) { set(n.t, 'The taxiways are snowed in'); const c = this.game.sweepCost(); set(n.p.lastChild, c ? 'Plow ' + moneyS(c) : 'Plow'); } else if (x.r) { set(n.t, `${(x.r.names || []).join('/')} is snowed in`); const c = this.ploughCost(x.r.id); set(n.p.lastChild, c ? 'Plow ' + moneyS(c) : 'Plow'); } else { n.a = x.a; show(n.c, x.a.all.length > 1); set(n.c, x.a.all.length); setIcon(n.ic, x.a.sev === 'bad' ? 'bad' : 'warn'); if (n.__l !== x.a.text) { n.__l = x.a.text; n.setAttribute('aria-label', x.a.text); n.title = x.a.text; } } });
   }
   // ---- snow clearing
   ploughCost(id) { try { return (this.game.ploughCost && this.game.ploughCost(id)) || 0; } catch (_) { return 0; } }
@@ -440,7 +442,13 @@ const cut = r && (r.ok || r.busy) ? this.game.strandText(r.cut) : ''; return (cu
     if (this.modal || !this.queue.length || this.placement) return; const make = this.queue.shift();
     const el = make(() => { el.remove(); this.modal = null; cls(this.root, 'modal', false); cls(this.root, 'welcoming', false); this.numbers(); }); this.modal = el; cls(this.root, 'modal', true); cls(this.root, 'welcoming', el === this.welcomeEl); this.modalRoot.append(el); if (el.fit) el.fit();
   }
+  // A contract has run its term and the airline would like to stay: ask, as soon as nothing else is open. Once for each; closed without an answer it does not come back.
+  renewals() {
+    const L = this.game.state.contracts.filter(c => c.ask); if (!L.length || this.modal || this.queue.length || this.wins.open.size || this.trayCat || this.tool.current || this.placement) return;
+    const S = this.rnSeen || (this.rnSeen = new Set()), k = c => c.id + ':' + Math.round(c.ends); if (L.every(c => S.has(k(c)))) return; for (const c of L) S.add(k(c)); this.sound('paper'); openRenew(this);
+  }
   tips() {
+    this.renewals();
     if (this.tip && !this.coach.hidden && !this.tip.when(this.game.state, this, this.real)) show(this.coach, false); // the moment has passed
     if (!this.settings.tips || this.modal || !this.coach.hidden || this.wins.open.size || this.trayCat || this.tool.current || this.real < (this.tipAt || 0)) return;
     const seen = this.settings.tipsSeen || [], s = this.game.state, t = TIPS.find(t => !seen.includes(t.id) && t.when(s, this, this.real)); if (!t) return;

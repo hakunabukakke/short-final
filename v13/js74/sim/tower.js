@@ -13,7 +13,7 @@ import { landingMinima } from './weather.js';
 import { besides } from './cross.js';
 
 const FINAL = 46 - 3.2, BASE = 5;                                         // tiles of final; seconds from the turn to final when it comes straight from the fix
-const STRETCH = 13, EARLY = 9, SLOWER = 7;                                              // seconds a longer downwind can take up; how long before the turn it is told to hold instead
+const STRETCH = 26, EARLY = 9, SLOWER = 7;                                              // seconds a longer downwind can take up; how long before the turn it is told to hold instead
 const occOf = (g, t) => (g.x.occ && g.x.occ[AIRCRAFT[t].stand]) || 6;        // how long a landing keeps the runway, learned from this field
 export function learnOcc(g, type, s) { const o = g.x.occ || (g.x.occ = {}), k = AIRCRAFT[type].stand; o[k] = +((o[k] || s) * .85 + s * .15).toFixed(2); }
 // Little ones fly by eye: they stretch the downwind, or go once round where they are. The others slow down early, and hold at a corner post when that is not enough.
@@ -42,6 +42,8 @@ export function shareOut(g) {
 
 // Of two parallels the nearer one: nobody crosses the final of the other when both are landing.
 function over(g, a, r) { if (a._l.length < 2) return 0; const s = spotNow(g, a, r); if (!s) return 0; const f = frame(r, r.active), y = f.to(s)[1]; for (const p of a._l) if (p !== r && p.axis === r.axis) { const q = f.to(kmOf(...rwPoint(p, p.len / 2)))[1]; if (q * y > 0) return 2.2; } return 0; }
+// Changing its mind about the runway: next to nothing for the one beside it, more and more for one that lies differently, as it would have to fly right round the field.
+function swap(g, a, r) { if (!a.nv || !a.slotR || a.slotR === r.id) return 0; const o = g.state.objects[a.slotR], T = a.readyT - g.x.sim; return o && o.axis === r.axis ? T < 10 ? 2 : 1 : T < 6 ? 7 : T < 16 ? 4 : 1.5; }
 // The landing order. Sets slot (when it should cross the threshold) and slotR (where) on everybody still to be cleared.
 export function plan(g) {
   const st = g.state, sim = g.x.sim, L = []; for (const a of st.aircraft) if (a.phase === 'hold' || a.phase === 'inbound' && a.readyT < sim + 75) L.push(a); if (!L.length) return L;
@@ -49,7 +51,7 @@ export function plan(g) {
   const E = new Map(); for (const a of L) { const l = suits(g, a), wait = Math.max(0, sim - (a.prio || a.readyT)); a._l = l; const T = Math.max(0, a.readyT - sim), r0 = expects(g, a) || l[0]; const e = (T > 0 ? T + BASE : r0 ? leadTime(g, a, r0, r0.active) : 8) + FINAL / vApp(a.type); E.set(a, e); a._k = a.emerg ? -99 : e - Math.min(24, wait * 1.2) + (a.kind === 'visitor' ? 2 : 0) + (little(a) ? 1.5 : 0); }
   L.sort((a, b) => a._k - b._k || a.id - b.id);
   for (const a of L) { // the runway where it is down first; an extra few seconds for one that is meant for departures, or that lies worse into the wind
-    const e = E.get(a); let best = null, bt = 1e9; for (const r of a._l) { const t = Math.max(e, free.get(r)) + (a.nv && a.slotR && a.slotR !== r.id ? a.readyT - sim < 10 ? 2 : 1 : 0) + lean(g, r, 'arr') * .5 + (r.turning ? 8 : 0) + over(g, a, r) + (l => l > 9 ? 14 : Math.min(5, l * .7))(windLoss(g, r, a.type)); if (t < bt) { bt = t; best = r; } }
+    const e = E.get(a); let best = null, bt = 1e9; for (const r of a._l) { const t = Math.max(e, free.get(r)) + (swap(g, a, r)) + lean(g, r, 'arr') * .5 + (r.turning ? 8 : 0) + over(g, a, r) + (g.x.farIn && g.x.farIn[r.id + '.' + r.active + a.type] > sim ? 8 : 0) + (l => l > 12 ? 14 : Math.min(little(a) ? 9 : 5, l * .7))(windLoss(g, r, a.type)); if (t < bt) { bt = t; best = r; } }
     delete a._l; delete a._k; if (!best) { a.slot = 0; a.slotR = 0; a.over = 0; continue; }
     const s = Math.max(e, free.get(best)); a.slot = +(sim + s).toFixed(2); a.slotR = best.id; a.over = +(s - e).toFixed(2); let n = gaps.get(best), f = s + occOf(g, a.type) - .3; if (n > 0) { f += 4.5; gaps.set(best, n - 1); } free.set(best, f); for (const r of besides(g, best)) free.set(r, Math.max(free.get(r), s + 2.4 + (n > 0 || gaps.get(r) > 0 ? 3 : 0))); // one lands, one leaves; and the runway across it waits a moment
   }
@@ -57,7 +59,7 @@ export function plan(g) {
 }
 // Early ones ease off while they are far out: at most a sixth slower where they can be seen, a little more beyond that.
 export function pace(g, L, dt) {
-  if (!(dt > 0) || dt > 2) return; const sim = g.x.sim; for (const a of L) { delete a.ease; if (a.phase !== 'inbound' || a.emerg || a.readyT <= sim || !(a.over > .4) || (a.met || 0) >= (little(a) ? 12 : 24)) continue; const T = a.readyT - sim, k = Math.min(a.over, (T > 18 ? .4 : T > 9 ? little(a) ? .25 : .32 : little(a) ? .12 : .2) * dt); a.readyT += k; a.met = +((a.met || 0) + k).toFixed(3); a.ease = +(k / dt).toFixed(3); }
+  if (!(dt > 0) || dt > 2) return; const sim = g.x.sim; for (const a of L) { delete a.ease; if (a.phase !== 'inbound' || a.emerg || a.readyT <= sim || !(a.over > .4) || (a.met || 0) >= (little(a) ? 18 : 24)) continue; const T = a.readyT - sim, k = Math.min(a.over, (T > 18 ? .4 : T > 9 ? little(a) ? .3 : .32 : little(a) ? .16 : .2) * dt); a.readyT += k; a.met = +((a.met || 0) + k).toFixed(3); a.ease = +(k / dt).toFixed(3); }
 }
 // Too far behind for a longer downwind, bad weather, or no gate and nowhere to stand: then it holds at the corner post, before it has come all the way.
 export function mustHold(g, L) {

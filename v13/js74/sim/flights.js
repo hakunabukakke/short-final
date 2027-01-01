@@ -137,6 +137,11 @@ export function cancelContract(g, id) {
   const st = g.state, i = st.contracts.findIndex(c => c.id === id); if (i < 0) return { ok: false, reason: 'No such contract' }; const c = st.contracts[i], fee = penaltyOf(c), A = AIRLINES[c.airline].name;
   past(g, c, 'Ended early by you, penalty ' + money(fee)); st.contracts.splice(i, 1); spend(g, 'penalties', fee, 'Ending the contract with ' + A); addRating(g, -.8); g.log('warn', 'You ended the contract with ' + A + '. Penalty ' + money(fee) + '.'); return { ok: true, cost: fee };
 }
+// The answer to an airline whose contract is complete and that would like another term. It goes on flying until it hears, and hearing nothing by midnight means yes.
+export function answerContract(g, id, yes) {
+  const st = g.state, i = st.contracts.findIndex(c => c.id === id), c = st.contracts[i]; if (!c || !c.ask) return { ok: false, reason: 'That one has been answered' }; const A = AIRLINES[c.airline].name, b = c.ask.bonus; delete c.ask;
+  if (yes) g.log('good', A + ' signed for ' + AGAIN + ' more days at ' + money(c.fee) + ' a turn.'); else { past(g, c, 'Completed, bonus ' + money(b)); st.contracts.splice(i, 1); g.log('info', 'You thanked ' + A + ' and did not renew.'); } return { ok: true };
+}
 export function letRunOut(g, id, on) { const c = g.state.contracts.find(c => c.id === id); if (!c) return { ok: false, reason: 'That contract has ended' }; if (on) c.last = true; else delete c.last; return { ok: true }; }
 export const destName = id => { const d = DESTS.find(d => d.id === id); return d ? d.name : CITY[id] ? CITY[id][0] : id; };
 
@@ -417,11 +422,11 @@ export function flightTick(g, dm) { // waiting arrivals run out of patience
 export function contractDay(g) { // midnight review
   eveningTimes(g);
   const st = g.state, done = []; let paid = 0;
-  for (const c of st.contracts.slice()) {
+  for (const c of st.contracts.slice()) { if (c.ask) { delete c.ask; g.log('info', AIRLINES[c.airline].name + ' heard nothing against it and stays for the new term.'); }
     c.daysLeft = Math.max(0, Math.ceil((c.ends - st.time) / 1440)); const A = AIRLINES[c.airline].name;
     if (c.daysLeft <= 0) { // to the end: the bonus, and another term if both sides want one
       const b = bonusOf(c), go = !c.last && c.happy >= 45; earn(g, 'bonus', b); c.earned = Math.round((c.earned || 0) + b); paid += b; done.push(A);
-      if (go) { c.fee = renewFee(c); c.ends = st.time + AGAIN * 1440; c.daysLeft = c.term = AGAIN; c.renewed = (c.renewed || 0) + 1; g.log('good', A + ' completed its contract, bonus ' + money(b) + ', and signed for ' + AGAIN + ' more days at ' + money(c.fee) + ' a turn.'); }
+      if (go) { c.ask = { fee: c.fee, bonus: b }; c.fee = renewFee(c); c.ends = st.time + AGAIN * 1440; c.daysLeft = c.term = AGAIN; c.renewed = (c.renewed || 0) + 1; g.log('good', A + ' completed its contract, bonus ' + money(b) + '. It would like ' + AGAIN + ' more days at ' + money(c.fee) + ' a turn.'); }
       else { past(g, c, (c.last ? 'Completed' : 'Completed, but too unhappy to renew') + ', bonus ' + money(b)); st.contracts.splice(st.contracts.indexOf(c), 1); g.log(c.last ? 'good' : 'warn', A + ' completed its contract, bonus ' + money(b) + (c.last ? '.' : ', and did not renew.')); } }
     else if (c.happy < 18) { const f = penaltyOf(c); past(g, c, 'Pulled out early, penalty ' + money(f)); st.contracts.splice(st.contracts.indexOf(c), 1); spend(g, 'penalties', f, A + ' pulled out'); g.log('bad', A + ' has pulled out: too many bad days. Penalty ' + money(f) + '.'); g.emit({ type: 'alert', text: A + ' pulled out early. That cost you ' + money(f) + '.' }); news(g, 'pullout', { airline: A }); addRating(g, -1.5); }
     else if (c.happy > 84 && ++c.streak >= 3 && c.perDay < (c.size === 'L' ? 4 : 7) && needsFor(g, { type: c.type, perDay: 1, night: c.night }).every(n => n.ok)) { c.streak = 0; c.perDay++; const s = makeSlots(g, 1, c.night, c.type)[0]; c.slots.push(s); c.slots.sort((a, b) => a - b); c.due.push(Math.floor(st.time / 1440) * 1440 + s + (s < 60 ? 1440 : 0)); g.log('good', A + ' is happy here and adds a daily flight.'); news(g, 'more', { airline: A, dest: destName(c.dest) }); }

@@ -1,5 +1,5 @@
 // Money, fuel market, rating, levels, goals and advice.
-import { taxiSnow } from './sweep.js';
+import { taxiSnow, taxiShut } from './sweep.js';
 import { incidentNote } from './incident.js';
 import { N, ITEMS, LEVELS, UPGRADES, AIRCRAFT, G, AIRLINES, SPECIALS, isHangar } from '../config.js';
 import { clamp, rnd, rr, chance, money, shortMoney, effLen } from './util.js';
@@ -171,7 +171,7 @@ export function adviceTick(g) {
   if (g.x.runwayBusy > 2.8) add('rwyb', 'warn', 'Aircraft are queuing for the runway. Add exits near the end, or a second runway.');
   if (g.x.crewWait > 30) add('crew', 'warn', 'Aircraft are waiting for a free ' + g.x.crewKind + '. More ground crews would help.');
   for (const r of g._rws) if (r.snowed && r.plough !== 'coming' && r.plough !== 'working') add('snowed' + r.id, 'bad', 'Runway ' + r.names.join('/') + ' is closed by snow. Plow it to reopen.', ...mid(r)); else if ((r.snow || 0) > .3 && !(g._byKind.snow && st.autoPlough !== false)) add('rwsnow' + r.id, 'warn', 'Snow is building up on runway ' + r.names.join('/') + '. It closes at half cover.', ...mid(r));
-  if (!g.x.tw && !(g._byKind.snow && st.autoPlough !== false) && taxiSnow(g) > .5) add('twsnow', 'warn', 'Deep snow on the taxiways. Everybody taxies slowly until it is plowed.');
+  if (!g.x.tw) { if (taxiShut(g)) add('twsnow', 'bad', 'The taxiways are closed by snow. Plow them to reopen.'); else if (!(g._byKind.snow && st.autoPlough !== false) && taxiSnow(g) > .3) add('twsnow', 'warn', 'Snow is building up on the taxiways. They close at half cover.'); }
   const wx = st.weather; if (!g._byKind.snow && wx.snowDepth > .15 && st.level > 1) add('snow', 'warn', 'Snow is slowing every turnaround. Winter operations would help.');
   if (!g._rws.some(r => r.ils) && g.x.wx.nxt && (g.x.wx.nxt.kind === 'fog') && st.level > 1) add('ils', 'warn', 'Fog is in the forecast and no runway has an ILS.');
   { const w = fullness(g)[0]; if (w && w.v > 1.08 && w.k !== 'term') add('over', 'warn', 'You are overbooked: more flights than your ' + w.name + ' can handle. Build more, or let an airline go. That costs nothing now.'); }

@@ -99,6 +99,14 @@ export function ringD(o, rot) {
   const out = [], put = (a, b) => { if (!((a - 1 - b) & 1)) out.push([(a - 1 - b) / 2, (a - 1 + b) / 2]); }, all = rot < 0, k = rot & 3, a1 = o.da + o.dA, b1 = o.db + o.dB;
   if (all || k === 0) for (let b = o.db; b <= b1; b++) put(a1 + 1, b); if (all || k === 2) for (let b = o.db; b <= b1; b++) put(o.da - 1, b); if (all || k === 1) for (let a = o.da; a <= a1; a++) put(a, b1 + 1); if (all || k === 3) for (let a = o.da; a <= a1; a++) put(a, o.db - 1); return out;
 }
+// The ends of a terminal where a wing carries on: [1] the end its front has on the left hand side as drawn (+90 degrees), [0] the other. The roofs do not match there,
+// so a pavilion stands on the last bay (renderer.knots). A wing counts when it covers the middle of that end, wherever it is lined up.
+const runsOn = (q, fx, fy) => { if (q.ax !== undefined) return true; const t = (isDiag(q) ? q.dA > q.dB ? 1 : 3 : q.w > q.h ? 0 : 2) * Math.PI / 4; return Math.abs(Math.cos(t) * fx + Math.sin(t) * fy) < .1; }; // away from the end, not across it
+export function wingEnds(objects, o) {
+  const a = face8(o.rot || 0) * Math.PI / 4, dg = isDiag(o), k = dg ? UNIT : 1, w = dg ? o.dA * k : o.w, h = dg ? o.dB * k : o.h, side = (o.rot || 0) & 1, D = side ? h : w, L = side ? w : h, [cx, cy] = centreOf(o), fx = Math.cos(a), fy = Math.sin(a), out = [];
+  for (const e of [0, 1]) { const s = e ? 1 : -1, at = d => { const u = d * (dg ? .943 : 1) - D / 2, v = s * (L / 2 + .08); return [cx + fx * u - fy * v, cy + fy * u + fx * v]; }; let n = 0; for (const d of [.7, 1, 1.3, 1.6]) { const [x, y] = at(d); for (const id in objects) { const q = objects[id]; if (/^concourse/.test(q.type) && runsOn(q, fx, fy) && Math.abs(q.x - x) < 9 && Math.abs(q.y - y) < 9 && (isSlant(q) ? insideD(q, x, y) : x > q.x && x < q.x + q.w && y > q.y && y < q.y + q.h)) { n++; break; } } } if (n > 1) out.push(e); }
+  return out;
+}
 // do two turned buildings share a stretch of wall?
 export function sharesWall(p, q) { const ov = (a, A, b, B) => Math.min(a + A, b + B) - Math.max(a, b), u = ov(p.da, p.dA, q.da, q.dA), v = ov(p.db, p.dB, q.db, q.dB); return u === 0 && v > 0 || v === 0 && u > 0; }
 // A straight building and one at 45 degrees that share a corner leave a wedge between their walls. Where that is, and which eighth of the compass it

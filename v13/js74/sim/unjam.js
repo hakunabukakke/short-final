@@ -29,6 +29,7 @@ export function unjam(g, act) { // once a second. act: what aircraft.js lets us 
   }
   late.sort((a, b) => a.jp[2] - b.jp[2] || a.id - b.id); let done = 0;
   for (const a of late) { const { l, end } = chainOf(g, a), t = sim - a.jp[2];
+    { const e = l[l.length - 1]; if (end === 'free' && e !== a && !(e.jp && sim - e.jp[2] > SOON)) continue; } // whoever is at the head has only just stopped, to line up say: that is a queue
     if (end === 'loop') { const o = crosser(g, l) || l.slice().sort((p, q) => (q.phase === 'taxi_in') - (p.phase === 'taxi_in') || p.ord - q.ord)[0]; note(g, 'loop', l); act.pass(o); D.jamLoop = (D.jamLoop || 0) + 1; done = 1; break; }
     if (end === 'gate') { const w = l[l.length - 1]; note(g, 'gate', l); if (act.gate(w)) D.jamGate = (D.jamGate || 0) + 1; else { act.tow(w); D.jamTow = (D.jamTow || 0) + 1; } done = 1; break; }
     if (t > (end === 'moves' ? LONG * 2 : LONG) && !(end === 'moves' && a.phase === 'pushback')) { /* at its stand it is in nobody's way */ const o = end === 'free' ? l[l.length - 1] : a; note(g, end, l); act.pass(o); D.jamLong = (D.jamLong || 0) + 1; done = 1; break; }

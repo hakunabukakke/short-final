@@ -1,6 +1,8 @@
 // Runways that cross. Each keeps its own traffic (rw.user, rw.next ...); the place where they meet is shared, and is looked at in time:
 // from when to when will somebody be in it? A landing that is on its way comes first. A departure starts when it will be through with room
 // to spare, an arrival is only cleared for a moment when nobody else is in there, and one that still finds it taken goes around.
+// One at a time (13.72): the time of a take-off counts from the start of its roll, that of a landing from the threshold, until it is through the crossing, or
+// down to taxi speed short of it. So nobody begins on one runway while somebody is still at it on the other.
 import { AIRCRAFT, vTd, vRot, landRoll, takeRoll } from '../config.js';
 import { idx, LEN } from './util.js';
 import { AXIS, tilesOf, rwOrg, rwAlong, rwLat } from './geom.js';
@@ -34,6 +36,13 @@ function rollTo(c, s, v, br, m0, m1, cap = 99) {
 const TD = 5.2, qOf = (C, act) => act ? C.rw.len - C.p : C.p, brake = (rw, t) => { const v = vTd(t), roll = Math.min(landRoll(t), Math.max(3, rw.len - TD - 1.6)); return (v * v - 1) / (2 * roll); };
 // A landing that is u tiles past the threshold (below nought: still out), with its way in.
 function landing(g, C, type, act, u, c, r, roll) {
+  const l = there(g, C, type, act, u, c, r, roll), v = vTd(type), thr = u >= 0 ? 0 : Math.max(0, -3 - u) / (v + 1.4) + (Math.min(0, -3 - u) + 3) / (v + .35); if (l) return [Math.min(l[0], thr), l[1]];
+  const q = qOf(C, act), h = C.h + LEN(type) / 2; if (roll) return roll.v > SLOW && !r && roll.ahead ? [0, slowed(c, roll.s, roll.v, brake(C.rw, type))] : null;
+  return u < q + h && q + h > TD ? [thr, thr + (TD - Math.max(0, Math.min(TD, u))) / (v + .35) + slowed(c, 0, v, brake(C.rw, type))] : null;
+}
+const SLOW = 2.4;
+function slowed(c, s, v, br) { let t = 0; while (s < c.len && t < 40 && v > SLOW) { const vt = Math.max(.3, speedAt(c, s)); v = v > vt ? Math.max(vt, v - (v > 3 && br ? br : 3.2) * .1) : Math.min(vt, v + .14); s += v * .1; t += .1; } return t; } // it keeps its speed up as far as its exit
+function there(g, C, type, act, u, c, r, roll) {
   const h = C.h + LEN(type) / 2, q = qOf(C, act), v = vTd(type); if (roll) { if (!r) return null; if (roll.s > r[1] + LEN(type) / 2) return null; const [a, b] = rollTo(c, roll.s, roll.v, brake(C.rw, type), r[0] - LEN(type) / 2, r[1] + LEN(type) / 2, roll.cap); return [a, b]; }
   const far = Math.max(0, -3 - u) / (v + 1.4), near = Math.max(0, u + 3), air = k => k <= -3 ? Math.max(0, k - u) / (v + 1.4) : far + Math.max(0, k + 3 - near) / (v + .35), at = air(TD);
   if (q - h < TD) { if (u > q + h) return null; const t0 = u >= q - h ? 0 : air(q - h); if (q + h <= TD) return [t0, air(q + h)]; return [t0, r ? at + rollTo(c, 0, v, brake(C.rw, type), 0, r[1] + LEN(type) / 2)[1] : air(q + h)]; }
@@ -41,12 +50,13 @@ function landing(g, C, type, act, u, c, r, roll) {
 }
 function leaving(C, type, act, u, v = 0, t = 0) { // a departure at u, rolling at v
   const h = C.h + LEN(type) / 2, q = qOf(C, act); if (u > q + h) return null; const vr = vRot(type), a = vr * vr / (2 * Math.max(3, Math.min(takeRoll(type), C.rw.len - 4) - .5)), lag = Math.max(0, .26 - t * .5);
-  const when = d => { if (d <= 0) return 0; const run = Math.max(0, (vr * vr - v * v) / (2 * a)); return lag + (d < run ? (Math.sqrt(v * v + 2 * a * d) - v) / a : Math.max(0, vr - v) / a + (d - run) / (Math.max(v, vr) + .8)); }; return [when(q - h - u), when(q + h - u)];
+  const when = d => { if (d <= 0) return 0; const run = Math.max(0, (vr * vr - v * v) / (2 * a)); return lag + (d < run ? (Math.sqrt(v * v + 2 * a * d) - v) / a : Math.max(0, vr - v) / a + (d - run) / (Math.max(v, vr) + .8)); }; return [0, when(q + h - u)]; // from the start of the roll
 }
 // From when to when somebody already cleared is in the crossing.
 export function stay(g, x, C) {
   const p = x.phase, L = LEN(x.type) / 2; if (x.ghost || x.xh) return null; if (p === 'takeoff' || p === 'climb') return x.runway === C.rw.id && x.z < 3 ? leaving(C, x.type, x.act, x.u, x.speed, x.t) : null;
   if (p === 'approach' || p === 'flare') { if (x.runway !== C.rw.id) return null; const c = pathFor(g, x); return c && landing(g, C, x.type, x.act, x.u + (x.dq || 0), c, pathIn(g, x, c, C)); }
+  if (p === 'rollout' && x.runway === C.rw.id && x.speed > SLOW && !x.towed && x.halt === undefined) { const c = pathFor(g, x), r = c && pathIn(g, x, c, C); if (c && !r) { const q = qOf(C, x.act), at = rwAlong(C.rw, x.x, x.y), u = x.act ? C.rw.len - at : at; return u < q ? landing(g, C, x.type, x.act, u, c, null, { s: x.s, v: x.speed, cap: 99, ahead: 1 }) : null; } }
   if (!x.path || !x.zones || p === 'pushback' && !x.stage) return null; let k = -1; for (let i = x.zr; i < x.zones.length && i < Math.max(x.zg, p === 'pushback' ? x.zones.length : 0); i++) if (x.zones[i].r === C.rw.id) k = i; if (k < 0) return null;
   const c = pathFor(g, x), r = pathIn(g, x, c, C); if (!r || x.s - L > r[1] || r[0] > x.zones[k].b + 1) return null; if (x.halt !== undefined) return x.halt + L > r[0] ? [0, 1e3] : null;
   const [a, b] = p === 'rollout' ? landing(g, C, x.type, x.act, 0, c, r, { s: x.s, v: x.speed, cap: x.towed ? 1.35 : 99 }) || [0, 0] : rollTo(c, x.s, x.speed, 0, r[0] - L, r[1] + L, x.towed ? 1.35 : 99); return [a, r[1] + L > c.len - .3 && p !== 'taxi_in' && p !== 'rollout' && p !== 'pushback' ? 1e3 : b];
@@ -89,7 +99,7 @@ export function mayEnter(g, x, z, c) {
 // May an arrival be cleared now, u0 tiles out, along this way in? Returns the reason why not.
 export function mayLand(g, x, rw, c, u0) {
   for (const C of crossesOf(g, rw)) {
-    if (wants(g) === C.by.id && !x.emerg) return 'Plows are waiting to cross'; const r = landing(g, C, x.type, rw.active, u0, c, stretch(g, c, C)); if (!r) continue; const l = others(g, C, x), o = meets(l, r[0], r[1], .7); if (o) return 'Spacing with ' + (o[2] ? o[2].flight : 'the plows') + ' on crossing runway ' + nameOf(C.by);
+    if (wants(g) === C.by.id && !x.emerg) return 'Plows are waiting to cross'; const r = landing(g, C, x.type, rw.active, u0, c, stretch(g, c, C)); if (!r) continue; const l = others(g, C, x), o = meets(l, r[0], r[1], 1); if (o) return 'Spacing with ' + (o[2] ? o[2].flight : 'the plows') + ' on crossing runway ' + nameOf(C.by);
     const w = g.x.xw && g.x.xw[C.key]; if (w && !x.emerg && g.x.sim - w.seen < 1 && (g.x.xl || {})[C.key] === 'a') { // one lands, one leaves: somebody is waiting to go through
       const D = g._xOf.get(C.by.id).find(q => q.key === C.key); let t = 0; for (const e of [...l, ...others(g, D, x)]) if (e[1] < 900 && e[0] < r[0]) t = Math.max(t, e[1]); if (r[0] < t + w.need + .8) return 'Leaving a gap for a departure on crossing runway ' + nameOf(C.by); }
   } return null;
@@ -98,7 +108,7 @@ export function cleared$(g, rw, c) { for (const C of crossesOf(g, rw)) if (stret
 // On final. Close in: is it safe to go on? (true: go around). Further out: is it worth easing off?
 export function finalCheck(g, x, rw, close) {
   for (const C of crossesOf(g, rw)) { const r = stay(g, x, C); if (!r) continue;
-    for (const [a, b, o] of others(g, C, x)) { if (!(r[0] - (close ? .1 : .6) < b && a < r[1] + (close ? .1 : .6))) continue; if (o && (o.phase === 'approach' || o.phase === 'flare') && (close ? o.u < -1 && a > r[0] : a > r[0] || a === r[0] && o.id > x.id)) continue; return true; } } return false;
+    for (const [a, b, o] of others(g, C, x)) { if (!(r[0] - (close ? o && o.phase === 'rollout' ? -.9 : .1 : .8) < b && a < r[1] + (close ? .1 : .6))) continue; if (o && (o.phase === 'approach' || o.phase === 'flare') && (close ? o.u < -1 && a > r[0] : a > r[0] || a === r[0] && o.id > x.id)) continue; return true; } } return false;
 }
 // The planner: landing on this runway at s keeps the ones across it closed for a moment.
 export const besides = (g, rw) => crossesOf(g, rw).map(C => C.by);

@@ -124,7 +124,7 @@ function seasonStrip(ui) {
 }
 function runwayTable(ui) {
   const box = h('div', { class: 'rcond' }), auto = toggle('Plow automatically', false, v => { ui.act('setAutoPlough', v); }, 'Your crews go out as soon as a runway needs it.'), inp = auto.querySelector('input');
-  const tn = bar('snowb'), ts = h('span', { class: 'rst' }), tb = btn('Plow', () => ui.sweep()), taxi = h('div', { class: 'rrow' }, h('div', { class: 'rhead' }, h('span', { class: 'rnm' }, h('b', { text: 'Taxiways' })), ts), h('div', { class: 'meters' }, h('span', { text: 'Snow' }), tn, h('span', { class: 'num' })), tb);
+  const tn = bar('snowb'), ts = h('span', { class: 'rst' }), tb = btn('Plow', () => ui.sweep()), taxi = h('div', { class: 'rrow' }, h('div', { class: 'rhead' }, h('span', { class: 'rnm' }, h('b', { text: 'Taxiways and ramps' })), ts), h('div', { class: 'meters' }, h('span', { text: 'Snow' }), tn, h('span', { class: 'num' })), tb);
   const el = h('div', { class: 'rwrap' }, box, taxi, auto);
   el.up = () => {
     const st = ui.game.state, R = activeRunways(st), own = Object.values(st.objects || {}).some(o => o.type === 'snow');
@@ -137,7 +137,7 @@ function runwayTable(ui) {
       set(n.stt, p === 'working' ? 'Plow on the runway' : p === 'coming' ? 'Plow on its way' : r.snowed ? 'Closed, snowed in' : r.closed ? 'Closed' : `Open, braking ${braking(c).toLowerCase()}`); cls(n.stt, 'neg', r.snowed && p === 'none');
       set(n.b.lastChild, p === 'working' ? 'Working' : p === 'coming' ? 'Coming' : cost && s >= .08 ? 'Plow ' + moneyS(cost) : 'Plow'); n.b.disabled = p !== 'none' || s < .08; cls(n.b, 'primary', !n.b.disabled && (r.snowed || s > .3));
     });
-    { const s = ui.game.taxiSnow(), W = !!ui.game.x.tw, c = ui.game.sweepCost(); tn.set(s); cls(tn, 'low', s > .5); set(ts, W ? 'Plows at work' : s > .45 ? 'Deep, everybody taxies slowly' : s > .2 ? 'Some snow' : 'Clear'); set(tb.lastChild, W ? 'Working' : c && s >= .13 ? 'Plow ' + moneyS(c) : 'Plow'); tb.disabled = W || s < .13; cls(tb, 'primary', !W && s > .4); show(taxi, s > .02 || W || snowy(st)); }
+    { const s = ui.game.taxiSnow(), W = !!ui.game.x.tw, c = ui.game.sweepCost(); tn.set(s); cls(tn, 'low', s > .5); set(ts, W ? 'Plows at work' : ui.game.taxiShut() ? 'Closed, snowed in' : s > .2 ? 'Open, everybody taxies slowly' : 'Clear'); set(tb.lastChild, W ? 'Working' : c && s >= .13 ? 'Plow ' + moneyS(c) : 'Plow'); tb.disabled = W || s < .13; cls(tb, 'primary', !W && s > .4); show(taxi, s > .02 || W || snowy(st)); }
     const cold = snowy(st) || R.some(r => r.snow > .02); show(auto, cold); cls(el, 'warm', !cold); auto.set(own && st.autoPlough !== false); inp.disabled = !own; cls(auto, 'off', !own); set(auto.querySelector('small'), own ? 'Your crews go out as soon as a runway needs it.' : 'Needs Winter operations, under Services.');
   };
   return el;

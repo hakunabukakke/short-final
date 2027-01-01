@@ -167,7 +167,7 @@ export function route(g, starts, goals, size, avoid, own = 0) { // own: the airc
 }
 function search(g, starts, goals, size, avoid, own) {
   const P = g._park, shut = t => P && P.has(t) && P.get(t) !== own;
-  const gr = graphOf(g), { ground } = g.state, { links } = gr, Q = g._q; FLOW = g.x.flow; CLOSING = g._rsv || null; stampN++; hn = 0;
+  const gr = graphOf(g), { ground } = g.state, { links } = gr, Q = g._q; FLOW = g.x.flow; CLOSING = g._rsv || null; SNOW = g.state.tsnow || null; stampN++; hn = 0;
   REL0 = Infinity; for (const s of starts) if (s.cost < REL0) REL0 = s.cost;
   for (const s of starts) {
     const k = s.tile * 16 + (s.mode ? 8 : 0) + s.dir;
@@ -198,7 +198,7 @@ function search(g, starts, goals, size, avoid, own) {
       if (gr.nips.size && gr.nips.has(t) && prev[k] >= 0 && !(prev[k] >> 3 & 1)) continue; // that bit of ramp is for its own stand, nobody cuts the corner over it
       for (let m = 0; m < 8; m++) {
         const tn = turn8(dir, m); if (tn > 3) continue; let c = kk + STEP[m] + TURN[tn] * tc, nt;
-        if (!(lk >> m & 1)) { const cr = gr.cross.get(t * 8 + m); if (!cr || cr.rw === avoid) continue; nt = cr.to; c += 11; }
+        if (!(lk >> m & 1)) { const cr = gr.cross.get(t * 8 + m); if (!cr || cr.rw === avoid) continue; nt = cr.to; c += 11 + Math.min(26, 4.5 * ((g._depLoad && g._depLoad.get(cr.rw) || 0) + (g._arrLoad && g._arrLoad.get(cr.rw) || 0))); } // across a busy runway: only when there is no other way worth taking
         else { nt = idx(x + D8[m][0], y + D8[m][1]); if (gr.strip.has(nt)) c += 2.5; }
         if (!shut(nt)) relax(nt * 16 + m, c + busy(Q, nt, m, c));
       }
@@ -211,12 +211,12 @@ function search(g, starts, goals, size, avoid, own) {
 let REL = null, LOOK = 0, RELT = 0, REL0 = 0; const RV = 1.6;                      // when each tile comes free, seconds from now; when the one asking sets off; tiles a second
 export function lookingAhead(rel, t0, fn, own = -1) { REL = rel; LOOK = own; RELT = t0; try { return fn(); } finally { REL = null; LOOK = 0; } }
 function busy(Q, t, m, at) { // prefer pavement nobody has claimed, avoid head-on claims, keep to the usual direction of travel
-  const f = FLOW[t]; let c = f !== undefined && turn8(f, m) > 2 ? .4 : 0; if (CLOSING && CLOSING.has(t)) c += 60; /* the crews are waiting for it: only when there is no other way */ const q = Q.get(t); if (!q) return c;
+  const f = FLOW[t]; let c = f !== undefined && turn8(f, m) > 2 ? .4 : 0; if (CLOSING && CLOSING.has(t)) c += 60; /* the crews are waiting for it: only when there is no other way */ if (SNOW && SNOW[t] >= 100) c += 60; /* nor through deep snow */ const q = Q.get(t); if (!q) return c;
   if (REL) { const r = REL.get(t); if (r > 0) { const w = (r - RELT) * RV - (at - REL0); if (w > 0) c += Math.min(w, 40); } let n = 0; for (const e of q) if (turn8(e.d, m) > 2) n++; return c + Math.min(n, 3) * .25; }
   if (!HEAD) return c; for (const e of q) c += turn8(e.d, m) > 2 ? HEAD : .3;
   return Math.min(c, HEAD > 2 ? 9 : 5);
 }
-let FLOW = {}, CLOSING = null;
+let FLOW = {}, CLOSING = null, SNOW = null;
 
 // ---- smooth paths ------------------------------------------------------------------------------
 // wp: [[x, y, r], ...] corner points with a rounding radius. The sampled path is rebuilt from wp after loading.
