@@ -395,7 +395,7 @@
 
 /* ---- the player in the tower: flight strips */
 .bay { position: absolute; left: calc(4px + var(--sl)); right: calc(58px + var(--sr)); bottom: calc(66px + var(--sb)); max-width: 420px; pointer-events: none; } .bay > * { pointer-events: auto; }
-.strips { display: flex; flex-direction: column; gap: 3px; pointer-events: none; } .strip { pointer-events: auto; position: relative; display: flex; align-items: stretch; height: 46px; background: #f7f2e2; border-left: 7px solid #2f6fb0; border-radius: 3px; box-shadow: 0 0 0 1px var(--edge), 0 2px 5px rgba(20, 18, 14, .35); overflow: hidden; }
+.strips { position: relative; pointer-events: none; } .strip { pointer-events: auto; position: absolute; left: 0; right: 0; transition: bottom .16s; display: flex; align-items: stretch; height: 46px; background: #f7f2e2; border-left: 7px solid #2f6fb0; border-radius: 3px; box-shadow: 0 0 0 1px var(--edge), 0 2px 5px rgba(20, 18, 14, .35); overflow: hidden; }
 .strip.arr { border-left-color: #d9a520; } .strip.cross { border-left-color: #8d8a80; } .strip.app, .strip.fin { border-left-color: #7a4fb0; } .strip.push, .strip.give { border-left-color: #3f8f4a; } .strip.emerg { border-left-color: var(--red); background: #fbdcd6; } .strip.urgent { background: #fff6bf; }
 .swho { flex: 1; min-width: 0; padding: 0 6px; display: flex; flex-direction: column; justify-content: center; text-align: left; background: none; border: 0; color: var(--ink); font: 12px/1.25 var(--body); } .swho > span { display: flex; gap: 6px; align-items: baseline; min-width: 0; } .swho b { font: 700 14px/1.2 var(--mono); white-space: nowrap; } .swho small { font-size: 11px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .swho small.st { font-size: 12px; color: var(--ink); } .swho small.ok { color: #1f6a25; } .swho small.near { color: #8a5200; font-weight: 700; } .swho small.bad { color: var(--red); font-weight: 700; }
@@ -408,8 +408,8 @@
 [data-layout=desk] .bay { left: 146px; right: auto; bottom: 14px; width: 420px; } [data-layout=land] .bay { left: calc(var(--rail) + var(--ed) + 8px); right: auto; width: 360px; bottom: calc(6px + var(--sb)); }
 
 /* tapped on the ground: its strip, apart from those of the others */
-.strip.mine { height: 52px; margin-top: 4px; box-shadow: 0 0 0 2px #ffd84a, 0 3px 9px rgba(20, 18, 14, .5); } .strip.info { border-left-color: #8d8a80; } .strip.mine .sno.more { color: var(--mut); }
-.ui .bayn { background: none; border: 0; padding: 0 6px; height: 34px; } .ui .bayn.some { background: #f2c230; color: #1b1a17; font-weight: 700; border-radius: 3px; height: 28px; }
+.strip.mine { height: 52px; margin: 0; left: 2px; right: 2px; box-shadow: 0 0 0 2px #ffd84a, 0 3px 9px rgba(20, 18, 14, .5); } .strip.info { border-left-color: #8d8a80; } .strip.mine .sno.more { color: var(--mut); }
+.bayn { padding: 0 6px; }
 /* name plates with the tower in hand */
 #labels .tag.ask{background:#f2c230;color:#1b1a17;box-shadow:0 0 0 1px #1b1a1799;animation:ask 1.4s ease-in-out infinite}
 #labels .tag.now{background:#ff8b5e}
@@ -503,3 +503,7 @@ body.y28:not(.inmenu) .tb { text-shadow: 0 1px 1px rgba(0, 0, 0, .7); font-size:
 body.y28:not(.inmenu) .tabs { background: rgba(90, 60, 22, .42) !important; }
 body.y28:not(.inmenu) .tray .tb, body.y28:not(.inmenu) .pback { text-shadow: none; }
 body.y28:not(.inmenu) #area { filter: sepia(.5) saturate(.95) contrast(.96); } body.y28 #labels .tag { font: 400 10.5px/12px 'Elite Text', monospace; color: #2b1d10; background: #f3e5bce8; border-left-width: 4px; box-shadow: 0 1px 2px #2b1d1066; } body.y28 #labels .tag.on { background: #fff6d8; color: #2b1d10; box-shadow: 0 0 0 1px #a32c1c; } body.y28 #labels .code { font: 400 11px/1 'Elite Text', monospace; color: #2b1d10; background: #f3e5bcd0; } body.y28 #labels .code.off { color: #fff; } body.y28 #labels .pop { font: 400 14px/1 'Elite Head', monospace; }
+/* the ground in one button, and who is cleared to land as a row of tags */
+.ui .bayg { position: absolute; left: 0; right: 0; bottom: 3px; height: 48px; display: flex; align-items: center; justify-content: center; gap: 9px; pointer-events: auto; background: #f2c230; color: #1b1a17; border: 1px solid var(--edge); border-radius: 5px; font: 400 21px/1 var(--pix); box-shadow: 0 2px 6px rgba(20, 18, 14, .35); } .bayg:active { background: #d9a91c; }
+.finals { position: absolute; left: 0; right: 0; display: flex; gap: 4px; padding-bottom: 4px; overflow: hidden; } .ui .finals button { pointer-events: auto; height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 7px; font: 400 12px/1 var(--mono); color: #fff; background: rgba(23, 33, 46, .92); border: 0; border-left: 4px solid #d9a520; border-radius: 0 4px 4px 0; } .finals b { font-weight: 700; } .finals span { color: var(--amber); }
+.manned .goal, .manned .alerts { display: none !important; } [data-layout=phone].manned .notices { top: calc(54px + var(--st)); }
