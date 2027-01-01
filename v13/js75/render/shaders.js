@@ -22,7 +22,7 @@ const TEXEL = `uvec4 texel(int page, ivec2 p){ vec4 t; if(page==0) t=texelFetch(
 bool none(int page, uvec4 t){ return page==4 ? t.a==0u : t.r==0u; }`;
 const COMMON = `
 uniform highp sampler2D uTex0, uTex1, uTex2, uTex3, uTex4, uTex5, uTex6, uTex7, uTex8, uTex9; uniform sampler2D uPal; uniform sampler2D uNoise; uniform sampler2D uLm, uLd; uniform float uTwo; uniform vec2 uLo, uLs;
-uniform vec3 uAmb, uShT; uniform float uNight, uSnow, uWet, uTime; uniform vec2 uCloud, uView; uniform float uCloudAmt; uniform vec4 uSea, uLand; uniform vec4 uRw[12]; uniform highp sampler2D uTs;
+uniform vec3 uAmb, uShT; uniform float uNight, uSnow, uWet, uTime; uniform vec2 uCloud, uView; uniform float uCloudAmt; uniform vec4 uSea, uLand; uniform vec4 uRw[12]; uniform vec2 uPl[3]; uniform int uPi; uniform highp sampler2D uTs;
 ${TEXEL}
 float bayer(ivec2 p){ vec2 a=vec2(p&3); vec2 h=floor(a*0.5); return fract(h.x*0.5+h.y*h.y*0.75)*0.25+fract(a.x*0.5+a.y*a.y*0.75); }
 `;
@@ -46,8 +46,11 @@ vec3 shade(uvec4 t, vec2 w){
     if(md==6) dry*=0.25; vec3 gc=mix(mix(c,L*vec3(1.02,1.045,0.76),md==6?0.12:0.42),L*vec3(1.17,1.08,0.76),dry)*(0.90+0.14*n2+0.09*n3);
     c=mix(c*(0.90+0.13*n2+0.07*n3),gc,gr); L=dot(c,vec3(0.3,0.6,0.1));
     vec3 s=c*vec3(0.94,1.03,0.88)*uSea.x+c*uSea.y+mix(c,L*vec3(1.26,1.08,0.62),0.55)*uSea.z+mix(c,L*vec3(1.18,1.05,0.78),0.80)*uSea.w; s=mix(s,vec3(dot(s,vec3(0.3,0.6,0.1))),md==6?0.0:uLand.w)*mix(uLand.rgb,vec3(1.0),md==6?0.6:0.0); c=mix(c,s,gr); }
-  if(md>=8){ vec4 R=uRw[md-8]; float ax=floor(R.x*0.5), am=R.x-ax*2.0; vec2 q=vec2(w.x/48.0+w.y/24.0, w.y/24.0-w.x/48.0)*0.5; float u=ax<0.5?q.x:ax<1.5?q.y:ax<2.5?(q.x+q.y)*0.70711:(q.x-q.y)*0.70711; float e=texture(uNoise,iso/60.0).b*0.35, dr=R.w>500.0?1.0:R.w<-500.0?-1.0:0.0, l=(ax<0.5?q.y:ax<1.5?q.x:ax<2.5?(q.y-q.x)*0.70711:(q.x+q.y)*0.70711)-(R.w-dr*1000.0), lag=l<-0.26?0.0:l>0.26?0.9:1.8;
-    if(u>R.y+e+(dr<-0.5?lag:0.0)&&u<R.z-e-(dr>0.5?lag:0.0)) am=min(am,0.05);                                              // only where each of the ploughs has been
+  if(md>=8){ vec2 q=vec2(w.x/48.0+w.y/24.0, w.y/24.0-w.x/48.0)*0.5; float am=9.0;
+    for(int i=0;i<12;i++){ vec4 R=uRw[i]; if(R.z<=R.y) continue; float ax=floor(R.x*0.5), u=ax<0.5?q.x:ax<1.5?q.y:ax<2.5?(q.x+q.y)*0.70711:(q.x-q.y)*0.70711, l=(ax<0.5?q.y:ax<1.5?q.x:ax<2.5?(q.y-q.x)*0.70711:(q.x+q.y)*0.70711)-R.w;
+      if(i!=md-8&&(abs(l)>0.80||u<R.y||u>R.z)) continue; float s=R.x-ax*2.0;                                              // where two cross, whichever is cleaner
+      if(i==uPi){ vec2 C=uPl[l<-0.26?0:l>0.26?2:1]; float e=(texture(uNoise,iso/60.0).b-0.5)*0.16; if(u>C.x+e&&u<C.y-e) s=min(s,0.05); } am=min(am,s); } // only where each of the blades has been
+    if(am>8.0) am=0.0;
     float n=texture(uNoise, iso/300.0).g, h=texture(uNoise, iso/90.0).b; float a=mix(am*1.25,uSnow*1.35,gr), k=smoothstep(0.0,0.35,a-(n*0.6+h*0.4)+0.12); c=mix(c,vec3(0.82,0.87,0.95)*(0.90+0.14*h),k*mix(0.70,0.92,gr)); }
   else if(md==1){ vec2 q=vec2(w.x/48.0+w.y/24.0, w.y/24.0-w.x/48.0)*0.5; float h=texture(uNoise, iso/96.0).b, n=texture(uNoise, iso/420.0).g, s=texelFetch(uTs,clamp(ivec2(floor(q+(vec2(h,n)-0.5)*0.30)),ivec2(0),ivec2(95)),0).r, a=s>0.99?uSnow*0.92:s*1.275*1.05;
     if(a>0.01){ float k=smoothstep(0.0,s>0.99?0.20:0.30,a-(n*0.55+h*0.45)+0.12); c=mix(c,vec3(0.83,0.88,0.96)*(0.88+0.16*h),k*(s>0.99?0.80:0.80)); } }

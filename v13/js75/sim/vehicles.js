@@ -1,9 +1,10 @@
 // Service vehicles, landside traffic, ploughs and fire trucks.
 import { bowPoint } from './arc.js';
 import { quietAcross } from './cross.js';
+import { cityNext } from './city.js';
 import { N, G, AIRCRAFT } from '../config.js';
 import { idx, inMap, clamp, turnTo, LEN, rnd, rr, chance, pick } from './util.js';
-import { compilePath, pointAt, speedAt, corners, rwPoint, rwAlong, graphOf } from './graph.js';
+import { compilePath, pointAt, speedAt, corners, rwPoint, rwAlong, rwLat, graphOf } from './graph.js';
 import { HWY_Y } from './worldgen.js';
 import { skirt, detour, barred, standing, touches } from './skirt.js';
 import { D8, frameOf, insideD, isSlant, beside, centreOf } from './geom.js';
@@ -171,7 +172,7 @@ export function stepVehicles(g, dt) {
     if (v.delay > 0) { v.delay -= dt; continue; }
     if (v.state === 'go' || v.state === 'back' || v.state === 'drive' || v.state === 'sweep') {
       if (v.rd) { v.rd = 0; v.ox = v.oy = 0; } let c = vPath(g, v); if (!v.land && !v.inc && (v.state === 'go' || v.state === 'back') && (v.lk = (v.lk || 0) - dt) <= 0) { v.lk = .5; if (barred(g, c, v.s, 1.4)) { v.wp = detour(g, c, v.wp, v.s, v.x, v.y); v.s = 0; v.ox = v.oy = 0; v.lk = 3; c = vPath(g, v); } } // somebody has parked in its way
-      const rem = c.len - v.s; let vt = speedAt(c, v.s); if ((v.kind === 'plough' || v.kind === 'blower') && v.state === 'drive') vt = Math.min(vt, 3.4); else if (v.state === 'sweep') vt = Math.min(vt, 2.6); else if (v.town) vt *= 1.5; // lights and siren
+      const rem = c.len - v.s; let vt = speedAt(c, v.s); if ((v.kind === 'plough' || v.kind === 'blower') && v.state === 'drive') vt = Math.min(vt, 3.4); else if (v.state === 'sweep') vt = Math.min(vt, 2.6); else if (v.city) vt = Math.min(vt, 2.3); else if (v.town) vt *= 1.5; // lights and siren
       vt = Math.max(vt, .15);
       if (v.land) { if (carAhead(g, v)) vt = 0; } else { if (v.force > 0) v.force -= dt; if (v.pin) vt = 0; else if (yields(g, v, c) || v.town && carAhead(g, v)) vt = 0; }
       if (vt === 0) { v.wait += dt; if (v.land && v.wait > 7) { vt = .8; if (v.wait > 9) v.wait = 0; } } else if (v.wait > 0) v.wait = Math.max(0, v.wait - dt);
@@ -243,7 +244,7 @@ function arrive(g, v) {
 }
 
 // ---- landside ----------------------------------------------------------------------------------
-const isRoad = t => t === G.ROAD || t === G.HIGHWAY;
+export const isRoad = t => t === G.ROAD || t === G.HIGHWAY;
 export function roadTrees(g) { // shortest-path trees from both ends of the highway
   if (g._rt && g._rt.rev === g.state.mapRev) return g._rt; const { ground } = g.state, RL = graphOf(g).roads;
   const tree = s => { const p = new Int32Array(NN).fill(-2), q = [s]; p[s] = -1; for (let i = 0; i < q.length; i++) { const t = q[i], x = t % N, y = (t / N) | 0; for (let d = 0; d < 8; d++) { const nx = x + D8[d][0], ny = y + D8[d][1]; if (!inMap(nx, ny)) continue; const nt = idx(nx, ny); if (p[nt] !== -2 || !isRoad(ground[nt])) continue; if (ground[t] === G.ROAD && ground[nt] === G.ROAD ? !(RL[t] >> d & 1) : d & 1) continue; p[nt] = t; q.push(nt); } } return p; };
@@ -253,12 +254,15 @@ export function roadTrees(g) { // shortest-path trees from both ends of the high
 }
 const lane = pts => beside(pts, .2); // keep right
 const chainOf = (tree, t) => { const o = []; for (let k = t; k >= 0; k = tree[k]) o.push(k); return o; }; // t -> highway end
+export function roadPts(g, tiles) { // the right hand side of these pieces of road
+  const { bow: B, sweeps: W } = graphOf(g), L = lane(corners(tiles.map(t => { const o = B.get(t), w = o && W.trim.get(o.id); return o ? bowPoint(o, t % N + .5, Math.floor(t / N) + .5, w ? w[0] + .02 : .02, w ? w[1] - .02 : .98).slice(0, 2) : W.at.get(t) || tileC(t); }))); return L;
+}
 function newCar(g, kind, tiles, target) {
-  const { bow: B, sweeps: W } = graphOf(g), pts = lane(corners(tiles.map(t => { const o = B.get(t), w = o && W.trim.get(o.id); return o ? bowPoint(o, t % N + .5, Math.floor(t / N) + .5, w ? w[0] + .02 : .02, w ? w[1] - .02 : .98).slice(0, 2) : W.at.get(t) || tileC(t); }))); const v = newV(g, kind, pts[0][0], pts[0][1], Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0]), Math.floor(rnd(g) * 8)); v.land = true; v.wp = corners(pts); v.target = target; return v;
+  const pts = roadPts(g, tiles); const v = newV(g, kind, pts[0][0], pts[0][1], Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0]), Math.floor(rnd(g) * 8)); v.land = true; v.wp = corners(pts); v.target = target; return v;
 }
 // Through traffic, townsfolk, and people coming to and from the airport. More of them as the airport grows, few at night.
 export function spawnCars(g, dt) {
-  let n = 0; for (const v of g.state.vehicles) if (v.land) n++; const want = g._night ? 5 : 10 + Math.min(12, g._paxDay / 300); if (n < want && chance(g, dt * (n < want * .75 ? 2.4 : .6))) newTrip(g);
+  let n = 0; for (const v of g.state.vehicles) if (v.land && !v.city) n++; const want = g._night ? 5 : 10 + Math.min(12, g._paxDay / 300); if (n < want && chance(g, dt * (n < want * .75 ? 2.4 : .6))) newTrip(g);
 }
 export function seedCars(g, n) { // the road is already busy when a game starts
   for (let k = 0; k < n; k++) { const v = newTrip(g); if (!v) continue; const c = vPath(g, v), P = [0, 0]; v.s = rnd(g) * c.len * .85; pointAt(c, v.s, P); v.x = P[0]; v.y = P[1]; pointAt(c, v.s + .1, P); v.hdg = Math.atan2(P[1] - v.y, P[0] - v.x); v.sp = 2; }
@@ -271,7 +275,7 @@ function newTrip(g) {
   const way = chainOf(tree, sp.t); if (way.length < 2) return null; if (!sp.kerb && chance(g, .48)) return newCar(g, pick(g, kinds), way, null); // somebody setting out
   return newCar(g, pick(g, kinds), way.reverse(), sp);
 }
-function carArrive(g, v) { if (v.target && v.target.kerb) { v.state = 'kerb'; v.sp = 0; v.t = rr(g, 2, 6); } else v.state = 'gone'; }
+function carArrive(g, v) { if (v.city) { cityNext(g, v); return; } if (v.target && v.target.kerb) { v.state = 'kerb'; v.sp = 0; v.t = rr(g, 2, 6); } else v.state = 'gone'; }
 function carLeave(g, v) {
   const rt = roadTrees(g), t = idx(Math.floor(v.x), Math.floor(v.y)), tree = chance(g, .5) ? rt.E : rt.W; if (tree[t] === -2) { v.state = 'gone'; return; }
   const ch = chainOf(tree, t); if (ch.length < 2) { v.state = 'gone'; return; } const pts = lane(corners(ch.map(tileC))); pts[0] = [v.x, v.y, .3]; v.wp = corners(pts); v.s = 0; v.state = 'go'; v.target = null; v.wait = 0;
@@ -290,8 +294,9 @@ export function toRunway(g, kind, rw, n, hire) {
   for (let i = 0; i < n; i++) { const a = tileC(r[0]), [sx, sy] = door(d, a), pts = [[sx, sy], ...r.map(tileC)]; const v = newV(g, kind, sx, sy, Math.atan2(a[1] - sy, a[0] - sx)); v.home = d.id; v.crew = rw.id; v.no = i; v.wp = corners(pts.map(p => [p[0], p[1], p[2] || .38])); v.state = 'drive'; v.via = -1; v.delay = i * .5; out.push(v.id); }
   return out;
 }
+const LANES = [-.52, 0, .52];                                             // where each of the three drives: one behind the other, a lane each
 export function startPlough(g, rw, hire) {
-  if (g.x.plough) return false; const ids = toRunway(g, 'plough', rw, hire ? 1 : 2, hire); if (!ids) return false; const b = toRunway(g, 'blower', rw, 1, true); if (b) { const v = g.state.vehicles.find(v => v.id === b[0]); if (v) { v.no = ids.length; v.delay = ids.length * .5; } ids.push(b[0]); }
+  if (g.x.plough) return false; const ids = toRunway(g, 'plough', rw, 2, hire); if (!ids) return false; const b = toRunway(g, 'blower', rw, 1, true); if (b) { const v = g.state.vehicles.find(v => v.id === b[0]); if (v) { v.no = ids.length; v.delay = ids.length * .5; } ids.push(b[0]); }
   g.x.plough = { rw: rw.id, ids, st: 0, t: 0 }; rw.plough = 'coming'; return true;
 }
 export function sendFire(g, rw, acId) { const ids = toRunway(g, 'fire', rw, 2); if (!ids) return false; g.x.fire = { ids, ac: acId, t: 0 }; for (const id of ids) { const v = g._veh.get(id) || g.state.vehicles.find(v => v.id === id); if (v) v.busy = true; } return true; }
@@ -302,8 +307,10 @@ export function crewTick(g, dt) {
     if (!rw || !vs.length || P.t > 90) { if (rw) { rw.plough = 'none'; rw.clr = null; delete rw.sn0; } if (rw && P.st === 1) { rw.snow = Math.min(rw.snow || 0, .06); rw.snowed = false; } if (rw && rw.user === -1) { rw.user = rw.next || 0; rw.next = 0; } for (const v of vs) sendHome(g, v.id); g.x.plough = null; }
     else if (P.st === 0 && vs.every(v => v.state === 'ready') && !rw.user && !rw.next && !rw.lu && quietAcross(g, rw)) {
       rw.user = -1; P.st = 1; P.t = 0; P.s0 = rw.snow || 0; rw.plough = 'working'; rw.sn0 = P.s0;
-      for (const v of vs) { const p0 = clamp(rwAlong(rw, v.x, v.y), 1, rw.len - 1), l = [-.52, .52, 0][v.no % 3], lag = v.no * .9, a = rwPoint(rw, 1 + lag, l), b = rwPoint(rw, rw.len - 1 - lag, l), b2 = rwPoint(rw, rw.len - 1 - lag, l * .2), m = rwPoint(rw, p0, l * .2); v.wp = corners([[v.x, v.y], rwPoint(rw, p0, l), a, b, b2, m, [v.x, v.y]].map(p => [p[0], p[1], p[2] || .4])); v.s = 0; v.state = 'drive'; v.busy = true; }
-    } else if (P.st === 1 && !vs.every(v => v.state === 'ready')) { const lead = vs[0], u = rwAlong(rw, lead.x, lead.y); if (!P.c) P.c = [u, u, 0]; if (u < P.c[0]) { P.c[0] = u; P.c[2] = -1; } else if (u > P.c[1]) { P.c[1] = u; P.c[2] = 1; } rw.clr = P.c; /* the stretch the first of them has been over, and which end of it is moving: the others follow a little behind */ rw.snow = +Math.max(.04, P.s0 * (1 - (P.c[1] - P.c[0]) / (rw.len - 2))).toFixed(4);
+      const p0 = clamp(vs.reduce((s, v) => s + rwAlong(rw, v.x, v.y), 0) / vs.length, .8, rw.len - .8), up = p0 > 3.4, far = p0 < rw.len - 3.4, out = up ? -1 : 1; // first to the end behind them, if there is any, then all the way
+      for (const v of vs) { const l = LANES[v.no % 3], P_ = (u, d = 0, r = 0) => { const q = rwPoint(rw, u, l + d); return r ? [q[0], q[1], r] : q; }, turn = (u, e) => [P_(u - e * .55, 0, .3), P_(u - e * .12, -.17, .13), P_(u + e * .1, -.17, .13), P_(u + e * .1, .17, .13), P_(u - e * .12, .17, .13), P_(u - e * .55, 0, .3)], w = [[v.x, v.y], P_(p0 + out * .7)]; if (up) w.push(...turn(.55, -1)); if (far) w.push(...turn(rw.len - .55, 1)); w.push(P_(p0 + (far ? .7 : -.7)), [v.x, v.y]); v.wp = corners(w.map(p => [p[0], p[1], p[2] || .4])); v.s = 0; v.state = 'drive'; v.busy = true; v.delay = v.no * .42; }
+    } else if (P.st === 1 && !vs.every(v => v.state === 'ready')) { if (!P.c || P.c.length < 6) P.c = P.c ? [P.c[0], P.c[1], P.c[0], P.c[1], P.c[0], P.c[1]] : [9e3, -9e3, 9e3, -9e3, 9e3, -9e3]; for (const v of vs) { const k = v.no % 3, x = v.x + Math.cos(v.hdg) * .36, y = v.y + Math.sin(v.hdg) * .36; if (Math.abs(rwLat(rw, v.x, v.y) - LANES[k]) > .3) continue; const u = rwAlong(rw, x, y); P.c[k * 2] = Math.min(P.c[k * 2], u < 1 ? -2 : u); P.c[k * 2 + 1] = Math.max(P.c[k * 2 + 1], u > rw.len - 1 ? rw.len + 2 : u); }
+      rw.clr = P.c; /* lane by lane, the stretch its blade has been over */ let done = 0; for (let k = 0; k < 6; k += 2) done += Math.max(0, Math.min(rw.len, P.c[k + 1]) - Math.max(0, P.c[k])); rw.snow = +Math.max(.04, P.s0 * (1 - done / 3 / rw.len)).toFixed(4);
     } else if (P.st === 1 && vs.every(v => v.state === 'ready')) { if (rw.user === -1) { rw.user = rw.next || 0; rw.next = 0; } rw.swept = st.time; rw.plough = 'none'; rw.clr = null; delete rw.sn0; rw.snow = .04; rw.snowed = false; rw.crfi = .5; g.emit({ type: 'ploughed', id: rw.id }); g.log('good', 'Runway ' + rw.names.join('/') + ' is plowed and open.'); for (const v of vs) { v.via = okTile(g, v.x, v.y, -1); sendHome(g, v.id); } g.x.plough = null; }
   }
   if (F) {

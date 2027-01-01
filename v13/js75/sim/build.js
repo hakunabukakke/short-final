@@ -386,7 +386,7 @@ function newId(g) { const x = g.x; do { x.nid = x.nid >= 65000 ? 1 : x.nid + 1; 
 // distances move with it: lo and hi are what was added at either end.
 function grown(g, rw, lo, hi) {
   for (const a of g.state.aircraft) if (a.runway === rw.id) { const k = a.act ? hi : lo; if (!k) continue; if (a.phase === 'approach' || a.phase === 'flare') a.dq = (a.dq || 0) + k; else if (a.phase === 'takeoff') a.u += k; if (a.line !== undefined) a.line += k; if (a.nx && a.nx.line !== undefined) a.nx.line += k; }
-  const P = g.x.plough; if (P && P.rw === rw.id && P.c) { P.c[0] += lo; P.c[1] += lo; if (rw.clr) rw.clr = P.c; } else if (rw.clr) { rw.clr[0] += lo; rw.clr[1] += lo; } g._paths && g._paths.clear();
+  const P = g.x.plough; if (P && P.rw === rw.id && P.c) { P.c = P.c.map(v => v + lo); if (rw.clr) rw.clr = P.c; } else if (rw.clr) rw.clr = rw.clr.map(v => v + lo); g._paths && g._paths.clear();
 }
 const layLane = (st, o) => { for (const [x, y] of laneOf(o)) { const t = idx(x, y); if (st.ground[t] !== G.TAXI) st.look[t] = 0; st.ground[t] = G.TAXI; st.occ[t] = 0; st.scen[t] = 0; } };
 const stamp = g => (g.x.ordN = (g.x.ordN || 0) + 1); // what was done after what, orders included

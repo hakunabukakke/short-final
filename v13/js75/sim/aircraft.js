@@ -23,7 +23,7 @@ import { homeAtSchool, startCircuit, stepCircuit, goesAgain } from './school.js'
 import { mayRoll, mayEnter, mayLand, cleared$, finalCheck, holdShort, rollDelay, crossesOf } from './cross.js';
 import { icing, ways, baysOf, sprayed, SPRAY } from './deice.js';
 import { foresee } from './foresee.js';
-import { snowOn } from './sweep.js';
+import { snowOn, wayShut, rampShut } from './sweep.js';
 import { leadTime, longFor, toHold, expects, direct, cleared, turnSpot, rejoin } from './arrive.js';
 
 export const TD = 5.2;                       // touchdown point, tiles past the threshold
@@ -375,6 +375,7 @@ export function tryApproach(g, ac) {
   const Rv = g.x.reserve; if (Rv && Rv.rws.length && !ac.emerg) { rws = rws.filter(r => !Rv.rws.includes(r.id)); if (!rws.length) return wait(ac, 'Runway is closing for construction', 'build'); }
   if (ac.show) return showIn(g, ac, rws);
   const fits = g._stands.filter(s => s.linked && standFits(g, s, ac) && !(Rv && Rv.stands.includes(s.id))); let stands = fits.filter(s => canHave(g, s) && roomFor(g, s, ac.type)), bay = null;
+  if (stands.length && !ac.emerg) { const l = stands.filter(s => !rampShut(g, s.id)); if (!l.length) return wait(ac, 'The stands are closed by snow until they are plowed', 'snow'); stands = l; }
   // No gate, but one that will come free: land anyway and wait for it on the ground, as long as there is somewhere to stand that is in nobody's way.
   const later = stands.length ? [] : comesFree(g, fits); if (later.length && sim$(g, ac) && roomToWait(g, ac.type)) bay = { bad: ruledOut(g, ac.type) };
   if (!stands.length && !bay) {
@@ -389,7 +390,7 @@ export function tryApproach(g, ac) {
       const n = (rw.next ? 1 : 0) + (rw.trail ? rw.trail.length : 0), last = acById(g, rw.trail && rw.trail.length ? rw.trail[rw.trail.length - 1] : rw.next || rw.user);
       if (rw.user < 0 || wx.spacing || n > (g._towers > 0 ? TRAIL : 1) || leadTime(g, ac, rw, rw.active) + (FAR - 3.2) / vOn(ac.type) < freeAt(g, rw) + (g._towers > 0 ? MG2 : 2)) { why = why || (last && (last.phase === 'approach' || last.phase === 'flare') ? 'Spacing behind ' + last.flight + ' for runway ' + rwName(rw) : 'Waiting for runway ' + rwName(rw)); return false; }
     }
-    const gap = gapFor(g, rw, ac); if (gap && (rw.lastG === 'a' || rw.user || rw.next) && g.x.sim - ac.readyT < 40 && leadTime(g, ac, rw, rw.active) + (FAR - 3.2) / vOn(ac.type) < freeAt(g, rw) + gap + MG1 + .3) { why = why || 'Leaving a gap for a departure'; return false; }
+    const gap = gapFor(g, rw, ac); if (gap && (rw.lastG === 'a' || rw.user || rw.next) && g.x.sim - ac.readyT < 40 + 2 * (g._gapL || 0) && leadTime(g, ac, rw, rw.active) + (FAR - 3.2) / vOn(ac.type) < freeAt(g, rw) + gap + MG1 + .3) { why = why || 'Leaving a gap for a departure'; return false; }
     return true;
   });
   const open = new Set(rws); if (!rws.length) return wait(ac, why, 'runway'); const xw = all.some(r => r.axis !== all[0].axis); if (all.length > rws.length && g.x.sim - ac.readyT < (xw ? 4 : 15) && !ac.emerg) rws = all.filter(r => open.has(r) || !r.turning && (!xw || !(r.user < 0) && freeAt(g, r) - leadTime(g, ac, r, r.active) - (FAR - 3.2) / vOn(ac.type) < 3)); // is it worth waiting for the nearer of two parallels? Where they lie differently: only for a moment, never while another one stands empty
@@ -429,6 +430,7 @@ export function tryApproach(g, ac) {
     if (far && !ac.emerg && g.x.sim - ac.readyT < 25 && (all.length > 1 || no && no.some(t => t >= 0))) { if (cut && !no) ac.noEx = { t: g.x.sim, l: [-1] }; return no ? wait(ac, 'Taxiway is taken', 'taxi') : wait(ac, 'Waiting for a runway with a shorter way in', 'runway'); }
   }
   if (Rv && !ac.emerg && touches(Rv, an)) return wait(ac, 'The way in is closing for construction', 'build');
+  if (!ac.emerg && (wayShut(g, an.claims) || an.zones.some(z => st.objects[z.r] && st.objects[z.r].snowed))) return wait(ac, 'The taxiways are closed by snow until they are plowed', 'snow');
   { const no$ = crossesOf(g, ex.rw).length ? mayLand(g, ac, ex.rw, c, -FAR - leadTime(g, ac, ex.rw, ex.rw.active) * vOn(ac.type)) : null; if (no$) return wait(ac, no$, 'runway'); }
   if (no && own && ex.rw !== own && rws.includes(own) && !ac.emerg && little(ac) && g.x.sim - ac.readyT < 13 && windLoss(g, ex.rw, ac.type) > 2.5) return wait(ac, 'Taxiway is taken', 'taxi'); // a light one flies its downwind a little longer for the short runway
   let ws = 0; if (onParked$(g, an.claims)) return wait(ac, 'Taxiway is taken by an aircraft waiting for a gate', 'taxi'); if (bay) { ws = c.len - bay.b.m * STEPS[bay.b.d]; if (ws - L / 2 < an.zones[an.zones.length - 1].b + .3) return wait(ac, noGate(g, ac, S), 'stand'); }
@@ -495,7 +497,7 @@ function bayWorks(g, ac, b, later, tiles = b.run) {
 // One lands, one leaves: how many departures will be at this runway by the time another arrival could be down, less the gaps already kept for them.
 const rollOf = t => 2 * (takeRoll(t) - .5) / vRot(t) + 1.2, usedGap = (g, rw) => { let b = null; for (const a of g.state.aircraft) if (a.phase === 'approach' && a.runway === rw.id && a.gapd && (!b || a.u > b.u)) b = a; if (b) b.gapd = 0; }; // somebody has gone through it
 function gapFor(g, rw, ac) {
-  if (roleOf(g, rw) === 'arr' && g._rws.length > 1 || ac.emerg) return 0; const t0 = g.x.sim, t = freeAt(g, rw) + 1; let n = 0, d = null, far = 1e9; const G = []; for (const a of g.state.aircraft) { if (a.phase === 'approach') { if (a.runway === rw.id && a.gapd) G.push(a.gapd); } else if ((a.phase === 'taxi_out' || a.phase === 'taxi_in') && !a.wt && a.zg < a.zones.length && a.zones[a.zg].r === rw.id && rw.user !== a.id && rw.lu !== a.id && (a.zones[a.zg].a - a.s) / 1.5 < t && a.zones[a.zg].a - a.s < 6) { n++; const k = a.zsk > 0 && a.zrw === rw.id && t0 - a.zseen < .35 ? -1e6 + a.zreq : a.zones[a.zg].a - a.s; if (k < far) { far = k; d = a; } } } if (!d) return 0; const w = d.dep && d.zg === d.zones.length - 1 ? rollOf(d.type) + clamp((pathOf(g, d).len - Math.max(d.s, d.zones[d.zg].a)) / 1.32 - 4.5, 0, 14) : 3; /* with the time to backtrack to the end */ for (const x of G) if (x > w - .3) n--; return n > 0 ? w : 0; // a gap kept for a little one is no use to a big one; // the seconds it needs
+  if (roleOf(g, rw) === 'arr' && g._rws.length > 1 || ac.emerg) return 0; const t0 = g.x.sim, t = freeAt(g, rw) + 1; let n = 0, d = null, far = 1e9; const G = []; for (const a of g.state.aircraft) { if (a.phase === 'approach') { if (a.runway === rw.id && a.gapd) G.push(a.gapd); } else if ((a.phase === 'taxi_out' || a.phase === 'taxi_in') && !a.wt && a.zg < a.zones.length && a.zones[a.zg].r === rw.id && rw.user !== a.id && rw.lu !== a.id && (a.zones[a.zg].a - a.s) / 1.5 < t && a.zones[a.zg].a - a.s < 6) { n++; const k = a.zsk > 0 && a.zrw === rw.id && t0 - a.zseen < .35 ? -1e6 + a.zreq : a.zones[a.zg].a - a.s; if (k < far) { far = k; d = a; } } } if (!d) return 0; const late = d.zreq && d.zrw === rw.id && t0 - d.zseen < .35 ? clamp((t0 - d.zreq - 45) * .35, 0, 24) : 0; g._gapL = late; const w = late + (d.dep && d.zg === d.zones.length - 1 ? rollOf(d.type) + clamp((pathOf(g, d).len - Math.max(d.s, d.zones[d.zg].a)) / 1.32 - 4.5, 0, 14) : 3); /* with the time to backtrack to the end, and more the longer it has been waiting: landings that take their time eat up the gap */ for (const x of G) if (x > w - .3) n--; return n > 0 ? w : 0; // a gap kept for a little one is no use to a big one; // the seconds it needs
 }
 // A stand two tiles wide is entered between two taxi tiles: whoever goes in or out needs both.
 function bothTiles(g, s, an, len, type) {
@@ -625,6 +627,7 @@ export function tryDeparture(g, ac) {
     if (!plan) { ac.truck = 1; return wait(ac, 'Waiting for a de-ice truck', 'route'); }
   } else plan = planOut(g, ac.type, stand, ac.x, ac.y, rws, Rv && !rws.some(r => r.id === Rv.rws[0]) ? Rv.rws[0] || 0 : 0, null, null, 1); if (!plan) return wait(ac, 'No taxi route to a runway', 'route'); const { wp1, wp2, a1, a2, ent } = plan;
   if (Rv && !Rv.orders && (touches(Rv, a1) || touches(Rv, a2))) return wait(ac, 'The way out is closing for construction', 'build');
+  if (wayShut(g, a1.claims) || wayShut(g, a2.claims) || a2.zones.some(z => st.objects[z.r] && st.objects[z.r].snowed)) return wait(ac, 'The taxiways are closed by snow until they are plowed', 'snow');
   const z1 = a2.zones[0], onLine = z1 && noseAt(z1) < LEN(ac.type) / 2 && st.objects[z1.r]; // a stand right beside the way in: it would stand on the holding line, so it goes once the runway is free
   if (onLine && (onLine.user || onLine.next || onLine.lu) && g.x.sim - ac.readyT < 200) return wait(ac, 'Waiting at its stand for runway ' + rwName(onLine), 'runway');
   const opp = headOnAhead(g, ac, a2.claims, 7);
@@ -707,7 +710,7 @@ function overEnd(g, ac, e) {
     if (!start && (x.phase === 'takeoff' || x.phase === 'climb')) { const d = rw.len + e.q - x.u; if (d > -LX && d < (need + .5) * 11) return x; } }
   return null;
 }
-const st$ = (g, x, y) => { const i = Math.floor(x), j = Math.floor(y); return i >= 0 && j >= 0 && i < N && j < N ? snowOn(g, j * N + i) : 0; };
+const st$ = (g, x, y) => { const i = Math.floor(x), j = Math.floor(y); return i >= 0 && j >= 0 && i < N && j < N && g.state.ground[j * N + i] === G.TAXI ? snowOn(g, j * N + i) : 0; };
 function rollAlong(g, ac, dt) {
   const c = pathOf(g, ac), L = LEN(ac.type), half = L / 2, tight = ac.stuck > 14 && ac.zr < ac.zg && !ac.dep, gap = tight ? .1 : ac.type && L < 1 ? .2 : .32; let stop = c.len, block = null;
   const cl = ac.claims, zs = ac.zones;
