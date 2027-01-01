@@ -2,6 +2,7 @@
 // where, behind whom, and at what moment. Everything else follows from it: whoever is early flies a little slower while still far out, or a longer
 // downwind; only when even that is not enough does somebody hold. Departures take the gaps, or a runway of their own when it is busy.
 // Who may actually enter a runway or a taxiway is still decided in aircraft.js; the plan never puts two on one runway, it only sets the times.
+import { askPace } from './local.js';
 import { AIRCRAFT } from '../config.js';
 import { effLen } from './util.js';
 import { centreOf, rwPoint } from './geom.js';
@@ -59,7 +60,7 @@ export function plan(g) {
 }
 // Early ones ease off while they are far out: at most a sixth slower where they can be seen, a little more beyond that.
 export function pace(g, L, dt) {
-  if (!(dt > 0) || dt > 2) return; const sim = g.x.sim; for (const a of L) { delete a.ease; if (a.phase !== 'inbound' || a.emerg || a.readyT <= sim || !(a.over > .4) || (a.met || 0) >= (little(a) ? 18 : 24)) continue; const T = a.readyT - sim, k = Math.min(a.over, (T > 18 ? .4 : T > 9 ? little(a) ? .3 : .32 : little(a) ? .16 : .2) * dt); a.readyT += k; a.met = +((a.met || 0) + k).toFixed(3); a.ease = +(k / dt).toFixed(3); }
+  if (!(dt > 0) || dt > 2) return; const sim = g.x.sim; for (const a of L) { delete a.ease; if (a.ask) { askPace(a, dt); continue; } if (a.phase !== 'inbound' || a.emerg || a.readyT <= sim || !(a.over > .4) || (a.met || 0) >= (little(a) ? 18 : 24)) continue; const T = a.readyT - sim, k = Math.min(a.over, (T > 18 ? .4 : T > 9 ? little(a) ? .3 : .32 : little(a) ? .16 : .2) * dt); a.readyT += k; a.met = +((a.met || 0) + k).toFixed(3); a.ease = +(k / dt).toFixed(3); }
 }
 // Too far behind for a longer downwind, bad weather, or no gate and nowhere to stand: then it holds at the corner post, before it has come all the way.
 export function mustHold(g, L) {

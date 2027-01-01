@@ -68,7 +68,7 @@ export function nameFields(st, a = {}) {
 export function regionPicker(cur, f) {
   let key = cur || 'wcan'; const B = {}, near = h('p', { class: 'mut', 'aria-live': 'polite' }), show_ = () => { const q = REGIONS[key], c = Object.keys(q.to).slice().sort((a, b) => q.to[b] - q.to[a]).slice(0, 5).map(k => CITY[k][0]); set(near, `${q.look} ${q.air} Flights to ${c.slice(0, -1).join(', ')}, ${c[c.length - 1]} and more.`); for (const k in B) { cls(B[k], 'on', k === key); B[k].setAttribute('aria-checked', String(k === key)); } };
   const el = h('div', { class: 'regions' }, h('h3', { class: 'sec', text: 'Where in the world' }), h('div', { class: 'rgrid', role: 'radiogroup', 'aria-label': 'Region' }, REGION_KEYS.map(k => { const c = canvas(336, 208); B[k] = h('button', { type: 'button', role: 'radio', onclick: () => { const q = REGIONS[k]; if (f && (!f.icao.value || f.icao.value === REGIONS[key].icao || f.icao.value === 'CYSF')) f.icao.value = q.icao; if (f && f.name.placeholder === REGIONS[key].title) f.name.placeholder = q.title; key = k; show_(); } }, c, h('span', { text: REGIONS[k].name })); B[k].cv = c; return B[k]; })), near); show_();
-  const im = new Image(); im.onload = () => REGION_KEYS.forEach((k, i) => B[k].cv.getContext('2d').drawImage(im, i % 3 * 336, Math.floor(i / 3) * 208, 336, 208, 0, 0, 336, 208)); im.src = base + 'regions.webp';
+  const im = new Image(); im.onload = () => REGION_KEYS.forEach((k, i) => B[k].cv.getContext('2d').drawImage(im, i % 3 * 336, Math.floor(i / 3) * 208, 336, 208, 0, 0, 336, 208)); im.src = base + 'regions2.webp';
   return { el, get: () => key };
 }
 // How to begin: from nothing, with a going concern, or on an empty plot with everything open.

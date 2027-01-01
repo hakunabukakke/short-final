@@ -1,4 +1,5 @@
 // Weather for a field on the lee side of the Rockies: west winds, chinooks, upslope snow, and a proper METAR.
+import { valeOf } from './vale.js';
 import { snowFalls } from './sweep.js';
 import { SEASONS, SEASON_DAYS } from '../config.js';
 import { REGIONS, regionOf } from '../regions.js';
@@ -22,7 +23,9 @@ const P = {
   rain: { vis: 5, cloud: ['OVC', 0], wind: [6, 17], dirs: [320, 440] }, snow: { vis: 2, cloud: ['OVC', 0], wind: [5, 16], dirs: [340, 450] },
   fog: { vis: .4, cloud: ['VV', 0], wind: [0, 4], dirs: [40, 140] }, storm: { vis: 4, cloud: ['BKN', 0], wind: [12, 22], dirs: [220, 310] },
 };
-function plan(g, from, t, want) { // next spell of weather
+// Between mountains the wind blows up the valley or down it, and not as hard.
+function plan(g, from, t, want) { const o = spell(g, from, t, want), v = valeOf(g.state); if (v) { const up = Math.cos((o.dir - 315) * Math.PI / 180) > 0 ? 315 : 135; o.dir = up + Math.sin(o.dir * 7.3) * 22; o.wind *= .72; o.gust *= .78; } return o; }
+function spell(g, from, t, want) { // next spell of weather
   const C = clim(g), T = meanTemp(t, g), sd = seasonDay(t), early = t < 1440 * 1.6, hr = (t % 1440) / 60, w = { clear: C.t > 10 ? 7 : 5, cloud: 4 }; if (regionOf(g.state.region) === REGIONS.wcan) w.chinook = T < 9 ? 1.3 : .3;
   if (!early) { w.overcast = 2.2; if (T > 1.5) w.rain = 2.4 * (C.rain ?? 1); if (T < 6) w.snow = T < 0 ? 3.4 : .9; if (T < 0 && t - (g.x.wx && g.x.wx.lastSnow || 0) > 2200) w.snow *= 2.5; if (w.snow) w.snow *= C.snow; if (hr > 21 || hr < 7) w.fog = (sd > 240 && sd < 330 ? 1.3 : .6) * (C.fog ?? 1); if (sd > 140 && sd < 270 && hr > 11 && hr < 20) w.storm = 2.2 * (C.storm ?? 1); }
   if (from === 'clear' || from === 'chinook') { w.rain = (w.rain || 0) * .4; w.snow = (w.snow || 0) * .4; } if (from === 'overcast') { w.rain = (w.rain || 0) * 2; w.snow = (w.snow || 0) * 2; } if (from === 'storm' && w.rain) w.rain *= 4; w[from] = 0;

@@ -1,6 +1,7 @@
 // Where an aircraft is while it is too far away to see from the field: the way in over a corner post, along the downwind and round to final,
 // the hold, and the climb out. Both maps use this, so an aircraft is in one place only. Kilometres from the middle of the field, x east, y south.
 // The last 46 tiles before the runway and the climb over the field are the real aircraft of aircraft.js; everything here joins on to that.
+import { valeOf } from './vale.js';
 import { fitsLen } from './util.js';
 import { D8, AXIS } from './geom.js';
 import { rwPoint, rwDir } from './graph.js';
@@ -17,7 +18,7 @@ const AC = .15, VX = 7, TX = (VX - VT) / (2 * AC), DX = VT * TX + AC * TX * TX;
 const inKm = T => T <= TX ? VT * T + AC * T * T : DX + (T - TX) * VX, inT = d => d <= DX ? (Math.sqrt(VT * VT + 4 * AC * d) - VT) / (2 * AC) : TX + (d - DX) / VX; // km still to fly T seconds before the turn, and back
 export const vApp = t => vTd(t) + 1.4;                                     // tiles a second on final
 export const bearingOf = (g, a) => { const c = CITY[a.from], h = regionOf(g.state.region).home; return c ? bearing(h, [c[1], c[2]]) : (a.id * 2.4) % TAU; };
-export const postOf = (g, a) => { if (a.hp !== undefined) return a.hp; const b = ((bearingOf(g, a) % TAU) + TAU) % TAU; return Math.floor(b / (Math.PI / 2)) % 4; };
+export const postOf = (g, a) => { const V = valeOf(g.state); if (V) return V.end !== undefined ? 1 : Math.cos(bearingOf(g, a) - Math.PI * .75) > 0 ? 1 : 3; /* up or down the valley */ if (a.hp !== undefined) return a.hp; const b = ((bearingOf(g, a) % TAU) + TAU) % TAU; return Math.floor(b / (Math.PI / 2)) % 4; };
 export const kmOf = (x, y) => [(x - 48) * TILE, (y - 48) * TILE];
 const rwKm = (rw, p) => { const [x, y] = rwPoint(rw, p); return kmOf(x, y); };
 
@@ -142,7 +143,7 @@ export const FT = 200;                                                      // f
 // Into the hold, from wherever it is.
 // orb: a little one that flies by eye goes on along the downwind for a bit and then round and round, away from the final, instead of back to a corner post.
 export function orbit(g, a, rw, leg = 3) { const h = a.hfrom; if (!h || !rw) { delete a.orb; return; } const f = frame(rw, rw.active), y = f.to(h)[1] < 0 ? -1 : 1, o = [f.n[0] * y, f.n[1] * y]; a.orb = [leg, Math.cos(h[2]) * o[1] - Math.sin(h[2]) * o[0] >= 0 ? 1 : -1]; a.hold = 'Orbiting on the downwind'; }
-export function toHold(g, a, rw, orb) { const s = stateOf(g, a, rw, rw ? rw.active : 0); a.hfrom = s ? s.map(v => +v.toFixed(3)) : null; delete a.nv; a.phase = 'hold'; a.hsT = g.x.sim; delete a.orb; if (s && !orb) nearPost(a, s); if (orb) orbit(g, a, rw); }
+export function toHold(g, a, rw, orb) { if (valeOf(g.state)) orb = false; /* no room to go round in the valley */ const s = stateOf(g, a, rw, rw ? rw.active : 0); a.hfrom = s ? s.map(v => +v.toFixed(3)) : null; delete a.nv; a.phase = 'hold'; a.hsT = g.x.sim; delete a.orb; if (s && !orb) nearPost(a, s); if (orb) orbit(g, a, rw); }
 // The hold is at the corner post that is nearest to where it is going, not at the one it came in over.
 function nearPost(a, s) { let b = 0, l = 1e9; for (let i = 0; i < 4; i++) { const F = fixAt(i), d = Math.hypot(F[0] - s[0] - Math.cos(s[2]) * 9, F[1] - s[1] - Math.sin(s[2]) * 9); if (d < l) { l = d; b = i; } } a.hp = b; }
 // Off the picture on the crosswind or the downwind leg, after a touch and go or a missed approach: it joins the others on their way in, on the downwind, and takes its turn there.

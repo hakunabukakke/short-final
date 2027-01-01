@@ -1,4 +1,5 @@
 // Building, demolishing, land, and everything derived from the map (gates, links, road access, names).
+import { tooSteep } from './vale.js';
 import { padBusy } from './heli.js';
 import { N, BORDER, PARCEL, G, DIR, AIRCRAFT, ITEMS, LOOK, LOOK_ON, LEVELS, RWY_UPGRADES, UPGRADES, rwyFt, isHangar, showColours } from '../config.js';
 import { idx, inMap, clamp, money } from './util.js';
@@ -233,7 +234,7 @@ function bare(st, t) { const u = st.under[t]; st.ground[t] = u ? G.APRON : G.GRA
 // ---- placement ---------------------------------------------------------------------------------
 const NAME = { [G.TAXI]: 'a taxiway', [G.ROAD]: 'a road', [G.RUNWAY]: 'a runway', [G.STAND]: 'a stand', [G.WATER]: 'water', [G.HIGHWAY]: 'the highway', [G.BUILDING]: 'a building' };
 function freeTile(st, x, y, free) { // null when it can be built on, else the reason
-  if (!inMap(x, y)) return 'Off the map'; const v = st.ground[idx(x, y)]; if (!free) { if (x < BORDER || y < BORDER || x >= BORDER + 5 * PARCEL || y >= BORDER + 5 * PARCEL) return 'That is outside the airport land'; if (!ownedAt(st, x, y)) return 'You do not own this land'; }
+  if (!inMap(x, y)) return 'Off the map'; if (tooSteep(st, x, y)) return 'Too steep to build on'; const v = st.ground[idx(x, y)]; if (!free) { if (x < BORDER || y < BORDER || x >= BORDER + 5 * PARCEL || y >= BORDER + 5 * PARCEL) return 'That is outside the airport land'; if (!ownedAt(st, x, y)) return 'You do not own this land'; }
   if (v === G.GRASS || v === G.FIELD || v === G.APRON) return !free && takenOf(st).has(idx(x, y)) ? 'Too close to a building that stands at an angle' : null; return 'There is ' + (NAME[v] || 'something') + ' in the way';
 }
 const int = v => Number.isFinite(+v) ? Math.floor(+v) : NaN;
@@ -244,6 +245,7 @@ export function canPlace(g, item, x, y, rot, x2, y2, free) {
   const st = g.state, I = Object.prototype.hasOwnProperty.call(ITEMS, item) ? ITEMS[item] : null; if (!I || I.tool === 'none') return no('Unknown item'); x = int(x); y = int(y); if (x !== x || y !== y || !inMap(x, y)) return no('Off the map'); x2 = x2 === undefined || x2 === null ? x : int(x2); y2 = y2 === undefined || y2 === null ? y : int(y2); if (x2 !== x2 || y2 !== y2) return no('Off the map');
   x2 = clamp(x2, 0, N - 1); y2 = clamp(y2, 0, N - 1); rot = normRot(I, rot); let r;
   if (I.tool === 'line') r = planLine(st, item, x, y, x2, y2, free, rot); else if (I.tool === 'runway') r = planRunway(g, x, y, x2, y2, free); else if (I.tool === 'rect') r = planRect(st, item, x, y, x2, y2, free); else if (I.still) { r = planPlace(g, item, I, x, y, 0, free); r.hd = rot; rot = 0; } else r = I.arc ? planArc(g, item, I, x, y, rot, free) : rot > 3 ? (r = planTurned(g, item, I, x, y, rot, free), nearArc(g, I, r, x, y, (a, b) => planTurned(g, item, I, a, b, rot, free)) || r) : planPlace(g, item, I, x, y, rot, free);
+  if (I.tool === 'runway' && st.vale && r.axis !== 2 && (r.ok || r.busy)) { r.ok = false; r.busy = false; r.reason = 'Mountains at both ends. Here a runway follows the valley: drag it from the top of the screen to the bottom'; }
   r.item = item; r.rot = rot; if (free) return r; if (I.still && !I.open && !st.spotted[I.still]) { r.ok = false; r.busy = false; r.locked = true; r.reason = 'One of these has to land here first'; } else if (I.lvl > st.level) { r.ok = false; r.busy = false; r.reason = 'Opens once you are ' + (I.lvl === 3 ? 'an ' : 'a ') + LEVELS[I.lvl].name.toLowerCase(); r.locked = true; } else if ((r.ok || r.busy) && st.cash < r.cost) { r.ok = false; r.busy = false; r.reason = st.cash < 0 ? 'No building while you are out of cash' : 'Not enough cash: this costs ' + money(r.cost); r.poor = true; } return addKerb(g, r, item);
 }
 function sum(tiles) { const b = tiles.find(t => !t.ok); return b ? b.why : null; }
@@ -266,7 +268,7 @@ function planLine(st, item, x, y, x2, y2, free, rot) {
 const UNDER = new Set([G.TAXI, G.ROAD, G.STAND, G.BUILDING]);
 function planRect(st, item, x, y, x2, y2, free) {
   const x0 = Math.min(x, x2), y0 = Math.min(y, y2), x1 = Math.max(x, x2), y1 = Math.max(y, y2), tiles = [], put = []; let cost = 0, why1 = null; const tree = item === 'trees' || LOOK_ON[LOOK[item]] === 0, slab = LOOK_ON[LOOK[item]] === G.APRON || item === 'apron';
-  for (let b = y0; b <= y1; b++) for (let a = x0; a <= x1; a++) { const t = idx(a, b), c = st.ground[t], own = free || ownedAt(st, a, b); let ok = own; if (!own) why1 = why1 || 'You do not own this land'; else if ((c === G.GRASS || c === G.FIELD) && !(tree && (st.scen[t] || takenOf(st).has(t) || LOOK[item] && st.look[t] === LOOK[item])) || slab && c === G.APRON && st.look[t] !== (LOOK[item] || 0)) { put.push(t); cost += ITEMS[item].cost + (tree ? 0 : clearCost(st.scen[t])); } else if (slab && UNDER.has(c)) { if (st.under[t] !== SLAB[item]) { put.push(t); cost += ITEMS[item].cost; } } else if (c === G.WATER) ok = false; tiles.push({ x: a, y: b, ok }); }
+  for (let b = y0; b <= y1; b++) for (let a = x0; a <= x1; a++) { const t = idx(a, b), c = st.ground[t], own = (free || ownedAt(st, a, b)) && !tooSteep(st, a, b); let ok = own; if (!own) why1 = why1 || 'You do not own this land'; else if ((c === G.GRASS || c === G.FIELD) && !(tree && (st.scen[t] || takenOf(st).has(t) || LOOK[item] && st.look[t] === LOOK[item])) || slab && c === G.APRON && st.look[t] !== (LOOK[item] || 0)) { put.push(t); cost += ITEMS[item].cost + (tree ? 0 : clearCost(st.scen[t])); } else if (slab && UNDER.has(c)) { if (st.under[t] !== SLAB[item]) { put.push(t); cost += ITEMS[item].cost; } } else if (c === G.WATER) ok = false; tiles.push({ x: a, y: b, ok }); }
   const reason = put.length ? null : why1 || (x0 === x1 && y0 === y1 && st.occ[idx(x0, y0)] ? slab && st.ground[idx(x0, y0)] !== G.RUNWAY ? 'Already built' : 'Part of the ' + (st.ground[idx(x0, y0)] === G.RUNWAY ? 'runway' : 'building') + ' already' : st.ground[idx(x0, y0)] === G.APRON || slab && st.under[idx(x0, y0)] ? 'Already built' : 'Nothing to cover here'); return { ok: !reason, reason, cost, tiles, x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, preview: {}, put, count: put.length };
 }
 const tooShort = (I, len) => 'Too short: a runway needs at least ' + I.min + ' tiles (' + Math.floor(len + 1e-6) + ' now)';

@@ -1,4 +1,6 @@
 // The simulation. See SPEC.md for the contract. Everything the renderer and UI need is in game.state.
+import { carve } from './vale.js';
+import { setTower, command, strips } from './local.js';
 import { schoolTick, schoolNight } from './school.js';
 import { N, UPGRADES, AIRLINES, TIME, ITEMS } from '../config.js';
 import { clamp, rr, idx, money } from './util.js';
@@ -11,7 +13,7 @@ import { graphOf } from './graph.js';
 import * as B from './build.js';
 import * as E from './economy.js';
 import * as F from './flights.js';
-import { useRegion, DESTS } from '../regions.js';
+import { useRegion, regionOf, DESTS } from '../regions.js';
 import { incidentTick, crewsHome } from './incident.js';
 import * as O from './airline.js';
 import * as X from './extras.js';
@@ -41,13 +43,13 @@ export class Game {
       fuel: { tonnes: 0, cap: 0, price: 900, avgCost: 900, markup: .15, history: [900], auto: false }, weather: null, fees: { landing: 1, pax: 1, parking: 1 }, upgrades: up, own: null, season: seasonOf(t0), autoPlough: true, unlocks: {},
       stats: { today: E.freshDay(), yesterday: null, total: { pax: 0, flights: 0, cargo: 0, onTime: 1, onT: 0, sch: 0 }, history: [], income: {}, expense: {}, construction: 0, best: 0 }, log: [], spotted: {}, goals: [], advice: [],
     };
-    generateWorld(this.state, opts.start === 'free'); this.x.town = this.state.town; delete this.state.town; B.refresh(this); initWeather(this);
+    generateWorld(this.state, opts.start === 'free'); { const v = opts.vale || regionOf(this.state.region).floor; if (v) { carve(this.state, v); if (opts.start === 'regional' || !opts.start) for (const i of [14, 19]) this.state.owned[i] = 1; } } this.x.town = this.state.town; delete this.state.town; B.refresh(this); initWeather(this);
     this.state.cal = 0; useCalendar(0); this.x.stages = 1; this.x.kerb = 1; this.x.rw2 = 2; this.x.ga2 = 1; if (opts.start === 'free') { this.state.level = 4; this.x.free = 1; this.x.rich = +opts.purse === -1 ? 2 : 0; this.state.cash = this.x.rich ? FREE : clamp(+opts.purse || 250e6, 1e6, FREE); } else if (opts.start === 'field') { this.state.cash = 420000; this.state.rating = 42; } else this.state.level = 2; if (opts.starter !== false && opts.start !== 'free') this.starter(opts.start === 'field'); this.flags(); E.goalsTick(this); E.adviceTick(this); seedCars(this, 9); this.events.length = 0;
   }
   classNeeds() { return E.classNeeds(this); }
   starter(field) {
     const g = this, st = this.state, P = (item, ...a) => { const r = B.place(g, item, ...a, true); if (!r.ok) throw new Error('starter: ' + item + ' ' + r.reason); return r; };
-    (field ? AIRFIELD : STARTER).steps({ runway: (x, y, len) => P('runway', x, y + 1, 0, x + len - 1, y + 1), line: (it, x, y, x2, y2) => P(it, x, y, 0, x2, y2), rect: (it, x, y, x2, y2) => P(it, x, y, 0, x2, y2), at: (it, x, y, rot) => { const I = ITEMS[it], w = rot & 1 ? I.h : I.w, h = rot & 1 ? I.w : I.h; return P(it, x + Math.floor(w / 2), y + Math.floor(h / 2), rot, undefined, undefined); } });
+    (field ? AIRFIELD : STARTER).steps({ runway: (x, y, len) => st.vale ? (P('runway', 50, 42, 0, 50 + Math.round(len / Math.SQRT2), 42 + Math.round(len / Math.SQRT2)), P('taxi', 48, 50, 0, 51, 47)) : P('runway', x, y + 1, 0, x + len - 1, y + 1), line: (it, x, y, x2, y2) => st.vale && it === 'taxi' && y < 50 ? null : P(it, x, y, 0, x2, y2), rect: (it, x, y, x2, y2) => P(it, x, y, 0, x2, y2), at: (it, x, y, rot) => { const I = ITEMS[it], w = rot & 1 ? I.h : I.w, h = rot & 1 ? I.w : I.h; return P(it, x + Math.floor(w / 2), y + Math.floor(h / 2), rot, undefined, undefined); } });
     for (const id in st.objects) { const o = st.objects[id], I = ITEMS[o.type]; o.paid = o.type === 'runway' ? Math.round(I.cost * o.len) : I.cost; o.paid = Math.round(o.paid * .25); } // the county paid for these, and wants most of it back
     for (const s of this._stands) s.code = ''; this.x.letters = {}; st.fuel.tonnes = field ? 25 : 60; st.mapRev = 1; B.refresh(this);
     if (field) { this.x.nextGA = st.time + 6; this.x.nextOffer = st.time + 300; this.log('info', 'Welcome to ' + st.name + '. A short runway, two empty hangars and all the time in the world.'); return; }
@@ -119,6 +121,10 @@ export class Game {
   undoInfo() { return B.undoInfo(this); }   // {text, cash} or null
   undo() { const r = B.undo(this); if (r.ok) this.after(); return r; }
   after() { E.goalsTick(this); E.adviceTick(this); for (const o of this.state.offers) o.needs = F.needsFor(this, o); }
+  tower(on, rw, pos) { return setTower(this, on, rw, pos); }   // the player takes the tower: for one runway or for all, as 'g'round, 't'ower, 'a'pproach
+  command(id, what) { return command(this, id, what); }     // 'clear', 'hold', 'slow', 'fast', 'round', 'first'
+  strips() { return strips(this); }
+  
   useRunway(id, use) { return B.useRunway(this, id, use); }   // '' the tower decides, 'mix', 'arr', 'dep'
   upgradeRunway(id, key) { const r = B.upgradeRunway(this, id, key); if (r.ok) this.after(); return r; }
   buyUpgrade(key) { const r = B.buyUpgrade(this, key); if (r.ok) this.after(); return r; }

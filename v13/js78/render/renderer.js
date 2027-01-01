@@ -1,4 +1,5 @@
 import { N, BORDER, PARCEL, G, ITEMS, AIRCRAFT, AIRLINES, DIR, SEASON_DAYS, isHangar, showColours, TAIL } from '../config.js';
+import { Peaks } from './peaks.js'; import { tooSteep } from '../sim/vale.js';
 import { Atlas, hexU8 } from './atlas.js';
 import * as SH from './shaders.js';
 import { view } from '../view.js';
@@ -54,7 +55,7 @@ export class Renderer {
     this.cam = { x: 0, y: 48 * 24 * 2, s: 1 };           // art px centre and device px per art px
     this.view = { w: 1, h: 1, dpr: 1 }; this.dprCap = 3; this.q = 1; this.lean = 0; this.used = []; this.touch = matchMedia('(pointer: coarse)').matches; this.fbo = null; this.fw = this.fh = 0;
     this.rev = -1; this.overlay = { tiles: [], grid: false, ghost: null, sel: null, lines: [] }; this.parts = []; this.time = 0; this.shake = 0; this.flash = 0; this.wx = [];
-    this.minS = 0.3; this.maxS = 6; this.ok = false;
+    this.peaks = new Peaks(this); this.minS = 0.3; this.maxS = 6; this.ok = false;
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.ok = false; });
     canvas.addEventListener('webglcontextrestored', () => this.revive()); this.atlas.fromCard = (...a) => this.fromCard(...a);
   }
@@ -220,12 +221,14 @@ export class Renderer {
   lay(st, game) {
     const gr = this.gr = graphOf(game), pr = this.paver.roads(st, gr); this.nooks(st, gr); this.opens(st, gr); this.curbs(st); this.skirts(st); this.unders(st); const turned = t => { const o = st.objects[st.occ[t]]; return !!o && isSlant(o); };
     const g = this.ground, S = this.stat, sh = this.gshadow, L = this.glowS; g.reset(); S.reset(); sh.reset(); L.reset(); this.poolS.reset(); this.ao.a = []; this.ao.dirty = true;
+    const vale = this.peaks.sync(st), high = (x, y) => vale && tooSteep(st, x, y); if (vale) this.peaks.trees(st, (n, x, y, z) => this.put(S, n, x, y, z, null, null, 3, 0));
     const H = (x, y) => st.height[y * (N + 1) + x], own = (x, y) => { const px = Math.floor((x - BORDER) / PARCEL), py = Math.floor((y - BORDER) / PARCEL); return px >= 0 && py >= 0 && px < 5 && py < 5 && st.owned[py * 5 + px]; };
     const road = (x, y) => { if (x < 0 || y < 0 || x >= N || y >= N) return false; const t = st.ground[y * N + x]; return t === G.ROAD || t === G.HIGHWAY; };
     const roadTo = (x, y, d) => { const nx = x + DIR[d][0], ny = y + DIR[d][1]; if (road(nx, ny)) return true; return false; };
     const over = [], plain = (i, x, y, un) => { let m = 0; for (let k = 0; k < 4; k++) if (gr.roads[i] >> k * 2 & 1 || roadTo(x, y, k) && st.ground[(y + DIR[k][1]) * N + x + DIR[k][0]] === G.HIGHWAY) m |= 1 << k; over.push(['g_road_' + m, x, y, un, 1]); };
     for (let q = 0; q < N * 2 - 1; q++) for (let x = Math.max(0, q - N + 1); x <= Math.min(q, N - 1); x++) {
       const y = q - x, i = y * N + x, t = st.ground[i], a = H(x, y), b = H(x + 1, y), c = H(x + 1, y + 1), d = H(x, y + 1), lo = Math.min(a, b, c, d), z = lo * STEP, h = hash(x, y), un = own(x, y) ? 0 : 1;
+      if (high(x, y)) { if (t === G.HIGHWAY) this.put(g, 'g_hwy_0', x, y, 0, null, null, 1, 0); continue; } // the net of peaks.js lies here
       if (a !== lo || b !== lo || c !== lo || d !== lo) { this.put(g, 'slope_' + (a > lo ? 1 : 0) + (b > lo ? 1 : 0) + (c > lo ? 1 : 0) + (d > lo ? 1 : 0), x, y, z, null, null, 0, un); }
       else if (t === G.WATER) { let m = 0; for (let k = 0; k < 4; k++) { const nx = x + DIR[k][0], ny = y + DIR[k][1]; if (nx >= 0 && ny >= 0 && nx < N && ny < N && st.ground[ny * N + nx] !== G.WATER) m |= 1 << k; } this.put(g, 'g_water_' + h % 4, x, y, z, null, null, 5, un); if (m) over.push(['g_shore_' + m, x, y, un, 0]); }
       else if (t === G.FIELD) this.put(g, 'g_field_' + hash(Math.floor(x / 6), Math.floor(y / 5)) % 6, x, y, z, null, null, 6, un);
@@ -254,7 +257,7 @@ export class Renderer {
     const pv = this.paver.build(st, gr, this.open); for (const [n, x, y, rw] of pv.tiles) this.put(g, n, x, y, 0, null, null, rw ? this.rwMode(rw) : 1, 0);
     const all = (x, y, f) => f(x, y) && f(x - 1, y) && f(x, y - 1) && f(x - 1, y - 1), isR = (x, y) => st.ground[y * N + x] === G.ROAD;
     for (let y = 1; y < N; y++) for (let x = 1; x < N; x++) { if (all(x, y, isR)) this.put(g, 'g_road_fill', x - .5, y - .5, 0, null, null, 1, 0); }
-    for (let x = 0; x < N; x++) { this.put(g, 'edge_y_' + hash(x, 7) % 3, x, N - 1, 0, null, null, 2, 0); this.put(g, 'edge_x_' + hash(x, 9) % 3, N - 1, x, 0, null, null, 2, 0); }
+    if (!vale) for (let x = 0; x < N; x++) { this.put(g, 'edge_y_' + hash(x, 7) % 3, x, N - 1, 0, null, null, 2, 0); this.put(g, 'edge_x_' + hash(x, 9) % 3, N - 1, x, 0, null, null, 2, 0); }
     const rws = Object.values(st.objects).filter(o => o.type === 'runway').sort((a, b) => a.len - b.len || b.id - a.id); this.rws = rws; for (const o of rws) this.addRunway(o, g, this.under(o)); // where two cross, the longest one keeps its paint
     for (let i = 0; i < rws.length; i++) for (let j = 0; j < i; j++) if (rws[i].axis !== rws[j].axis && this.under(rws[j], rws[i]).length) for (const [n, x, y] of this.paver.crossing(rws[i], rws[j])) this.put(g, n, x, y, 0, null, null, this.rwMode(rws[i]), 0);
     for (const id in st.objects) if (st.objects[id].type !== 'runway') this.addObject(st, st.objects[id]);
@@ -377,7 +380,7 @@ export class Renderer {
   resize() {
     const r = { width: view.W || 1, height: view.H || 1 }, dpr = Math.min(window.devicePixelRatio || 1, this.dprCap), w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
     if (w !== this.view.w || h !== this.view.h || dpr !== this.view.dpr) { const k = dpr / this.view.dpr; if (this.view.w > 1) this.cam.s = clamp(this.cam.s * k, this.minS, this.maxS); this.view = { w, h, dpr }; this.cv.width = w; this.cv.height = h; }
-    this.minS = clamp(0.24 * dpr, 0.24, 0.5); this.maxS = 2.4 * dpr;
+    this.minS = this.peaks.name ? clamp(.17 * dpr, .17, .4) : clamp(0.24 * dpr, 0.24, 0.5); /* between mountains one may stand further back */ this.maxS = 2.4 * dpr;
   }
   toArt(cx, cy) { const v = this.view; return [this.cam.x + (cx * v.dpr - v.w / 2) / this.cam.s, this.cam.y + (cy * v.dpr - v.h / 2) / this.cam.s]; }
   toWorld(cx, cy) { const [a, b] = this.toArt(cx, cy); return [(a / 48 + b / 24) / 2, (b / 24 - a / 48) / 2]; }
@@ -451,7 +454,7 @@ export class Renderer {
     for (const [i, j, ni, nj] of this.missing(T, x0, y0, W, Hh)) {
       fresh = true; const w = ni * CELL, h = nj * CELL, X = (i * CELL + w / 2) / K, Y = -(j * CELL + h / 2) / K, tx = mod(i, T.nx) * CELL, ty = mod(j, T.ny) * CELL, hw = w / K / 2 + 2 / K, hh = h / K / 2 + 2 / K, box = [X - hw, Y - hh, X + hw, Y + hh];
       this.stillLight(T, X, Y, K, w, h, tx, ty); gl.bindFramebuffer(gl.FRAMEBUFFER, T.f); gl.viewport(tx, ty, w, h); gl.enable(gl.SCISSOR_TEST); gl.scissor(tx, ty, w, h); gl.depthMask(true); gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
-      gl.disable(gl.DEPTH_TEST); lit(up ? this.P.g0 : this.P.g1, X, Y, w, h, [tx, ty]); draw(this.cut(this.ground, this.cutS, box)); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); lit(up ? this.P.s0 : this.P.s1, X, Y, w, h, [tx, ty]); draw(this.cut(this.stat, this.cutS, box)); gl.disable(gl.DEPTH_TEST); this.painted = (this.painted || 0) + w * h;
+      gl.disable(gl.DEPTH_TEST); lit(up ? this.P.g0 : this.P.g1, X, Y, w, h, [tx, ty]); draw(this.cut(this.ground, this.cutS, box)); this.peaks.draw(lit, X, Y, w, h, [tx, ty], box); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); lit(up ? this.P.s0 : this.P.s1, X, Y, w, h, [tx, ty]); draw(this.cut(this.stat, this.cutS, box)); gl.disable(gl.DEPTH_TEST); this.painted = (this.painted || 0) + w * h;
     }
     this.moving(st, cx, cy, K, W, Hh);
     // the kept picture goes on the screen, depth and all
