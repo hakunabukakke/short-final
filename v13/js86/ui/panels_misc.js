@@ -9,7 +9,6 @@ import { icon, base } from './icons.js';
 import { view } from '../view.js';
 import { kv } from './panels_ops.js';
 import { PAINTS, ITEMS } from '../config.js';
-import { FIELDS } from '../fields.js';
 
 export function menu(body, ui) {
   const grid = h('div', { class: 'mgrid' }); body.append(grid); const B = {};
@@ -96,7 +95,7 @@ export function settings(body, ui) {
   }
   body.append(vol, music, h('div', { class: 'gfx' }, h('b', { text: 'Graphics' }), gc, gn), off || '', tg('pauseAlerts', 'Pause when something goes wrong'), tg('labels', 'Names on the map', 'Stand codes and flight numbers.'), tg('news', 'The Windsock, every midnight', 'Off keeps the news to one line.'), tg('tips', 'Coaching tips'), tg('sideways', 'Always landscape', 'Off: the game turns with your phone. On: it stays on its side, even with rotation locked.'),
     h('div', { class: 'row' }, btn('Save now', async () => { try { const r = await ui.ctx.saveNow(); set(saved, r === false ? 'Could not save. Storage may be full or blocked.' : 'Saved.'); } catch (_) { set(saved, 'Could not save. Storage may be full or blocked.'); } }), btn('How to play', () => ui.open('help')), h('claude-share')), saved,
-    ...(ui.title.on ? [] : [h('h3', { class: 'sec', text: 'Airport' }), h('div', { class: 'pair' }, f.el), h('div', { class: 'row' }, ren), ...(ui.ctx.slot && ui.ctx.slot() in FIELDS ? [h('p', { class: 'mut', text: 'This is a ready-made airport. Your own ones are in the main menu.' })] : moveAirport(ui)), h('div', { class: 'row' }, btn('Main menu', () => ui.open('airports')))]), devLine(ui));
+    ...(ui.title.on ? [] : [h('h3', { class: 'sec', text: 'Airport' }), h('div', { class: 'pair' }, f.el), h('div', { class: 'row' }, ren), ...moveAirport(ui), h('div', { class: 'row' }, btn('Main menu', () => ui.open('airports')))]), devLine(ui));
 }
 
 // Seven taps on the version number turn the dev menu on.
@@ -106,7 +105,7 @@ function devLine(ui) {
 
 // Carry the whole airport to another phone or browser as a piece of text.
 export function moveAirport(ui, only) {
-  const app = () => ({ ...(window.__app && window.__app.exportSave ? { exportSave: () => window.__app.exportSave(), importSave: t => window.__app.importSave(t) } : {}), ...(ui.ctx.exportSave ? ui.ctx : {}) });
+  const app = () => ({ ...(window.__app && window.__app.exportSave ? { exportSave: () => window.__app.exportSave(), importSave: (t, o) => window.__app.importSave(t, o) } : {}), ...(ui.ctx.exportSave ? ui.ctx : {}) });
   const say = h('p', { class: 'mut', 'aria-live': 'polite' }), out = h('textarea', { class: 'codebox', readonly: true, rows: 3, hidden: true, 'aria-label': 'Save code', onfocus: () => out.select() });
   const area = h('textarea', { class: 'codebox', rows: 3, placeholder: 'Paste a code here', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', 'aria-label': 'Save code to load' });
   const copy = btn('Copy save code', async () => {
@@ -118,8 +117,8 @@ export function moveAirport(ui, only) {
     copy.disabled = false; if (!text) return set(say, 'The code could not be made. Try again in a moment.'); out.value = text; show(out, !ok); set(say, ok ? `Copied, ${Math.ceil(text.length / 1024)} KB. Paste it into Settings on the other phone.` : 'Copying is blocked here. Select the text and copy it by hand.'); if (!ok) out.select();
   }, { icon: 'copy' });
   const paste = navigator.clipboard && navigator.clipboard.readText && btn('Paste', async () => { try { area.value = (await navigator.clipboard.readText()).trim(); up(); } catch (_) { set(say, 'Pasting is blocked here. Hold a finger in the box and choose Paste.'); } });
-  const load = askBtn('Load it', 'This replaces the career, tycoon or sandbox airport you have now, whichever the code is for.', 'Load it', async () => {
-    const a = app(); if (!a.importSave) return set(say, 'This version cannot load a code yet.'); load.first.disabled = true; let r; try { r = await a.importSave(area.value.trim()); } catch (_) { r = { ok: false }; } load.first.disabled = false;
+  const load = askBtn('Load it', only ? ui.title.loads() : 'It opens as a game of its own. The one you are playing now is saved first.', 'Load it', async () => {
+    const a = app(); if (!a.importSave) return set(say, 'This version cannot load a code yet.'); load.first.disabled = true; let r; try { r = await a.importSave(area.value.trim(), only ? ui.title.over : undefined); } catch (_) { r = { ok: false }; } load.first.disabled = false;
     if (r && r.ok) { ui.wins.closeAll(); ui.numbers(); ui.toast(`Welcome to ${ui.game.state.name}`, 'good'); ui.sound('chime'); } else set(say, (r && r.reason) || 'That is not a complete save code. Copy it again, all of it.');
   }, { cls: 'primary', check: () => { const no = !/SF[01]\.[A-Za-z0-9+\/=\s]{200,}/.test(area.value); set(say, no ? 'That is not a save code. It is long, and starts with SF1.' : ''); return no; } });
   const up = () => { load.first.disabled = area.value.trim().length < 20; }; area.addEventListener('input', up); up();
