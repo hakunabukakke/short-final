@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Fuel converter</title>
-<meta name="claude:search" content="Offline Jet A fuel converter for the King Air 300, King Air C90 and Citation 501SP. Converts litres, US gallons and pounds, and works out the fuel to order for each side from the gauge readings.">
+<meta name="claude:search" content="Offline Jet A fuel converter. Type litres, US gallons or pounds and the other two fill in, at an adjustable fuel density.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Fuel">
@@ -14,181 +14,66 @@
 @media(prefers-color-scheme:dark){:root{--bg:#121315;--ink:#f5f5f3;--soft:#b3b7bd;--field:#24262a;--line:#747a83;--blue:#7fabff;--on:#0a1222;--bad:#ff9a95;--band:#000}}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-variant-numeric:tabular-nums}
-header,main,footer{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
-header>*,main>*,footer>*{max-width:860px;margin-inline:auto}
+header,main{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+header>*,main>*{max-width:520px;margin-inline:auto}
 header{background:var(--band);color:#fff;padding-top:max(16px,env(safe-area-inset-top));padding-bottom:16px}
-.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
 h1{font-size:28px;line-height:1.05;margin:0;font-weight:800}
 .plac{border:2px solid #fff;padding:3px 10px;font-weight:800;font-size:17px;white-space:nowrap}
-.ac{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;border:0;padding:0;margin-block:0}
-.ac input{position:absolute;opacity:0}
-.ac label{display:grid;place-items:center;text-align:center;min-height:52px;padding:6px;border:1.5px solid #80858d;border-radius:8px;font-weight:650;line-height:1.15;cursor:pointer}
-.ac input:checked+label{background:#fff;color:#0c0c0d;border-color:#fff}
-.ac input:focus-visible+label{outline:3px solid #7fabff;outline-offset:2px}
-section{padding-block:24px;border-bottom:1px solid var(--line)}
-section:last-child{border:0}
-.h{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
-h2{font-size:21px;line-height:1.15;margin:0;font-weight:750}
-button{font:inherit;font-weight:650;min-height:44px;padding:0 16px;border-radius:8px;border:1.5px solid var(--line);background:none;color:var(--ink);cursor:pointer}
-button:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
-.f label{display:block;font-weight:600;margin-bottom:4px}
-.f input{width:100%;height:52px;font:inherit;font-size:22px;font-weight:650;padding:0 12px;border:2px solid transparent;border-bottom-color:var(--line);border-radius:8px;background:var(--field);color:var(--ink)}
-.f input::placeholder{color:var(--soft);opacity:.75}
-.f input:focus{outline:0;border-color:var(--blue)}
-.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.big input{height:72px;font-size:32px;font-weight:750}
-.big .src input{background:var(--blue);color:var(--on)}
-@media(max-width:560px){.big{grid-template-columns:1fr;gap:10px}.big .f{display:grid;grid-template-columns:104px 1fr;align-items:center}.big label{margin:0}.big input{height:60px;font-size:28px}}
-p{margin:0}.note{color:var(--soft);font-size:15px;margin-top:10px}.bad{color:var(--bad);font-weight:650}
-.order{margin-top:18px}
-.order strong{display:block;font-size:clamp(34px,10vw,52px);line-height:1.05;font-weight:800}
-.sides{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
-.tank{height:34px;background:var(--field);border:1.5px solid var(--line);border-radius:6px;display:flex;overflow:hidden;margin:4px 0 6px}
-.tank i{display:block;height:100%;background:var(--ink)}.tank i+i{background:var(--blue)}
-.sides b{font-size:19px}
-table{width:100%;border-collapse:collapse}
-th,td{text-align:right;padding:9px 4px;border-bottom:1px solid var(--line);font-size:18px}
-th{font-size:15px;color:var(--soft);font-weight:600}td:first-child{font-weight:750}
-th:first-child,td:first-child{text-align:left}tr:last-child td{border:0}
-.set{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-@media(max-width:420px){.set{grid-template-columns:1fr 1fr}}
-footer{color:var(--soft);font-size:14px;padding-bottom:max(28px,env(safe-area-inset-bottom))}
+main{padding-top:20px;padding-bottom:max(28px,env(safe-area-inset-bottom))}
+.f{margin-bottom:14px}
+label{display:block;font-weight:600;font-size:17px;margin-bottom:4px}
+input{width:100%;font:inherit;padding:0 14px;border:2px solid transparent;border-bottom-color:var(--line);border-radius:8px;background:var(--field);color:var(--ink)}
+.f input{height:76px;font-size:38px;font-weight:750}
+input::placeholder{color:var(--soft);opacity:.75}
+input:focus{outline:0;border-color:var(--blue)}
+.src input{background:var(--blue);color:var(--on)}
+button{font:inherit;font-size:18px;font-weight:650;width:100%;min-height:52px;border-radius:8px;border:1.5px solid var(--line);background:none;color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.d{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:22px}
+.d label{margin:0;font-size:16px}.d input{width:96px;height:48px;font-size:20px;font-weight:650;text-align:right}
+p{margin:8px auto 0;color:var(--soft);font-size:15px}.bad{color:var(--bad);font-weight:650}
 </style>
 </head>
 <body>
-<header>
-  <div class="top"><h1>Fuel converter</h1><span class="plac">JET A</span></div>
-  <fieldset class="ac" id="ac" aria-label="Aircraft"></fieldset>
-</header>
+<header><div class="top"><h1>Fuel converter</h1><span class="plac">JET A</span></div></header>
 <main>
-  <section>
-    <div class="h"><h2>Convert</h2><button id="clr1" type="button">Clear</button></div>
-    <div class="three big" id="conv">
-      <div class="f"><label for="cL">Litres</label><input id="cL" inputmode="decimal" autocomplete="off" placeholder="0"></div>
-      <div class="f"><label for="cG">US gallons</label><input id="cG" inputmode="decimal" autocomplete="off" placeholder="0"></div>
-      <div class="f"><label for="cP">Pounds</label><input id="cP" inputmode="decimal" autocomplete="off" placeholder="0"></div>
-    </div>
-    <p class="note" id="cMsg" role="status">Type in any box and the other two fill in.</p>
-  </section>
-
-  <section>
-    <div class="h"><h2>Fuel to order</h2><span><button id="full" type="button">Full tanks</button> <button id="clr2" type="button">Clear</button></span></div>
-    <div class="three">
-      <div class="f"><label for="oL">Left, lb</label><input id="oL" inputmode="decimal" autocomplete="off" placeholder="0"></div>
-      <div class="f"><label for="oR">Right, lb</label><input id="oR" inputmode="decimal" autocomplete="off" placeholder="0"></div>
-      <div class="f"><label for="oW">Want, lb</label><input id="oW" inputmode="decimal" autocomplete="off" placeholder="0"></div>
-    </div>
-    <div class="order" role="status"><strong id="ordL">0 L</strong><span id="ordS">Enter what the gauges show now and the total you want.</span></div>
-    <div class="sides">
-      <div><span>Left</span><div class="tank"><i id="l0"></i><i id="l1"></i></div><b id="lT">Add 0 L</b><div id="lS"></div></div>
-      <div><span>Right</span><div class="tank"><i id="r0"></i><i id="r1"></i></div><b id="rT">Add 0 L</b><div id="rS"></div></div>
-    </div>
-    <p class="note" id="oMsg"></p>
-  </section>
-
-  <section>
-    <div class="h"><h2>Quick reference</h2><span id="refD"></span></div>
-    <table><thead><tr><th>Pounds</th><th>US gallons</th><th>Litres</th></tr></thead><tbody id="ref"></tbody></table>
-  </section>
-
-  <section>
-    <div class="h"><h2>Density and tanks</h2><button id="std" type="button">Use 6.7</button></div>
-    <div class="set">
-      <div class="f"><label for="dG">lb per US gal</label><input id="dG" inputmode="decimal" autocomplete="off"></div>
-      <div class="f"><label for="dK">kg per litre</label><input id="dK" inputmode="decimal" autocomplete="off"></div>
-      <div class="f"><label for="cap">Usable US gal</label><input id="cap" inputmode="decimal" autocomplete="off"></div>
-    </div>
-    <p class="note" id="dMsg" role="status"></p>
-    <p class="note">Cold fuel is denser, so the same litres weigh more in winter. If the fuel slip gives a density, enter it here. Usable fuel is saved for each aircraft; check it against the AFM.</p>
-  </section>
+  <div class="f"><label for="cL">Litres</label><input id="cL" inputmode="decimal" autocomplete="off" placeholder="0"></div>
+  <div class="f"><label for="cG">US gallons</label><input id="cG" inputmode="decimal" autocomplete="off" placeholder="0"></div>
+  <div class="f"><label for="cP">Pounds</label><input id="cP" inputmode="decimal" autocomplete="off" placeholder="0"></div>
+  <button id="clr" type="button">Clear</button>
+  <div class="d"><label for="dG">Density, lb per US gal</label><input id="dG" inputmode="decimal" autocomplete="off"></div>
+  <p id="msg" role="status"></p>
 </main>
-<footer><p>Works with no connection. Fuel figures are never saved; aircraft, density and tank size are. A planning aid only: confirm against the gauges and the fuel slip.</p></footer>
-
 <script>
 {
-const LG=3.785411784, KL=0.45359237/LG, STD=6.7;
-const AC=[['ka300','King Air 300',539],['c90','King Air C90',384],['c501','Citation 501SP',564]];
+const LG=3.785411784, STD=6.7, KEY='fuelconv1', C=['cL','cG','cP'];
 const $=i=>document.getElementById(i);
 const num=s=>{s=String(s).replace(/[\s,]/g,'');return /^(\d+\.?\d*|\.\d+)$/.test(s)?+s:NaN};
 const fmt=(n,d=0)=>n.toLocaleString('en-CA',{minimumFractionDigits:d,maximumFractionDigits:d}).replace(/[\u00a0\u202f]/g,',');
-const KEY='fuelconv1';
-let st={ac:'ka300',d:STD,cap:{}};
-try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&AC.some(a=>a[0]===s.ac)&&s.d>=6&&s.d<=7.5)st={ac:s.ac,d:s.d,cap:s.cap||{}}}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
-const capG=()=>st.cap[st.ac]||AC.find(a=>a[0]===st.ac)[2];
-const L=lb=>lb/st.d*LG;
-
-$('ac').innerHTML=AC.map(a=>`<div><input type="radio" name="ac" id="${a[0]}" value="${a[0]}"${a[0]===st.ac?' checked':''}><label for="${a[0]}">${a[1]}</label></div>`).join('');
-
-let src=null, full=false;
-const C=['cL','cG','cP'];
+const ok=d=>d>=6&&d<=7.5;
+let d=STD, src=null;
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&ok(s.d))d=s.d}catch(e){}
+const say=(t,bad)=>{$('msg').textContent=t;$('msg').classList.toggle('bad',!!bad)};
+const idle=()=>say(Math.abs(d-STD)<.005?'Standard is 6.7.':'Changed from the standard 6.7.');
 function conv(){
   for(const i of C)$(i).parentNode.classList.toggle('src',i===src&&$(i).value!=='');
-  const m=$('cMsg');m.classList.remove('bad');
   const t=src?$(src).value.trim():'', v=num(t);
-  if(!t||isNaN(v)){
-    for(const i of C)if(i!==src)$(i).value='';
-    m.textContent=t?'Enter a plain number.':'Type in any box and the other two fill in.';m.classList.toggle('bad',!!t);return}
-  const g=src==='cL'?v/LG:src==='cG'?v:v/st.d;
+  if(!t||isNaN(v)){for(const i of C)if(i!==src)$(i).value='';return t?say('Enter a plain number.',1):idle()}
+  const g=src==='cL'?v/LG:src==='cG'?v:v/d;
   if(src!=='cL')$('cL').value=fmt(g*LG);
   if(src!=='cG')$('cG').value=fmt(g,1);
-  if(src!=='cP')$('cP').value=fmt(g*st.d);
-  const over=g>capG()+.05;
-  m.classList.toggle('bad',over);
-  m.textContent=over?`More than full tanks (${fmt(capG())} US gal usable).`:`${fmt(g/capG()*100)}% of usable fuel, at ${fmt(st.d,2)} lb per US gal.`;
+  if(src!=='cP')$('cP').value=fmt(g*d);
+  idle();
 }
-function order(){
-  const cap=capG()*st.d, half=cap/2;
-  if(full)$('oW').value=fmt(cap);
-  const raw=['oL','oR','oW'].map(i=>$(i).value.trim()), v=raw.map(s=>s?num(s):0);
-  const msg=$('oMsg');msg.textContent='';msg.classList.remove('bad');
-  const show=(l,r,a,b)=>{
-    for(const [k,n,x] of [['l',l,a],['r',r,b]]){
-      $(k+'0').style.width=Math.min(100,n/half*100)+'%';$(k+'1').style.width=Math.min(100,x/half*100)+'%';
-      $(k+'T').textContent=`Add ${fmt(L(x))} L`;$(k+'S').textContent=`${fmt(x/st.d,1)} US gal, to ${fmt(n+x)} lb`}};
-  const say=(big,small)=>{$('ordL').textContent=big;$('ordS').textContent=small};
-  const warn=t=>{msg.textContent=t;msg.classList.add('bad')};
-  if(v.some(isNaN)){show(0,0,0,0);say('–','');return warn('Enter plain numbers only.')}
-  const l=v[0],r=v[1],w=full?cap:v[2],add=w-l-r;
-  if(l>half+1||r>half+1){show(l,r,0,0);say('–','');return warn(`A side reads more than its usable fuel (${fmt(half)} lb). Check the gauge, aircraft and tank size.`)}
-  if(!raw[2]){show(l,r,0,0);return say('0 L','Enter what the gauges show now and the total you want.')}
-  if(w>cap+1){show(l,r,0,0);say('–','');return warn(`${fmt(w)} lb won’t fit. Full tanks hold ${fmt(cap)} lb at this density.`)}
-  if(add<=0){show(l,r,0,0);return say('0 L',`You already have ${fmt(l+r)} lb on board.`)}
-  let a=w/2-l,b=w/2-r;
-  if(a<0){a=0;b=add}else if(b<0){b=0;a=add}
-  show(l,r,a,b);say(`${fmt(L(add))} L`,`${fmt(add/st.d,1)} US gal, ${fmt(add)} lb`);
-  const im=Math.abs(l+a-r-b);
-  if(im>=1)warn(`Leaves the sides ${fmt(im)} lb apart. Check the limit in the AFM.`);
-}
-function ref(){
-  $('refD').textContent=`at ${fmt(st.d,2)} lb/gal`;
-  $('ref').innerHTML=[100,200,300,500,1000,1500,2000,3000].map(p=>`<tr><td>${fmt(p)}</td><td>${fmt(p/st.d,1)}</td><td>${fmt(L(p))}</td></tr>`).join('');
-}
-function dens(skip){
-  if(skip!=='dG')$('dG').value=st.d.toFixed(2);
-  if(skip!=='dK')$('dK').value=(st.d*KL).toFixed(3);
-  $('dMsg').textContent='';$('dMsg').classList.remove('bad');
-}
-const all=()=>{conv();order();ref()};
-function setD(id){
-  const v=num($(id).value), d=id==='dG'?v:v/KL;
-  if(!(d>=6&&d<=7.5)){$('dMsg').textContent=`Not a usable Jet A density. Still using ${fmt(st.d,2)} lb per US gal.`;$('dMsg').classList.add('bad');return}
-  st.d=d;dens(id);save();all();
-}
-$('ac').addEventListener('change',e=>{st.ac=e.target.value;$('cap').value=capG();dens();save();all()});
 for(const i of C)$(i).addEventListener('input',()=>{src=i;conv()});
-for(const i of ['oL','oR','oW'])$(i).addEventListener('input',()=>{if(i==='oW')full=false;order()});
-for(const i of ['dG','dK']){$(i).addEventListener('input',()=>setD(i));$(i).addEventListener('blur',()=>dens())}
-$('cap').addEventListener('input',()=>{const v=num($('cap').value);
-  if(!(v>=50&&v<=2000)){$('dMsg').textContent=`Enter usable fuel in US gallons. Still using ${fmt(capG())}.`;$('dMsg').classList.add('bad');return}
-  st.cap[st.ac]=v;dens();save();all()});
-$('cap').addEventListener('blur',()=>{$('cap').value=capG();dens()});
-$('std').onclick=()=>{st.d=STD;dens();save();all()};
-$('full').onclick=()=>{full=true;order()};
-$('clr1').onclick=()=>{for(const i of C)$(i).value='';src=null;conv();$('cL').focus()};
-$('clr2').onclick=()=>{full=false;for(const i of ['oL','oR','oW'])$(i).value='';order();$('oL').focus()};
-document.addEventListener('focusin',e=>{if(e.target.matches('.f input'))setTimeout(()=>{try{e.target.select()}catch(x){}},0)});
-$('cap').value=capG();dens();all();
+$('dG').addEventListener('input',()=>{const v=num($('dG').value);
+  if(!ok(v))return say(`Jet A is between 6 and 7.5. Still using ${d.toFixed(2)}.`,1);
+  d=v;try{localStorage.setItem(KEY,JSON.stringify({d}))}catch(e){}conv()});
+$('dG').addEventListener('blur',()=>{$('dG').value=d.toFixed(2);conv()});
+$('clr').onclick=()=>{for(const i of C)$(i).value='';src=null;conv();$('cL').focus()};
+document.addEventListener('focusin',e=>{if(e.target.matches('input'))setTimeout(()=>{try{e.target.select()}catch(x){}},0)});
+$('dG').value=d.toFixed(2);conv();
 if('serviceWorker' in navigator&&document.querySelector('link[rel=manifest]'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
