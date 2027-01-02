@@ -443,16 +443,17 @@ const cut = r && (r.ok || r.busy) ? this.game.strandText(r.cut) : ''; return (cu
   chapter(done) { const [headline, body] = done ? era.done : era.open; this.sound('fanfare'); this.showPaper({ headline, body, type: done ? 'ford' : 'c3b', clips: done ? [['What comes next', era.next]] : [['How it works', 'Offers from the mail lines are under Offices, Contracts. What has to be done this year is under the flag at the top left.']] }, true); }
   showPaper(e, must) {
     if (!this.settings.news && !must) { this.toast(e.headline || 'Day closed', 'news'); return; }
-    if (this.queue.length > 1 && !must) return;
+    if ((this.queue.length > 1 || this.bay.man) && !must) return;
     this.pushModal(close => { const el = paper(this, e), sp = this.game.state.speed; this.held = sp; if (sp) this.act('setSpeed', 0); el.fold = () => { this.held = 0; if (sp && !this.game.state.speed) this.act('setSpeed', sp); close(); }; el.addEventListener('click', () => el.fold()); this.sound('paper'); return el; });
   }
   pushModal(make, now) { this.queue.push(make); if (now) this.nextModal(); }
   nextModal() {
-    if (this.modal || !this.queue.length || this.placement) return; const make = this.queue.shift();
+    if (this.modal || !this.queue.length || this.placement || this.bay.man) return; const make = this.queue.shift();
     const el = make(() => { el.remove(); this.modal = null; cls(this.root, 'modal', false); this.numbers(); }); this.modal = el; cls(this.root, 'modal', true); this.modalRoot.append(el); if (el.fit) el.fit();
   }
   // A contract has run its term and the airline would like to stay: ask, as soon as nothing else is open. Once for each; closed without an answer it does not come back.
   renewals() {
+    if (this.bay.man) return;
     const L = this.game.state.contracts.filter(c => c.ask); if (!L.length || this.modal || this.queue.length || this.wins.open.size || this.trayCat || this.tool.current || this.placement) return;
     const S = this.rnSeen || (this.rnSeen = new Set()), k = c => c.id + ':' + Math.round(c.ends); if (L.every(c => S.has(k(c)))) return; for (const c of L) S.add(k(c)); this.sound('paper'); openRenew(this);
   }

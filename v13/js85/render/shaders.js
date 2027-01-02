@@ -33,6 +33,28 @@ in vec2 vUV; flat in vec4 vRect; flat in vec3 vDep; flat in vec4 vC1, vC2; flat 
 uniform float uK; ${COMMON}
 out vec4 o; float gCloud=1.0; vec4 gLm; vec3 gN; bool gKill=false;
 float green(vec3 c){ return smoothstep(0.015,0.09,c.g-c.b)*smoothstep(-0.07,0.01,c.g-c.r); }
+${ground ? `
+// what there is instead of pavement before the war. uTs: g the kind of ground, b which way a track runs on, a where in its pad this tile lies. Back: colour, and how much of it is grass
+vec4 dirt(vec2 w, vec2 iso, int md, float n1, float n2){
+  vec2 q=vec2(w.x/48.0+w.y/24.0, w.y/24.0-w.x/48.0)*0.5, p=fract(q)-0.5; ivec4 T=ivec4(texelFetch(uTs,clamp(ivec2(floor(q)),ivec2(0),ivec2(95)),0)*255.0+0.5);
+  float h=texture(uNoise,iso/74.0).b, f=texture(uNoise,iso/23.0).r, g=texture(uNoise,iso/9.0).b, tone=0.80+0.20*n2+0.16*h+0.12*f;
+  vec3 grass=vec3(0.345,0.395,0.190)*(0.80+0.22*h+0.22*f+0.10*n2), earth=vec3(0.545,0.420,0.285)*tone; float G=0.0; vec3 c;
+  if(md>=8){ c=vec3(0.690,0.565,0.395)*(0.84+0.14*n2+0.14*h+0.10*f); vec4 R=uRw[md-8]; float ax=floor(R.x*0.5), u=ax<0.5?q.x:ax<1.5?q.y:ax<2.5?(q.x+q.y)*0.70711:(q.x-q.y)*0.70711, l=(ax<0.5?q.y:ax<1.5?q.x:ax<2.5?(q.y-q.x)*0.70711:(q.x+q.y)*0.70711)-R.w, al=abs(l);   // the strip: pale, graded, worn in the middle, whitewashed stones along both sides
+    c*=1.0-0.13*smoothstep(0.10,0.0,abs(al-0.13))*(0.6+0.6*f); c*=1.0-0.07*smoothstep(0.35,0.05,al); float ed=smoothstep(0.62,0.80,al+(h-0.5)*0.22); G=ed*0.9; c=mix(c,grass,G);
+    vec2 m=vec2(mod(u-R.y-0.25,1.25)-0.625,al-0.66); float nd=min(abs(u-R.y-0.14),abs(u-R.z+0.14)); if(nd<0.3&&al<0.70) m=vec2(nd,mod(al+0.11,0.22)-0.11); float d=length(m), r=0.052; float sh=length(m+vec2(-0.03,0.0)); c=mix(c,c*0.55,smoothstep(r+0.03,r,sh)*0.8); float st=smoothstep(r,r-0.018,d); c=mix(c,vec3(0.93,0.91,0.85),st); G*=1.0-st; }
+  else if(T.g==3){ c=vec3(0.560,0.545,0.510)*(0.74+0.20*n2+0.12*h+0.34*(g-0.5)+0.18*f); G=smoothstep(0.80,0.90,h*0.7+f*0.3)*0.35; c=mix(c,grass,G); }                   // packed ground: gravel
+  else if(T.g==4){ vec2 P=p+0.5+vec2(T.a&3,(T.a>>2)&3), S=vec2(((T.a>>4)&3)+1,((T.a>>6)&3)+1); vec2 E=min(P,S-P); float e=min(E.x,E.y); c=vec3(0.345,0.325,0.305)*(0.78+0.18*n2+0.14*h+0.34*(g-0.5)+0.14*f);        // a tie-down: cinders, chalk at the corners, pegs and ropes
+    float ro=smoothstep(0.05,0.11,e+(h-0.5)*0.05); G=(1.0-ro)*0.9; c=mix(grass,c,ro); float lw=0.030, a=0.16, le=0.26+0.10*(S.x-1.0); bool ch=(abs(E.x-a)<lw&&E.y>a-lw&&E.y<a+le)||(abs(E.y-a)<lw&&E.x>a-lw&&E.x<a+le); if(ch) c=mix(c,vec3(0.90,0.88,0.82),0.60+0.35*f);
+    vec2 C=abs(P-S*0.5)/S; float rp=min(length(C-vec2(0.27,0.0)),length(C-vec2(0.0,0.27)))*min(S.x,S.y); if(rp<0.055) c=mix(c,vec3(0.80,0.68,0.46),0.9); if(rp<0.022) c=vec3(0.16,0.13,0.10); }
+  else if(T.g==1||T.g==2){ float D=9.0; int n=0; vec2 a=vec2(0.0), b=vec2(0.0); for(int k=0;k<8;k++) if(((T.b>>k)&1)==1){ float an=float(k)*0.785398; vec2 d=vec2(cos(an),sin(an)); float l=(k&1)==1?0.72:0.52; D=min(D,length(p-d*clamp(dot(p,d),0.0,l))); if(n==0) a=d; else b=d; n++; }
+    if(n==2&&abs(dot(a,b))<0.01){ vec2 o=(a+b)*0.5; D=abs(length(p-o)-0.5); if((int(T.b)&85)==0) D=9.0; } if(D>8.0) D=length(p);
+    float rut=smoothstep(0.075,0.030,abs(D-0.155)+(f-0.5)*0.030);
+    if(T.g==1){ float wn=smoothstep(0.43,0.27,D+(h-0.5)*0.12); G=1.0-max(rut,wn*(0.58+0.24*smoothstep(0.45,0.70,h))); c=mix(grass*mix(1.0,0.93,wn),earth*(1.10-0.34*rut),1.0-G); }       // a taxi track: two ruts through short grass
+    else { c=vec3(0.640,0.560,0.445)*(0.78+0.16*n2+0.12*h+0.26*(g-0.5)+0.12*f); c*=1.0-0.24*rut; float ed=smoothstep(0.33,0.43,D+(h-0.5)*0.10); G=ed; c=mix(c,grass,G); } }                                        // the road: gravel from side to side
+  else if(T.g==5){ c=vec3(0.500,0.455,0.375)*(0.80+0.16*n2+0.12*h+0.24*(g-0.5)+0.12*f); }
+  else { G=0.62+0.25*smoothstep(0.35,0.65,h); c=mix(earth,grass,G); }
+  return vec4(c,G);
+}` : ''}
 vec3 shade(uvec4 t, vec2 w){
   int b; vec3 c;
   if(vMisc.x==4){ b=int(t.a)-1; c=vec3(t.rgb)/255.0; }
@@ -45,8 +67,7 @@ vec3 shade(uvec4 t, vec2 w){
     float dry=smoothstep(0.36,0.76,n1*0.70+n2*0.30)*0.50+smoothstep(0.52,0.85,n2)*0.14;                       // no two fields of grass are alike
     if(md==6) dry*=0.25; vec3 gc=mix(mix(c,L*vec3(1.02,1.045,0.76),md==6?0.12:0.42),L*vec3(1.17,1.08,0.76),dry)*(0.90+0.14*n2+0.09*n3);
     c=mix(c*(0.90+0.13*n2+0.07*n3),gc,gr); L=dot(c,vec3(0.3,0.6,0.1));
-    if(uDirt>0.5&&md!=6){ float pv=1.0-gr*(1.0-smoothstep(0.52,0.60,dot(t0,vec3(0.3,0.6,0.1)))), h=texture(uNoise,iso/74.0).b, f=texture(uNoise,iso/23.0).r, tone=0.70+0.34*n2+0.20*h+0.14*f+(md>=8?0.05:0.0);   // 1928: earth wherever there would be pavement, and grass coming through
-      vec3 e=vec3(0.560,0.440,0.300)*tone; float tuft=smoothstep(0.60,0.74,h*0.62+n1*0.38); e=mix(e,vec3(0.36,0.41,0.20)*(0.8+0.4*f),tuft*(md>=8?0.55:0.35)); c=mix(c,e,pv); b=0; }
+    if(uDirt>0.5&&md!=6){ float pv=1.0-gr*(1.0-smoothstep(0.52,0.60,dot(t0,vec3(0.3,0.6,0.1)))); if(pv>0.01){ vec4 e=dirt(w,iso,md,n1,n2); c=mix(c,e.rgb,pv); gr=mix(gr,e.a,pv); L=dot(c,vec3(0.3,0.6,0.1)); b=0; } }   // 1928: no pavement anywhere, and every kind of ground its own
     vec3 s=c*vec3(0.94,1.03,0.88)*uSea.x+c*uSea.y+mix(c,L*vec3(1.26,1.08,0.62),0.55)*uSea.z+mix(c,L*vec3(1.18,1.05,0.78),0.80)*uSea.w; s=mix(s,vec3(dot(s,vec3(0.3,0.6,0.1))),md==6?0.0:uLand.w)*mix(uLand.rgb,vec3(1.0),md==6?0.6:0.0); c=mix(c,s,gr); }
   if(md>=8){ vec2 q=vec2(w.x/48.0+w.y/24.0, w.y/24.0-w.x/48.0)*0.5; float am=9.0;
     for(int i=0;i<12;i++){ vec4 R=uRw[i]; if(R.z<=R.y) continue; float ax=floor(R.x*0.5), u=ax<0.5?q.x:ax<1.5?q.y:ax<2.5?(q.x+q.y)*0.70711:(q.x-q.y)*0.70711, l=(ax<0.5?q.y:ax<1.5?q.x:ax<2.5?(q.y-q.x)*0.70711:(q.x+q.y)*0.70711)-R.w;
